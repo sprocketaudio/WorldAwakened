@@ -4,15 +4,14 @@
   "display_name": { "translate": "mutator.worldawakened.defaults.void_hardened" },
   "enabled": true,
   "rarity": "epic",
-  "power": 8,
   "weight": 2,
   "stacking_group": "worldawakened:default_elite",
   "max_stack_count": 1,
   "components": [
-    { "type": "worldawakened:max_health_multiplier", "parameters": { "multiplier": 1.28 } },
-    { "type": "worldawakened:armor_bonus", "parameters": { "amount": 2.0 } },
-    { "type": "worldawakened:temporary_shield", "parameters": { "amount": 5.0 } },
-    { "type": "worldawakened:glow_style", "parameters": { "color": "#a17bd1", "brightness": 0.70, "see_through_walls": false, "pulse": true, "pulse_speed": 0.65, "pulse_strength": 0.10 } }
+    { "type": "worldawakened:max_health_multiplier", "power_contribution": 3, "parameters": { "multiplier": 1.28 } },
+    { "type": "worldawakened:armor_bonus", "power_contribution": 2, "parameters": { "amount": 2.0 } },
+    { "type": "worldawakened:temporary_shield", "power_contribution": 3, "parameters": { "amount": 5.0 } },
+    { "type": "worldawakened:glow_style", "power_contribution": 0, "parameters": { "color": "#a17bd1", "brightness": 0.70, "see_through_walls": false, "pulse": true, "pulse_speed": 0.65, "pulse_strength": 0.10 } }
   ],
   "eligible_entities": ["minecraft:endermite", "minecraft:shulker"],
   "excluded_entity_tags": ["#c:bosses"],

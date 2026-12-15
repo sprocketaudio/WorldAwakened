@@ -78,11 +78,14 @@ import net.sprocketgames.worldawakened.generation.ConfiguredEffectDefinition;
 import net.sprocketgames.worldawakened.generation.EffectGenerationPoolDefinition;
 import net.sprocketgames.worldawakened.generation.WorldAwakenedEffectCandidate;
 import net.sprocketgames.worldawakened.generation.WorldAwakenedEffectGenerationService;
+import net.sprocketgames.worldawakened.generation.WorldAwakenedGeneratedNameResolver;
 import net.sprocketgames.worldawakened.generation.WorldAwakenedGenerationMode;
 import net.sprocketgames.worldawakened.generation.WorldAwakenedGenerationSpec;
 import net.sprocketgames.worldawakened.progression.WorldAwakenedProgressionMode;
 import net.sprocketgames.worldawakened.progression.WorldAwakenedStageRegistry;
 import net.sprocketgames.worldawakened.rarity.WorldAwakenedRarityResolver;
+import net.sprocketgames.worldawakened.rarity.RarityDefinition;
+import net.sprocketgames.worldawakened.rarity.WorldAwakenedRarityAppearance;
 import net.sprocketgames.worldawakened.progression.WorldAwakenedStageService;
 import net.sprocketgames.worldawakened.spawning.selector.WorldAwakenedEntityContextView;
 
@@ -389,7 +392,16 @@ public final class WorldAwakenedMutatorService {
         if (mob.hasCustomName()) {
             return;
         }
-        List<ResourceLocation> mutatorIds = WorldAwakenedMutationProvenance.read(mob.getPersistentData()).mutationIds();
+        WorldAwakenedMutationProvenance.MutationProvenanceView provenance =
+                WorldAwakenedMutationProvenance.read(mob.getPersistentData());
+        if ("generated".equals(provenance.generationSource())) {
+            if (!provenance.generatedName().isBlank()) {
+                mob.setCustomName(Component.literal(provenance.generatedName()));
+                mob.setCustomNameVisible(true);
+            }
+            return;
+        }
+        List<ResourceLocation> mutatorIds = provenance.mutationIds();
         if (mutatorIds.isEmpty()) {
             return;
         }
@@ -445,18 +457,8 @@ public final class WorldAwakenedMutatorService {
         List<WorldAwakenedVisualParticleEmitters.EmitterDefinition> particleVisualEmitters =
                 WorldAwakenedVisualParticleEmitters.readEmitters(entity.getPersistentData());
         WorldAwakenedDatapackSnapshot snapshot = datapackService.currentSnapshot();
-        Set<ResourceLocation> loadedMutatorIds = snapshot.data().mobMutators().keySet();
-        List<ResourceLocation> resolvedMutators = new ArrayList<>();
-        List<ResourceLocation> missingMutators = new ArrayList<>();
-        for (ResourceLocation mutatorId : provenance.mutationIds()) {
-            if (loadedMutatorIds.contains(mutatorId)) {
-                resolvedMutators.add(mutatorId);
-            } else {
-                missingMutators.add(mutatorId);
-            }
-        }
-        resolvedMutators.sort(Comparator.comparing(ResourceLocation::toString));
-        missingMutators.sort(Comparator.comparing(ResourceLocation::toString));
+        MutationReferenceInspection references = classifyMutationReferences(
+                provenance, snapshot.data().mobMutators().keySet());
 
         List<AttributeInspection> attributeInspections = entity instanceof LivingEntity livingEntity
                 ? inspectManagedAttributes(livingEntity)
@@ -473,12 +475,41 @@ public final class WorldAwakenedMutatorService {
                 provenance.mutationDepth(),
                 provenance.originMarker(),
                 provenance.pipelineProcessed(),
-                resolvedMutators,
-                missingMutators,
+                provenance.generationSource(),
+                provenance.totalPower(),
+                provenance.rarityId(),
+                references.resolvedAuthoredMutatorIds(),
+                references.missingAuthoredMutatorIds(),
+                references.generatedEffectIds(),
+                references.generatedResolvedComponents(),
                 provenance.failedComponents(),
                 glowStyle,
                 particleVisualEmitters,
                 attributeInspections);
+    }
+
+    /**
+     * Generated selections persist configured-effect IDs in the same provenance list that curated
+     * selections use for mutator IDs.  Classify by the persisted resolved source before looking up
+     * authored mutators so a reload cannot misreport a valid generated effect as missing content.
+     */
+    static MutationReferenceInspection classifyMutationReferences(
+            WorldAwakenedMutationProvenance.MutationProvenanceView provenance,
+            Set<ResourceLocation> loadedMutatorIds) {
+        List<ResourceLocation> ids = new ArrayList<>(provenance.mutationIds());
+        ids.sort(Comparator.comparing(ResourceLocation::toString));
+        if ("generated".equals(provenance.generationSource())) {
+            return new MutationReferenceInspection(
+                    List.of(), List.of(), List.copyOf(ids), provenance.resolvedComponents());
+        }
+        List<ResourceLocation> resolved = new ArrayList<>();
+        List<ResourceLocation> missing = new ArrayList<>();
+        for (ResourceLocation id : ids) {
+            if (loadedMutatorIds.contains(id)) resolved.add(id);
+            else missing.add(id);
+        }
+        return new MutationReferenceInspection(
+                List.copyOf(resolved), List.copyOf(missing), List.of(), List.of());
     }
 
     public MutatorDebugSummary debugSummary() {
@@ -849,7 +880,8 @@ public final class WorldAwakenedMutatorService {
                     componentFailures,
                     totalPower,
                     WorldAwakenedRarityResolver.resolve(totalPower, pinnedSnapshot.data().rarities()),
-                    selection.source());
+                    selection.source(),
+                    pinnedSnapshot.data().rarities());
         }
         markProcessedIfLive(context.liveMob());
 
@@ -2015,7 +2047,8 @@ public final class WorldAwakenedMutatorService {
             List<WorldAwakenedMutationProvenance.ComponentFailureEntry> failures,
             int totalPower,
             Optional<ResourceLocation> rarityId,
-            String generationSource) {
+            String generationSource,
+            Map<ResourceLocation, RarityDefinition> rarities) {
         List<ResourceLocation> mutationIds = appliedMutations.stream()
                 .map(AppliedMutation::mutatorId)
                 .toList();
@@ -2043,6 +2076,27 @@ public final class WorldAwakenedMutatorService {
                         selected.mutator().id(), definition.type(), definition.parameters(), selected.mutator().power()));
             }
         }
+        List<String> generatedDescriptors = "generated".equals(generationSource)
+                ? WorldAwakenedGeneratedNameResolver.resolve(selectedMutators.stream()
+                        .filter(selected -> appliedByMutator.containsKey(selected.mutator().id()))
+                        .map(selected -> new WorldAwakenedGeneratedNameResolver.DescriptorCandidate(
+                                selected.mutator().id(), selected.mutator().power(), selected.mutator().nameDescriptor()))
+                        .toList(), WorldAwakenedConfigService.settings().maximumGeneratedNameDescriptors())
+                : List.of();
+        WorldAwakenedRarityAppearance rarityAppearance = "generated".equals(generationSource)
+                ? rarityId.flatMap(id -> Optional.ofNullable(rarities.get(id)))
+                        .map(definition -> WorldAwakenedRarityAppearance.from(definition.appearance()))
+                        .orElse(null)
+                : null;
+        String generatedName = generatedDescriptors.isEmpty() ? ""
+                : String.join(" ", generatedDescriptors) + " " + liveMob.getType().getDescription().getString();
+        if (rarityAppearance != null && (rarityAppearance.nameColorRgb().isPresent()
+                || rarityAppearance.label().isPresent()) && generatedName.isBlank()) {
+            generatedName = liveMob.getType().getDescription().getString();
+        }
+        if (rarityAppearance != null && rarityAppearance.label().isPresent() && !generatedName.isBlank()) {
+            generatedName = "[" + rarityAppearance.label().get() + "] " + generatedName;
+        }
         List<ResourceLocation> sortedStages = sortedResourceLocations(stageSnapshot);
         WorldAwakenedMutationProvenance.writeProvenance(
                 liveMob.getPersistentData(),
@@ -2060,7 +2114,29 @@ public final class WorldAwakenedMutatorService {
                         traceId + ":" + liveMob.getUUID(),
                         totalPower,
                         rarityId,
-                        generationSource));
+                        generationSource,
+                        generatedName,
+                        generatedDescriptors));
+        if (rarityAppearance != null) {
+            applyGeneratedRarityAppearance(liveMob, rarityAppearance);
+        }
+        // Names are presentation only: setting one never marks a mob persistent or changes despawn rules.
+        if ("generated".equals(generationSource) && !generatedName.isBlank() && !liveMob.hasCustomName()) {
+            Component name = Component.literal(generatedName);
+            if (rarityAppearance != null && rarityAppearance.nameColorRgb().isPresent()) {
+                name = name.copy().withColor(rarityAppearance.nameColorRgb().get());
+            }
+            liveMob.setCustomName(name);
+            liveMob.setCustomNameVisible(true);
+        }
+    }
+
+    private static void applyGeneratedRarityAppearance(Mob target, WorldAwakenedRarityAppearance appearance) {
+        appearance.glowStyle().ifPresent(style -> WorldAwakenedGlowStyleState.write(target.getPersistentData(), style));
+        appearance.effectParticles().ifPresent(emitter ->
+                WorldAwakenedVisualParticleEmitters.appendEmitter(target.getPersistentData(), emitter));
+        appearance.ambientParticles().ifPresent(emitter ->
+                WorldAwakenedVisualParticleEmitters.appendEmitter(target.getPersistentData(), emitter));
     }
 
     private CompiledGraph compiledGraph(WorldAwakenedDatapackSnapshot snapshot) {
@@ -2469,6 +2545,7 @@ public final class WorldAwakenedMutatorService {
                 ConfiguredEffectDefinition effect = configuredEffects.get(id);
                 if (effect == null || !effect.enabled()
                         || effect.scope() != net.sprocketgames.worldawakened.generation.WorldAwakenedEffectScope.MOB_MUTATION
+                        || !WorldAwakenedMutationComponentRegistry.hasGeneratedRuntimeHandler(effect.effectType())
                         || compiled.containsKey(id)) {
                     continue;
                 }
@@ -2572,11 +2649,12 @@ public final class WorldAwakenedMutatorService {
             List<WorldAwakenedEffectCandidate> candidates = new ArrayList<>();
             for (ResourceLocation effectId : definition.configuredEffects()) {
                 ConfiguredEffectDefinition effect = configuredEffects.get(effectId);
-                if (effect == null || !effect.enabled()) {
+                if (effect == null || !effect.enabled()
+                        || !WorldAwakenedMutationComponentRegistry.hasGeneratedRuntimeHandler(effect.effectType())) {
                     continue;
                 }
                 candidates.add(new WorldAwakenedEffectCandidate(
-                        effect.id(), effect.effectType(), effect.parameters(), effect.power(), effect.selectionWeight(),
+                        effect.id(), effect.effectType(), effect.parameters(), effect.power(), effect.nameDescriptor(), effect.selectionWeight(),
                         effect.allowRepeat(), Set.copyOf(effect.excludes())));
             }
             Map<Integer, Integer> sizes = new LinkedHashMap<>();
@@ -2645,7 +2723,8 @@ public final class WorldAwakenedMutatorService {
             int maxStackCount,
             Set<ResourceLocation> exclusiveWith,
             int enabledComponentCount,
-            int power) {
+            int power,
+            Optional<String> nameDescriptor) {
         static CompiledMutator compile(MobMutatorDefinition definition) {
             List<TagMatcher> eligibleTags = compileTagMatchers(definition.eligibleEntityTags());
             List<TagMatcher> excludedTags = compileTagMatchers(definition.excludedEntityTags());
@@ -2678,12 +2757,13 @@ public final class WorldAwakenedMutatorService {
                     Math.max(1, definition.maxStackCount()),
                     Set.copyOf(definition.exclusiveWith()),
                     enabledCount,
-                    Math.max(0, definition.power()));
+                    Math.max(0, definition.power()),
+                    Optional.empty());
         }
 
         static CompiledMutator compileConfiguredEffect(ConfiguredEffectDefinition effect) {
             MutationComponentDefinition component = new MutationComponentDefinition(
-                    effect.effectType(), true, 0, effect.parameters(), List.of(), List.of(), List.of());
+                    effect.effectType(), true, 0, effect.parameters(), List.of(), List.of(), List.of(), 0);
             return new CompiledMutator(
                     effect.id(),
                     Component.literal(effect.id().toString()),
@@ -2691,7 +2771,7 @@ public final class WorldAwakenedMutatorService {
                     Set.of(), Set.of(), List.of(), List.of(), false,
                     Set.copyOf(SUPPORTED_APPLICATION_CONTEXTS), List.of(),
                     compileComponents(List.of(component)), Optional.empty(), 1, Set.of(), 1,
-                    Math.max(0, effect.power()));
+                    Math.max(0, effect.power()), effect.nameDescriptor());
         }
     }
 
@@ -3280,12 +3360,24 @@ public final class WorldAwakenedMutatorService {
             int mutationDepth,
             String originMarker,
             boolean pipelineProcessed,
+            String generationSource,
+            int totalPower,
+            Optional<ResourceLocation> rarityId,
             List<ResourceLocation> resolvedMutatorIds,
             List<ResourceLocation> missingMutatorIds,
+            List<ResourceLocation> generatedEffectIds,
+            List<WorldAwakenedMutationProvenance.ResolvedMutationComponent> generatedResolvedComponents,
             List<WorldAwakenedMutationProvenance.ComponentFailureEntry> failedComponents,
             Optional<WorldAwakenedGlowStyleState.GlowStyleDefinition> glowStyle,
             List<WorldAwakenedVisualParticleEmitters.EmitterDefinition> particleVisualEmitters,
             List<AttributeInspection> attributes) {
+    }
+
+    record MutationReferenceInspection(
+            List<ResourceLocation> resolvedAuthoredMutatorIds,
+            List<ResourceLocation> missingAuthoredMutatorIds,
+            List<ResourceLocation> generatedEffectIds,
+            List<WorldAwakenedMutationProvenance.ResolvedMutationComponent> generatedResolvedComponents) {
     }
 
     public record AttributeInspection(

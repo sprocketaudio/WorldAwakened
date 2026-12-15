@@ -52,6 +52,7 @@ import net.sprocketgames.worldawakened.generation.ConfiguredEffectDefinition;
 import net.sprocketgames.worldawakened.generation.EffectGenerationPoolDefinition;
 import net.sprocketgames.worldawakened.generation.WorldAwakenedEffectScope;
 import net.sprocketgames.worldawakened.rarity.RarityDefinition;
+import net.sprocketgames.worldawakened.rarity.WorldAwakenedRarityAppearance;
 import net.sprocketgames.worldawakened.debug.WorldAwakenedDiagnostic;
 import net.sprocketgames.worldawakened.debug.WorldAwakenedDiagnosticCodes;
 import net.sprocketgames.worldawakened.debug.WorldAwakenedDiagnosticSeverity;
@@ -130,6 +131,11 @@ public final class WorldAwakenedDatapackLoader {
                             "rarities", definition.id(), sourcePath,
                             "minimum_power must be >= 0", "disabled_object"));
                 }
+                WorldAwakenedRarityAppearance.validate(definition.appearance()).ifPresent(error ->
+                        collector.addDiagnostic(new WorldAwakenedDiagnostic(
+                                WorldAwakenedDiagnosticSeverity.ERROR,
+                                WorldAwakenedDiagnosticCodes.COMPONENT_PARAMETERS_INVALID,
+                                "rarities", definition.id(), sourcePath, error, "disabled_object")));
             });
 
     private static final WorldAwakenedObjectType<ConfiguredEffectDefinition> CONFIGURED_EFFECTS = new WorldAwakenedObjectType<>(
@@ -141,13 +147,28 @@ public final class WorldAwakenedDatapackLoader {
                             "power must be >= 0 and selection_weight must be > 0", "disabled_object"));
                     return;
                 }
+                if (definition.nameDescriptor().isPresent()
+                        && (definition.nameDescriptor().get().isBlank() || definition.nameDescriptor().get().length() > 32)) {
+                    collector.addDiagnostic(new WorldAwakenedDiagnostic(
+                            WorldAwakenedDiagnosticSeverity.ERROR, WorldAwakenedDiagnosticCodes.MISSING_REQUIRED_FIELD,
+                            "configured_effects", definition.id(), sourcePath,
+                            "name_descriptor must contain 1 to 32 characters", "disabled_object"));
+                    return;
+                }
+                if (definition.description().isPresent() && definition.description().get().length() > 256) {
+                    collector.addDiagnostic(new WorldAwakenedDiagnostic(
+                            WorldAwakenedDiagnosticSeverity.ERROR, WorldAwakenedDiagnosticCodes.MISSING_REQUIRED_FIELD,
+                            "configured_effects", definition.id(), sourcePath,
+                            "description must contain at most 256 characters", "disabled_object"));
+                    return;
+                }
                 Optional<String> parameterError;
                 boolean live;
                 if (definition.scope() == WorldAwakenedEffectScope.MOB_MUTATION) {
                     parameterError = WorldAwakenedMutationComponentRegistry.lookup(definition.effectType())
                             .map(type -> type.parameterValidator().validate(definition.parameters()))
                             .orElse(Optional.of("unknown mutation component type: " + definition.effectType()));
-                    live = WorldAwakenedMutationComponentRegistry.hasLiveRuntimeHandler(definition.effectType());
+                    live = WorldAwakenedMutationComponentRegistry.hasGeneratedRuntimeHandler(definition.effectType());
                 } else {
                     parameterError = WorldAwakenedAscensionComponentRegistry.lookup(definition.effectType())
                             .map(type -> type.parameterValidator().validate(definition.parameters()))
@@ -167,12 +188,6 @@ public final class WorldAwakenedDatapackLoader {
 
     private static final WorldAwakenedObjectType<EffectGenerationPoolDefinition> EFFECT_GENERATION_POOLS = new WorldAwakenedObjectType<>(
             "effect_generation_pools", "effect_generation_pools", EffectGenerationPoolDefinition.CODEC, (sourcePath, definition, collector) -> {
-                if (definition.configuredEffects().isEmpty()) {
-                    collector.addDiagnostic(new WorldAwakenedDiagnostic(
-                            WorldAwakenedDiagnosticSeverity.ERROR, WorldAwakenedDiagnosticCodes.INVALID_REFERENCE,
-                            "effect_generation_pools", definition.id(), sourcePath,
-                            "configured_effects must include at least one effect instance", "disabled_object"));
-                }
                 if (definition.combinationSizes().isEmpty() || definition.combinationSizes().stream()
                         .anyMatch(size -> size.size() < 1 || size.weight() <= 0)) {
                     collector.addDiagnostic(new WorldAwakenedDiagnostic(
@@ -386,6 +401,19 @@ public final class WorldAwakenedDatapackLoader {
                             sourcePath,
                             "max_stack_count must be >= 1",
                             "disabled_object"));
+                }
+                for (int index = 0; index < definition.components().size(); index++) {
+                    MutationComponentDefinition component = definition.components().get(index);
+                    if (component.powerContribution() < 0) {
+                        collector.addDiagnostic(new WorldAwakenedDiagnostic(
+                                WorldAwakenedDiagnosticSeverity.ERROR,
+                                WorldAwakenedDiagnosticCodes.COMPONENT_PARAMETERS_INVALID,
+                                "mob_mutators",
+                                definition.id(),
+                                sourcePath,
+                                "components[" + index + "].power_contribution must be >= 0",
+                                "disabled_object"));
+                    }
                 }
                 validateMutationComponents(definition, sourcePath, collector);
                 evaluateMutatorComponentCountLimit(

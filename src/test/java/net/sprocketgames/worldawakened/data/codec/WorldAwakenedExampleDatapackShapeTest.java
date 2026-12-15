@@ -99,7 +99,7 @@ class WorldAwakenedExampleDatapackShapeTest {
     void modJarEmbedsAConservativeStandardGameplayProfile() throws IOException {
         LinkedHashSet<Path> embeddedFiles = new LinkedHashSet<>();
         collectJsonFiles(EMBEDDED_ROOT, embeddedFiles);
-        assertEquals(66, embeddedFiles.size(), "The bundled Standard profile object count must remain intentional");
+        assertEquals(62, embeddedFiles.size(), "The bundled Standard profile object count must remain intentional");
         assertEquals(7, countFilesUnder(embeddedFiles, "/stages/"));
         assertEquals(6, countFilesUnder(embeddedFiles, "/trigger_rules/"));
         assertEquals(11, countFilesUnder(embeddedFiles, "/mob_mutators/"));
@@ -109,8 +109,8 @@ class WorldAwakenedExampleDatapackShapeTest {
         assertEquals(3, countFilesUnder(embeddedFiles, "/loot_profiles/"));
         assertEquals(3, countFilesUnder(embeddedFiles, "/invasion_profiles/"));
         assertEquals(5, countFilesUnder(embeddedFiles, "/rarities/"));
-        assertEquals(3, countFilesUnder(embeddedFiles, "/configured_effects/"));
-        assertEquals(1, countFilesUnder(embeddedFiles, "/effect_generation_pools/"));
+        assertEquals(0, countFilesUnder(embeddedFiles, "/configured_effects/"));
+        assertEquals(0, countFilesUnder(embeddedFiles, "/effect_generation_pools/"));
 
         for (Path file : embeddedFiles) {
             JsonObject root = parseRoot(file);
@@ -161,6 +161,12 @@ class WorldAwakenedExampleDatapackShapeTest {
                 }
             }
         }
+        JsonObject stirring = bundledPool("overworld_intro.json");
+        assertTrue(!stirring.has("effect_generation_pool"),
+                "Standard Stirring must remain a Curated Weathered/Restless pool, not a generated demo pool");
+        assertEquals(2, stirring.getAsJsonArray("mutators").size());
+        assertEquals(50, mutatorWeight(stirring, "worldawakened:defaults/weathered"));
+        assertEquals(50, mutatorWeight(stirring, "worldawakened:defaults/restless"));
     }
 
     @Test

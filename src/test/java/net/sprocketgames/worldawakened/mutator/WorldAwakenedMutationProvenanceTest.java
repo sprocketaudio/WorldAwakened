@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import com.google.gson.JsonObject;
 import org.junit.jupiter.api.Test;
@@ -77,6 +78,64 @@ class WorldAwakenedMutationProvenanceTest {
         assertEquals("300", read.resolvedComponents().getFirst().parameters().get("cooldown_ticks").getAsString());
         assertEquals(11, read.resolvedComponents().getFirst().power());
         assertEquals("generated", read.generationSource());
+    }
+
+    @Test
+    void generatedEffectIdsAreNeverClassifiedAsMissingAuthoredMutators() {
+        ResourceLocation effectId = ResourceLocation.parse("testpack:generated_health");
+        WorldAwakenedMutationProvenance.ResolvedMutationComponent component =
+                new WorldAwakenedMutationProvenance.ResolvedMutationComponent(
+                        effectId, ResourceLocation.parse("worldawakened:max_health_bonus"),
+                        new JsonObject(), 5);
+        CompoundTag tag = new CompoundTag();
+        WorldAwakenedMutationProvenance.writeProvenance(tag,
+                new WorldAwakenedMutationProvenance.MutationProvenancePayload(
+                        Optional.empty(), List.of(), List.of(effectId), List.of(component.componentType()),
+                        List.of(component), List.of(), "generated-inspect", 0,
+                        WorldAwakenedMutationProvenance.ORIGIN_SPAWN_PIPELINE, List.of(), "instance", 5,
+                        Optional.empty(), "generated"));
+
+        WorldAwakenedMutatorService.MutationReferenceInspection inspection =
+                WorldAwakenedMutatorService.classifyMutationReferences(
+                        WorldAwakenedMutationProvenance.read(tag), Set.of());
+
+        assertTrue(inspection.resolvedAuthoredMutatorIds().isEmpty());
+        assertTrue(inspection.missingAuthoredMutatorIds().isEmpty());
+        assertEquals(List.of(effectId), inspection.generatedEffectIds());
+        assertEquals(List.of(component.componentType()), inspection.generatedResolvedComponents().stream()
+                .map(WorldAwakenedMutationProvenance.ResolvedMutationComponent::componentType).toList());
+    }
+
+    @Test
+    void genuinelyMissingCuratedMutatorsRemainReportedAsMissing() {
+        ResourceLocation missing = ResourceLocation.parse("testpack:retired_mutator");
+        CompoundTag tag = new CompoundTag();
+        WorldAwakenedMutationProvenance.writeProvenance(tag,
+                new WorldAwakenedMutationProvenance.MutationProvenancePayload(
+                        Optional.empty(), List.of(), List.of(missing), List.of(), List.of(), "curated-inspect", 0,
+                        WorldAwakenedMutationProvenance.ORIGIN_SPAWN_PIPELINE, List.of()));
+
+        WorldAwakenedMutatorService.MutationReferenceInspection inspection =
+                WorldAwakenedMutatorService.classifyMutationReferences(
+                        WorldAwakenedMutationProvenance.read(tag), Set.of());
+
+        assertEquals(List.of(missing), inspection.missingAuthoredMutatorIds());
+        assertTrue(inspection.generatedEffectIds().isEmpty());
+    }
+
+    @Test
+    void persistsGeneratedNameAndDescriptorSnapshotIndependentlyOfFutureDefinitions() {
+        CompoundTag tag = new CompoundTag();
+        WorldAwakenedMutationProvenance.writeProvenance(tag,
+                new WorldAwakenedMutationProvenance.MutationProvenancePayload(
+                        Optional.empty(), List.of(), List.of(), List.of(), List.of(), List.of(), "WA-NAME", 0,
+                        WorldAwakenedMutationProvenance.ORIGIN_SPAWN_PIPELINE, List.of(), "instance", 8,
+                        Optional.empty(), "generated", "Hulking Vampiric Zombie", List.of("Hulking", "Vampiric")));
+
+        WorldAwakenedMutationProvenance.MutationProvenanceView read = WorldAwakenedMutationProvenance.read(tag.copy());
+        assertEquals("generated", read.generationSource());
+        assertEquals("Hulking Vampiric Zombie", read.generatedName());
+        assertEquals(List.of("Hulking", "Vampiric"), read.generatedNameDescriptors());
     }
 
     @Test

@@ -40,6 +40,11 @@ If there is a conflict, follow this priority:
   migration paths, or replacement representations unless the user explicitly requires a public migration.
 - Refactor onto the current authoritative model and remove the obsolete implementation; current-format save
   persistence, datapack loading, NeoForge compatibility, and optional integrations are not legacy paths.
+- **Greenfield replacement gate:** when replacing an existing model or behaviour, before implementation identify
+  the new canonical source of truth and every retired field, fallback, alias, migration path, or compatibility
+  branch. Remove the retired behaviour rather than retaining compatibility. Add focused regression coverage proving
+  retired data cannot influence the replacement (and reject deprecated fields during decoding where appropriate).
+  Before completion, audit the affected code for remaining obsolete references and report any intentional exception.
 - Keep gameplay authority on the server.
 - Keep content and balance data-driven via datapacks and config.
 - Keep one shared datapack/data contract across raw datapacks, bundled defaults, runtime state, and native-editor overrides.

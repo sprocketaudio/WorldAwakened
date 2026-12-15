@@ -124,6 +124,31 @@ class WorldAwakenedMutatorCombatPackRegressionTest extends WorldAwakenedMutatorT
         verify(zombie, never()).setCustomNameVisible(true);
     }
 
+    @Test
+    void generatedNameReconcilesFromPersistedSnapshotWithoutOverridingPlayerNamesOrPersistence() {
+        WorldAwakenedMutatorService service = service(List.of(), List.of());
+        CompoundTag persisted = new CompoundTag();
+        WorldAwakenedMutationProvenance.writeProvenance(persisted,
+                new WorldAwakenedMutationProvenance.MutationProvenancePayload(
+                        Optional.empty(), List.of(), List.of(), List.of(), List.of(), List.of(), "WA-NAME", 0,
+                        WorldAwakenedMutationProvenance.ORIGIN_SPAWN_PIPELINE, List.of(), "instance", 7,
+                        Optional.empty(), "generated", "Hulking Swift Zombie", List.of("Hulking", "Swift")));
+        Mob generated = mob(EntityType.ZOMBIE, persisted);
+
+        service.reconcileMutationName(generated);
+
+        ArgumentCaptor<Component> generatedName = ArgumentCaptor.forClass(Component.class);
+        verify(generated).setCustomName(generatedName.capture());
+        assertEquals("Hulking Swift Zombie", generatedName.getValue().getString());
+        verify(generated, never()).setPersistenceRequired();
+
+        Mob playerNamed = mob(EntityType.ZOMBIE, persisted.copy());
+        when(playerNamed.hasCustomName()).thenReturn(true);
+        service.reconcileMutationName(playerNamed);
+        verify(playerNamed, never()).setCustomName(org.mockito.ArgumentMatchers.any());
+        verify(playerNamed, never()).setPersistenceRequired();
+    }
+
     private static WorldAwakenedMutatorService service(
             List<MobMutatorDefinition> mutators,
             List<MutationPoolDefinition> pools) {

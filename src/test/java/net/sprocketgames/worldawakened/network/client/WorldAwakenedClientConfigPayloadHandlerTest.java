@@ -8,6 +8,8 @@ import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 
+import com.google.gson.JsonObject;
+
 import net.sprocketgames.worldawakened.ascension.component.WorldAwakenedAscensionComponentRegistry;
 
 class WorldAwakenedClientConfigPayloadHandlerTest {
@@ -39,7 +41,7 @@ class WorldAwakenedClientConfigPayloadHandlerTest {
         String tooltip = WorldAwakenedClientConfigPayloadHandler.combinationModeTooltip(false);
         assertTrue(tooltip.contains("Any Compatible"));
         assertTrue(tooltip.contains("any compatible combination"));
-        assertTrue(tooltip.contains("Curated"));
+        assertTrue(tooltip.contains("Defined"));
         assertTrue(tooltip.contains("Only combinations you've created"));
         assertTrue(tooltip.contains("Additional mutation chance"));
     }
@@ -78,5 +80,98 @@ class WorldAwakenedClientConfigPayloadHandlerTest {
                 .ascensionChoiceEffectHasLiveRuntimeHandler("worldawakened:fall_damage_reduction"));
         assertFalse(WorldAwakenedClientConfigPayloadHandler
                 .ascensionChoiceEffectHasLiveRuntimeHandler("worldawakened:life_steal_minor"));
+    }
+
+    @Test
+    void generatedEffectEditorUsesTheSchemaDefaultWhenSelectionWeightIsOmitted() {
+        JsonObject definition = new JsonObject();
+        assertEquals(1, WorldAwakenedClientConfigPayloadHandler.configuredEffectSelectionWeight(definition));
+        definition.addProperty("selection_weight", 7);
+        assertEquals(7, WorldAwakenedClientConfigPayloadHandler.configuredEffectSelectionWeight(definition));
+    }
+
+    @Test
+    void generatedEffectRowsDescribeTheCanonicalConfiguredEffectData() {
+        JsonObject definition = new JsonObject();
+        definition.addProperty("effect_type", "worldawakened:max_health_bonus");
+        definition.addProperty("power", 6);
+        definition.addProperty("selection_weight", 4);
+        definition.addProperty("name_descriptor", "Hulking");
+
+        String summary = WorldAwakenedClientConfigPayloadHandler.configuredEffectSummary(definition);
+
+        assertTrue(summary.contains("Max Health Bonus"));
+        assertTrue(summary.contains("Power 6"));
+        assertTrue(summary.contains("Weight 4"));
+        assertTrue(summary.contains("Hulking"));
+    }
+
+    @Test
+    void configuredEffectTypeNeverFallsBackToMaxHealthWhenReopened() {
+        JsonObject definition = new JsonObject();
+        definition.addProperty("effect_type", "worldawakened:attack_damage_bonus");
+
+        assertEquals("attack_damage_bonus",
+                WorldAwakenedClientConfigPayloadHandler.componentTemplate(definition));
+    }
+
+    @Test
+    void generatedEffectPrimarySettingShowsTheConfiguredGameplayValue() {
+        JsonObject health = new JsonObject();
+        health.addProperty("effect_type", "worldawakened:max_health_bonus");
+        JsonObject parameters = new JsonObject();
+        parameters.addProperty("amount", 5);
+        health.add("parameters", parameters);
+
+        JsonObject outline = new JsonObject();
+        outline.addProperty("effect_type", "worldawakened:glow_style");
+
+        assertEquals("+5 Health", WorldAwakenedClientConfigPayloadHandler.configuredEffectPrimarySetting(health));
+        assertEquals("Coloured Outline", WorldAwakenedClientConfigPayloadHandler.configuredEffectPrimarySetting(outline));
+    }
+
+    @Test
+    void switchingLootProfileTypeBackToTheUntouchedOriginalDraftIsClean() {
+        JsonObject definition = new JsonObject();
+        definition.addProperty("id", "worldawakened:test");
+        definition.addProperty("profile_type", "mob");
+        definition.addProperty("enabled", true);
+        JsonObject authoring = new JsonObject();
+        authoring.addProperty("display_name", "Test profile");
+        authoring.addProperty("description", "Test description");
+        authoring.addProperty("item_chance", 0.2D);
+        com.google.gson.JsonArray targets = new com.google.gson.JsonArray();
+        targets.add("minecraft:zombie");
+        authoring.add("target_entities", targets);
+        definition.add("authoring", authoring);
+
+        WorldAwakenedClientConfigPayloadHandler.LootDraft original =
+                new WorldAwakenedClientConfigPayloadHandler.LootDraft(definition);
+        WorldAwakenedClientConfigPayloadHandler.LootDraft chest = original.switchType("chest");
+        WorldAwakenedClientConfigPayloadHandler.LootDraft restored = chest.switchType("mob");
+
+        assertTrue(chest.dirty);
+        assertEquals("chest", chest.type);
+        assertFalse(restored.dirty);
+        assertEquals("mob", restored.type);
+        assertTrue(restored.targets.contains("minecraft:zombie"));
+    }
+
+    @Test
+    void loweringMaximumMutationsDoesNotEraseTheStoredAdditionalChance() {
+        assertEquals(0.0D, WorldAwakenedClientConfigPayloadHandler.effectiveAdditionalMutationChance(1, 0.37D));
+        assertEquals(0.37D, WorldAwakenedClientConfigPayloadHandler.effectiveAdditionalMutationChance(3, 0.37D));
+        assertTrue(WorldAwakenedClientConfigPayloadHandler.additionalMutationChanceTooltip(1)
+                .contains("preserved"));
+    }
+
+    @Test
+    void generatedTabRoundTripIsCleanUnlessGenerationDataActuallyChanged() {
+        assertTrue(WorldAwakenedClientConfigPayloadHandler.generationSourceIsDirty(
+                "curated", "generated", false));
+        assertFalse(WorldAwakenedClientConfigPayloadHandler.generationSourceIsDirty(
+                "curated", "curated", false));
+        assertTrue(WorldAwakenedClientConfigPayloadHandler.generationSourceIsDirty(
+                "curated", "curated", true));
     }
 }

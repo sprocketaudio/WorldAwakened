@@ -3,7 +3,7 @@
 Canonical contract for runtime inspection surfaces, debug command minimums, trace payloads, and provenance visibility.
 
 - Document status: Active shared-contract reference
-- Last updated: 2026-10-17
+- Last updated: 2026-10-20
 - Scope: Runtime debug, inspect output, and trace observability contracts
 
 ---
@@ -54,7 +54,7 @@ Hard rule:
 | Trigger engine | `/wa trigger fire`, trigger inspect output | trigger ID, trigger type, scope | matched/rejected, cooldown, one-shot, rejection reason | `implemented` |
 | Rule engine | `/wa dump active_rules` | rule ID, scope, priority | eligible/rejected, cooldown, consumed, reason category | `implemented` |
 | Ascension | `/wa ascension inspect` | player UUID, offer ID, reward IDs, source key, active owned carriers | pending/resolved state, forfeits, suppression state, grant/reconcile outcome | `implemented` |
-| Mutators | `/wa mob inspect` | entity UUID, current/maximum/absorption health, mutator ID, pool ID, stage context, trace ID, mutation depth/origin marker | applied/rejected components, budget/conflict outcomes | `implemented` |
+| Mutators | `/wa mob inspect` | entity UUID, current/maximum/absorption health, mutator ID, pool ID, stage context, trace ID, mutation depth/origin marker, resolved total power and rarity | applied/rejected components, budget/conflict outcomes | `implemented` |
 | Mutation pools | pool inspect output | pool ID, candidate IDs | candidate eligibility, selection path, reroll count | `planned` |
 | Loot profiles | `/wa loot evaluate`, `/wa loot force_profile`, `/wa debug loot evaluate`, `/wa debug loot force_profile` | profile ID, loot target, trace ID | matched/rejected, compat safety outcome, applied operations, final outcome | `implemented` |
 | Invasions | `/wa invasion inspect`, `/wa debug invasion evaluate` | profile ID, invasion instance ID | scheduler state, active-event state, pressure modifier, duration/cooldown outcomes | `implemented` |
@@ -154,6 +154,7 @@ Notes:
   - `spawn test` respects authored `mutation_chance` by default
   - `spawn test` performs normal vanilla command-spawn finalization before applying World Awakened mutation components, so ordinary equipment and initialization (for example skeleton and stray bows) remain present unless an authored component replaces them
 - player-executed `/wa mob inspect` with no explicit target should inspect the mob under the player's crosshair; non-player sources must use `/wa mob inspect <entity>`
+- `/wa mob inspect` classifies persisted generated selections separately from authored mutators: generated-effect IDs and their resolved component snapshots appear under `generated_effects` / `generated_resolved_components`; only unresolved curated mutator IDs appear under `missing_mutators`. Generated results also report their persisted total power and resolved rarity, so an operator can identify the exact completed combination without re-resolving current datapack definitions.
 - ascension runtime `instance_id` values are generated as short opaque command-safe IDs such as `wao_ab12cd34`; `offer_id` and `source_key` remain the inspect/debug provenance fields
 - ascension suppression `component_key` values use canonical `index|namespace:component_type` form (for example `0|worldawakened:movement_speed_bonus`); index-only shorthand (for example `0`) is accepted
 - inspect output must surface active owned carriers separately from chosen rewards so operators can see both the stable owned key and the carrier type ID

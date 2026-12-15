@@ -16,13 +16,19 @@ public record WorldAwakenedEditorSettings(
         boolean pressureEventsEnabled,
         double eventFrequencyMultiplier,
         boolean ascensionEnabled,
-        WorldAwakenedProgressionMode progressionMode) {
+        WorldAwakenedProgressionMode progressionMode,
+        int maximumGeneratedNameDescriptors,
+        int maximumGeneratedAscensionNameDescriptors) {
     public static final double MIN_DIFFICULTY_INTENSITY = 0.01D;
     public static final double MAX_DIFFICULTY_INTENSITY = 10.0D;
     public static final double MIN_MUTATION_FREQUENCY = 0.0D;
     public static final double MAX_MUTATION_FREQUENCY = 4.0D;
     public static final int MIN_MUTATIONS_PER_MOB = 1;
     public static final int MAX_MUTATIONS_PER_MOB = 8;
+    public static final int MIN_GENERATED_NAME_DESCRIPTORS = 0;
+    public static final int MAX_GENERATED_NAME_DESCRIPTORS = 5;
+    public static final int MIN_GENERATED_ASCENSION_NAME_DESCRIPTORS = 0;
+    public static final int MAX_GENERATED_ASCENSION_NAME_DESCRIPTORS = 10;
     public static final double MIN_EVENT_FREQUENCY = 0.25D;
     public static final double MAX_EVENT_FREQUENCY = 4.0D;
 
@@ -41,7 +47,9 @@ public record WorldAwakenedEditorSettings(
                 true,
                 1.0D,
                 true,
-                WorldAwakenedProgressionMode.PER_PLAYER);
+                WorldAwakenedProgressionMode.PER_PLAYER,
+                3,
+                3);
     }
 
     public WorldAwakenedEditorSettings(boolean defaultGameplayEnabled, double difficultyIntensity, boolean mutationsEnabled,
@@ -50,6 +58,26 @@ public record WorldAwakenedEditorSettings(
         this(defaultGameplayEnabled, difficultyIntensity, mutationsEnabled, mutationFrequencyMultiplier,
                 allowMultipleMutations, maximumMutationsPerMob, pressureEventsEnabled, eventFrequencyMultiplier,
                 ascensionEnabled, WorldAwakenedProgressionMode.PER_PLAYER);
+    }
+
+    /** Compatibility constructor for saved/editor callers predating generated-name settings. */
+    public WorldAwakenedEditorSettings(boolean defaultGameplayEnabled, double difficultyIntensity, boolean mutationsEnabled,
+            double mutationFrequencyMultiplier, boolean allowMultipleMutations, int maximumMutationsPerMob,
+            boolean pressureEventsEnabled, double eventFrequencyMultiplier, boolean ascensionEnabled,
+            WorldAwakenedProgressionMode progressionMode) {
+        this(defaultGameplayEnabled, difficultyIntensity, mutationsEnabled, mutationFrequencyMultiplier,
+                allowMultipleMutations, maximumMutationsPerMob, pressureEventsEnabled, eventFrequencyMultiplier,
+                ascensionEnabled, progressionMode, 3);
+    }
+
+    /** Compatibility constructor for callers predating Ascension generated-name settings. */
+    public WorldAwakenedEditorSettings(boolean defaultGameplayEnabled, double difficultyIntensity, boolean mutationsEnabled,
+            double mutationFrequencyMultiplier, boolean allowMultipleMutations, int maximumMutationsPerMob,
+            boolean pressureEventsEnabled, double eventFrequencyMultiplier, boolean ascensionEnabled,
+            WorldAwakenedProgressionMode progressionMode, int maximumGeneratedNameDescriptors) {
+        this(defaultGameplayEnabled, difficultyIntensity, mutationsEnabled, mutationFrequencyMultiplier,
+                allowMultipleMutations, maximumMutationsPerMob, pressureEventsEnabled, eventFrequencyMultiplier,
+                ascensionEnabled, progressionMode, maximumGeneratedNameDescriptors, 3);
     }
 
     public static WorldAwakenedEditorSettings fromCommonConfig(double persistedDifficultyIntensity) {
@@ -64,7 +92,9 @@ public record WorldAwakenedEditorSettings(
                 1.0D,
                 WorldAwakenedCommonConfig.ENABLE_ASCENSION.get(),
                 WorldAwakenedProgressionMode.parse(WorldAwakenedCommonConfig.PROGRESSION_MODE.get())
-                        .orElse(WorldAwakenedProgressionMode.PER_PLAYER));
+                        .orElse(WorldAwakenedProgressionMode.PER_PLAYER),
+                3,
+                3);
     }
 
     public List<String> validationErrors(double difficultyMinimum, double difficultyMaximum) {
@@ -84,6 +114,14 @@ public record WorldAwakenedEditorSettings(
         if (maximumMutationsPerMob < MIN_MUTATIONS_PER_MOB
                 || maximumMutationsPerMob > MAX_MUTATIONS_PER_MOB) {
             errors.add("Maximum mutations per mob must be between 1 and 8.");
+        }
+        if (maximumGeneratedNameDescriptors < MIN_GENERATED_NAME_DESCRIPTORS
+                || maximumGeneratedNameDescriptors > MAX_GENERATED_NAME_DESCRIPTORS) {
+            errors.add("Maximum generated name descriptors must be between 0 and 5.");
+        }
+        if (maximumGeneratedAscensionNameDescriptors < MIN_GENERATED_ASCENSION_NAME_DESCRIPTORS
+                || maximumGeneratedAscensionNameDescriptors > MAX_GENERATED_ASCENSION_NAME_DESCRIPTORS) {
+            errors.add("Maximum generated Ascension name descriptors must be between 0 and 10.");
         }
         if (!Double.isFinite(eventFrequencyMultiplier)
                 || eventFrequencyMultiplier < MIN_EVENT_FREQUENCY
@@ -109,6 +147,8 @@ public record WorldAwakenedEditorSettings(
         root.addProperty("event_frequency_multiplier", eventFrequencyMultiplier);
         root.addProperty("ascension_enabled", ascensionEnabled);
         root.addProperty("progression_mode", progressionMode.serializedName());
+        root.addProperty("maximum_generated_name_descriptors", maximumGeneratedNameDescriptors);
+        root.addProperty("maximum_generated_ascension_name_descriptors", maximumGeneratedAscensionNameDescriptors);
         return root;
     }
 
@@ -126,6 +166,10 @@ public record WorldAwakenedEditorSettings(
                 root.has("progression_mode")
                         ? WorldAwakenedProgressionMode.parse(root.get("progression_mode").getAsString())
                                 .orElseThrow(() -> new IllegalArgumentException("Unsupported progression_mode; use per_server or per_player."))
-                        : WorldAwakenedProgressionMode.PER_PLAYER);
+                        : WorldAwakenedProgressionMode.PER_PLAYER,
+                root.has("maximum_generated_name_descriptors")
+                        ? root.get("maximum_generated_name_descriptors").getAsInt() : 3,
+                root.has("maximum_generated_ascension_name_descriptors")
+                        ? root.get("maximum_generated_ascension_name_descriptors").getAsInt() : 3);
     }
 }

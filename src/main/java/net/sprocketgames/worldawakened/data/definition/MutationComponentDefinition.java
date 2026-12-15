@@ -17,7 +17,8 @@ public record MutationComponentDefinition(
         JsonObject parameters,
         List<JsonElement> conditions,
         List<ResourceLocation> exclusions,
-        List<ResourceLocation> conflictsWith) {
+        List<ResourceLocation> conflictsWith,
+        int powerContribution) {
     public static final Codec<MutationComponentDefinition> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             WorldAwakenedJsonCodecs.RESOURCE_LOCATION.fieldOf("type").forGetter(MutationComponentDefinition::type),
             Codec.BOOL.optionalFieldOf("enabled", true).forGetter(MutationComponentDefinition::enabled),
@@ -25,6 +26,7 @@ public record MutationComponentDefinition(
             WorldAwakenedJsonCodecs.JSON_OBJECT.optionalFieldOf("parameters", new JsonObject()).forGetter(MutationComponentDefinition::parameters),
             WorldAwakenedJsonCodecs.JSON_ELEMENT.listOf().optionalFieldOf("conditions", List.of()).forGetter(MutationComponentDefinition::conditions),
             WorldAwakenedJsonCodecs.RESOURCE_LOCATION_LIST.optionalFieldOf("exclusions", List.of()).forGetter(MutationComponentDefinition::exclusions),
-            WorldAwakenedJsonCodecs.RESOURCE_LOCATION_LIST.optionalFieldOf("conflicts_with", List.of()).forGetter(MutationComponentDefinition::conflictsWith))
+            WorldAwakenedJsonCodecs.RESOURCE_LOCATION_LIST.optionalFieldOf("conflicts_with", List.of()).forGetter(MutationComponentDefinition::conflictsWith),
+            Codec.INT.optionalFieldOf("power_contribution", 0).forGetter(MutationComponentDefinition::powerContribution))
             .apply(instance, MutationComponentDefinition::new));
 }

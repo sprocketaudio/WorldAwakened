@@ -38,7 +38,7 @@ S1 uses the generic `worldawakened:world_day_milestone` trigger event. The serve
 
 Each stage/dimension has one unified mutation pool. Pre-S6 pools require their current stage and require the next stage to remain locked. Each pool rolls `mutation_chance` once; from S4 onward, a successful first mutation has a small conditional chance to resolve an eligible curated combination.
 
-At S1, the Overworld pool also uses a conservative `mixed` generated-effect source: three quarters of successful rolls remain the existing curated Weathered/Restless choices, while one quarter resolves one or two of the bundled live-safe hardy, quick, and warded effect instances. This changes neither the 2% initial mutation chance nor any later-stage pool weight.
+Generated Effects is empty in the bundled Standard profile. At S1, the Overworld pool remains the original Curated Weathered/Restless setup; generated effects are available only when an operator or datapack author deliberately configures a generation pool.
 
 | Stage | Overworld initial / additional | Nether initial / additional | End initial / additional | Maximum |
 |---|---:|---:|---:|---:|

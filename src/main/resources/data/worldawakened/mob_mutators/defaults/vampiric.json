@@ -4,14 +4,13 @@
   "display_name": { "translate": "mutator.worldawakened.defaults.vampiric" },
   "enabled": true,
   "rarity": "rare",
-  "power": 4,
   "weight": 4,
   "stacking_group": "worldawakened:default_sustain",
   "max_stack_count": 1,
   "components": [
-    { "type": "worldawakened:life_steal", "parameters": { "amount": 0.10 } },
-    { "type": "worldawakened:glow_style", "parameters": { "color": "#b8324a", "brightness": 0.68, "see_through_walls": false, "pulse": true, "pulse_speed": 0.55, "pulse_strength": 0.10 } },
-    { "type": "worldawakened:effect_particles", "parameters": { "effect_type": "minecraft:regeneration", "color": "#b8324a", "count": 2, "interval_ticks": 10 } }
+    { "type": "worldawakened:life_steal", "power_contribution": 4, "parameters": { "amount": 0.10 } },
+    { "type": "worldawakened:glow_style", "power_contribution": 0, "parameters": { "color": "#b8324a", "brightness": 0.68, "see_through_walls": false, "pulse": true, "pulse_speed": 0.55, "pulse_strength": 0.10 } },
+    { "type": "worldawakened:effect_particles", "power_contribution": 0, "parameters": { "effect_type": "minecraft:regeneration", "color": "#b8324a", "count": 2, "interval_ticks": 10 } }
   ],
   "eligible_entities": ["minecraft:zombie", "minecraft:husk", "minecraft:vindicator", "minecraft:pillager", "minecraft:wither_skeleton", "minecraft:piglin_brute", "minecraft:hoglin", "minecraft:endermite", "minecraft:shulker"],
   "excluded_entity_tags": ["#c:bosses"],

@@ -16,6 +16,8 @@ class WorldAwakenedEditorSettingsTest {
 
         assertEquals(defaults, decoded);
         assertEquals(2, decoded.effectiveMutationCap());
+        assertEquals(3, decoded.maximumGeneratedNameDescriptors());
+        assertEquals(3, decoded.maximumGeneratedAscensionNameDescriptors());
         assertEquals(WorldAwakenedProgressionMode.PER_PLAYER, decoded.progressionMode());
     }
 
@@ -37,5 +39,32 @@ class WorldAwakenedEditorSettingsTest {
 
         assertFalse(errors.isEmpty());
         assertEquals(4, errors.size());
+    }
+
+    @Test
+    void validatesAndPersistsGeneratedNameDescriptorLimit() {
+        WorldAwakenedEditorSettings zero = new WorldAwakenedEditorSettings(
+                true, 1.0D, true, 1.0D, true, 2, true, 1.0D, true,
+                WorldAwakenedProgressionMode.PER_PLAYER, 0);
+        assertEquals(0, WorldAwakenedEditorSettings.fromJson(zero.toJson()).maximumGeneratedNameDescriptors());
+        WorldAwakenedEditorSettings invalid = new WorldAwakenedEditorSettings(
+                true, 1.0D, true, 1.0D, true, 2, true, 1.0D, true,
+                WorldAwakenedProgressionMode.PER_PLAYER, 6);
+        assertTrue(invalid.validationErrors(0.75D, 1.5D).stream()
+                .anyMatch(error -> error.contains("generated name descriptors")));
+    }
+
+    @Test
+    void validatesAndPersistsIndependentGeneratedAscensionNameDescriptorLimit() {
+        WorldAwakenedEditorSettings settings = new WorldAwakenedEditorSettings(
+                true, 1.0D, true, 1.0D, true, 2, true, 1.0D, true,
+                WorldAwakenedProgressionMode.PER_PLAYER, 3, 7);
+        assertEquals(7, WorldAwakenedEditorSettings.fromJson(settings.toJson())
+                .maximumGeneratedAscensionNameDescriptors());
+        WorldAwakenedEditorSettings invalid = new WorldAwakenedEditorSettings(
+                true, 1.0D, true, 1.0D, true, 2, true, 1.0D, true,
+                WorldAwakenedProgressionMode.PER_PLAYER, 3, 11);
+        assertTrue(invalid.validationErrors(0.75D, 1.5D).stream()
+                .anyMatch(error -> error.contains("generated Ascension name descriptors")));
     }
 }

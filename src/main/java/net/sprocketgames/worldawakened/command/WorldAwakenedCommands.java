@@ -1870,7 +1870,7 @@ public final class WorldAwakenedCommands {
                 + inspect.hasProvenance());
         sendInspectLine(source, " - mutation_pool=" + inspect.sourcePoolId().map(ResourceLocation::toString).orElse("<none>"));
         sendInspectLine(source, " - source_rules=" + formatResourceLocations(inspect.sourceRuleIds()));
-        sendInspectLine(source, " - applied_mutators=" + formatResourceLocations(inspect.mutatorIds()));
+        sendInspectLine(source, " - applied_mutation_ids=" + formatResourceLocations(inspect.mutatorIds()));
         sendInspectLine(source, " - applied_components=" + formatResourceLocations(inspect.componentIds()));
         sendInspectLine(source, " - mutation_stage_context=" + formatResourceLocations(inspect.stageContext()));
         sendInspectLine(source, " - mutation_trace_id=" + (inspect.traceId().isBlank() ? "<none>" : inspect.traceId()));
@@ -1896,6 +1896,23 @@ public final class WorldAwakenedCommands {
                 + WorldAwakenedMutationProvenance.WA_ORIGIN);
         sendInspectLine(source, " - resolvable_mutators=" + formatResourceLocations(inspect.resolvedMutatorIds()));
         sendInspectLine(source, " - missing_mutators=" + formatResourceLocations(inspect.missingMutatorIds()));
+        sendInspectLine(source, " - total_power=" + inspect.totalPower()
+                + " rarity=" + inspect.rarityId().map(ResourceLocation::toString).orElse("none"));
+        if (!inspect.generatedEffectIds().isEmpty()) {
+            sendInspectLine(source, " - generated_effects=" + formatResourceLocations(inspect.generatedEffectIds()));
+            sendInspectLine(source, " - generated_resolved_components");
+            for (WorldAwakenedMutationProvenance.ResolvedMutationComponent component
+                    : inspect.generatedResolvedComponents()) {
+                sendInspectLine(source, Component.literal("   effect="
+                        + component.sourceEffectId()
+                        + " component="
+                        + component.componentType()
+                        + " power="
+                        + component.power()
+                        + " parameters="
+                        + component.parameters()).withStyle(ChatFormatting.DARK_GRAY));
+            }
+        }
         sendInspectLine(source, " - Core stats");
         sendInspectReadableField(source, "Health", formatNumber(mob.getHealth())
                 + " / "

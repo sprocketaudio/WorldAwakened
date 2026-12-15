@@ -142,7 +142,8 @@ class WorldAwakenedDatapackLoaderPerformanceBudgetTest {
                 parameters,
                 List.of(),
                 List.of(),
-                List.of());
+                List.of(),
+                1);
     }
 
     private static MutationPoolDefinition mutationPoolDefinition(int maxMutatorsPerEntity) {

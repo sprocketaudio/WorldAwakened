@@ -3,7 +3,7 @@
 Canonical contract for duplicate handling, conflict resolution, ordering, guardrail rules, and no-op detection in component-based authored definitions.
 
 - Document status: Active shared-contract reference
-- Last updated: 2026-10-17
+- Last updated: 2026-10-19
 - Scope: Mutation and ascension component composition semantics
 
 ---
@@ -270,13 +270,17 @@ Result:
 ### 10.1 Generated-result freezing
 
 Generated combinations are resolved once. The resulting component IDs, exact
-parameter objects, resolved power, and resolved rarity are saved with their runtime
+parameter objects, resolved power, resolved rarity, generated descriptor selection, and final generated name are saved with their runtime
 owner. Mob runtime handlers execute persistent spawn-time state; Ascension selection
 and reconciliation execute the saved reward snapshot. Reloading or editing an
 authoring definition changes only future rolls and must never rewrite an existing mob
 or a pending/chosen Ascension reward.
 
 Composition resolution must be inspectable through debug surfaces defined in [DEBUG_AND_INSPECTION.md](DEBUG_AND_INSPECTION.md).
+
+For authored mob mutators, total rarity power is the sum of the final enabled
+components' `power_contribution` values. It has no definition-level fallback;
+an explicit contribution of `0` is valid.
 
 Minimum exposed fields:
 - owning object ID

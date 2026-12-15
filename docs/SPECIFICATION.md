@@ -820,6 +820,7 @@ Hard rules:
 - forfeited rewards from a resolved offer must never reappear for that same offer
 - operator/admin reversal must be explicit; low-level reward removal and runtime-offer reopen/clear paths must not be conflated
 - if a chosen reward definition is later removed, the saved chosen reward ID remains recorded, the effect is no longer applied once reconciliation detects the missing definition, no automatic substitution occurs, and a structured warning should be emitted for operators in validation/debug output
+- a generated reward persists its fully resolved component parameters and final generated display name in the player offer instance; a reload, configured-effect descriptor edit, or generated-name limit edit never rewrites an existing pending or chosen reward
 
 ### 5A.6 Reward Definition Schema
 
@@ -853,6 +854,7 @@ Design rule:
 Identity boundary:
 - reward ID is the authored identity used by offers, persistence, and inspect/debug output
 - component types are behavior primitives and are not the user-facing reward identity
+- reusable configured Ascension effects may provide presentation-only `name_descriptor` and `description` fields. Generated names use only descriptors from the final resolved effects, ordered by power with deterministic tie resolution; they do not alter selection, rarity, ownership, or component execution.
 
 ### 5A.7 Ascension Component Types
 
@@ -2540,6 +2542,7 @@ Mob mutations are named datapack-authored definitions composed from mutation com
 - spawn-time variant generation with controllable rarity
 - stage/context-gated elite behavior
 - configurable rewards and readable debug provenance
+- generated-only rarity appearances: optional name colour/label, glow, and restrained particles are resolved from the completed rarity tier, persisted on the entity, and never replace curated mutator visuals
 
 ### 9.2 Mutation Definition Fields
 
@@ -2627,7 +2630,7 @@ Core live combat-handler contract:
 - `life_steal.amount` is a ratio in `(0,1]` of actual post-mitigation health damage, capped at the victim's health immediately before the hit so overkill cannot inflate healing; resolved contributions add and clamp to `1.0`
 - `death_explosion.amount` is explosion power in `(0,8]`; the strongest resolved contribution wins, fires once, uses no block interaction, and cannot synchronously chain into another WA death explosion
 - spawn application writes bounded, compiled combat state to the mob; combat hot paths must not parse component JSON or scan datapack definition collections
-- successful mutation application composes the resolved mutators' authored display names with the vanilla entity name and makes that name visible; a pre-existing custom name is authoritative and must be preserved
+- successful curated mutation application composes the resolved mutators' authored display names with the vanilla entity name and makes that name visible; generated results instead use their final persisted effect-descriptor prefix (up to the bounded global setting) with the vanilla entity name. A pre-existing custom name is authoritative and must be preserved; naming never changes persistence/despawn behavior.
 
 ### 9.5 Stat Domains
 
@@ -3627,6 +3630,7 @@ Required support:
 - `description`
 - `icon`
 - `components[]`
+- `components[].power_contribution` (non-negative integer; enabled component contributions are summed for rarity power)
 - `requires_conditions` (shared condition nodes from Section `17.0A`)
 - `forbidden_conditions` (shared condition nodes from Section `17.0A`)
 - `unique_group`
@@ -4304,7 +4308,7 @@ Implemented native editor scope:
 - the first world initialization seeds native settings from existing common-config values and the saved global intensity; after that, world-persistent native settings are authoritative for the exposed controls, while TOML kill switches and safety bounds remain authoritative guardrails
 - changing the bundled-gameplay gate candidate-compiles through the normal datapack loader before atomic publication
 - mutation/event frequency overrides and mutation caps are bounded runtime layers over compiled definitions, including external datapacks; they do not rewrite authored JSON or create a second engine
-- Mob Mutations keeps one master/detail editor: its left browser presents collapsible World Phases and Pressure Events sections, while selecting either kind opens its real definition in the same right-hand editor. A phase detail selects Dimension and then a named Mob Config; event pools remain independent and preserve their event-only conditions. Standard's fifteen canonical pools are presentation-grouped without changing IDs or runtime selection passes
+- Mob Mutations keeps one master/detail editor: its left browser presents collapsible World Phases and Pressure Events sections, while selecting either kind opens its real definition in the same right-hand editor. A phase detail selects Dimension and then a named Mob Config; event pools remain independent and preserve their event-only conditions. Its Mutators container provides equal-width Curated and Generated navigation tabs. Curated contains the existing Selected Mutators and Rare Combinations controls. Generated edits the referenced mob-mutation effect-generation pool: its minimum/maximum combination size and its selected configured effects, including relative effect weights. Its selector also creates, edits, and removes world-authored reusable configured effects through the shared component picker and configuration form. That form persists the canonical effect `parameters`, `power`, `selection_weight`, and optional `name_descriptor`; list weight edits update that same `selection_weight`. An empty configured-effect list is valid and produces no generated result; it never receives implicit or fallback effects. Selecting Curated or Generated explicitly changes the local source mode; switching back to the unchanged original mode clears that temporary source-mode draft edit. An existing Mixed pool is retained untouched until an operator makes an explicit replacement choice. Apply persists the pool and generation-definition overrides atomically. The existing stored `curated` combination mode is displayed as Defined; Any Compatible and Defined retain their existing runtime behavior. Standard's fifteen canonical pools are presentation-grouped without changing IDs or runtime selection passes
 - custom track JSON may omit an empty `tiers` collection; both snapshot clients and the server codec treat that as an empty list. A present non-array `tiers` value is invalid and must be rejected rather than silently repaired
 - World Phases is also a master/detail editor: a searchable, collapsible phase browser uses consistently aligned rows whether or not a scrollbar is present. Rows show authored On/Off state, amber Unsaved state for the selected draft, and compact up/down controls on the selected row. Display, movement eligibility, draft changes, and persisted runtime order all use the same `sort_index` sequence. Starting/default-unlocked state is independent of ordering: a starting phase remains movable, cumulative progression may contain several, and exclusive/replace-group conflicts remain server-validated. Selecting a phase opens a bold phase/source header and exactly three bordered sections in order: General, Mob Mutation Dimensions, and Unlock Conditions. Unlock Conditions supports one to three simple milestones joined by one flat AND/OR operator; centred separators mirror the selected operator, its explanation sits directly below Add Condition, and the section wraps its actual content. AND completion is durable and order-independent, while Starting Phase and Manual remain exclusive single modes. Generated group tokens include the complete condition set so changed groups cannot consume stale completion. The compact name and description fields identify themselves through tooltips; descriptions accept normal authored prose beyond the vanilla short-text default and expose their complete value in the hover tooltip. Hidden progression-group IDs remain preserved, new phases use the profile's main group, and ordering controls only reorder that group. Unsupported advanced datapack trigger logic is preserved rather than simplified. Apply, restore/delete, discard, and reset continue through existing revisioned operations. Destructive confirmation controls name the actual action, and wrapped confirmation help is centred. Runtime unlocked/locked state remains an inspection concern.
 - Ascension uses the same searchable master/detail, outlined-section, transient-feedback, confirmation, scrollbar, tooltip, revision, Apply, Restore Source, Discard Changes, and Reset All Defaults conventions. Its detail order is General, Ascension Choices, then When to Offer. The reward selector owns selection, creation, editing, and confirmed deletion/restoration. Compact world-authored choices may combine one to three distinct genuinely live reward effects; the effect picker groups the complete registered catalogue into Stats, Survival, Mobility, Combat, Exploration, and Progression. It disables entries without a real player reconciliation handler, renders both lines muted without a hover highlight, and explains why on hover. The editor applies reward changes atomically with the offer. Availability defaults to following an existing World Phase. Custom availability reuses the one-to-three-condition AND/OR editor, always displays its operator, uses matching gold separators between condition rows, and may copy a phase's current conditions into an independent draft. Enabled offers without a phase or explicit generated grant trigger fail server validation. `once_per_player` is the normal mode; `once_per_source` is visibly advanced.

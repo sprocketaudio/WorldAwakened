@@ -45,6 +45,7 @@ import net.sprocketgames.worldawakened.carrier.WorldAwakenedOwnedCarrierService;
 import net.sprocketgames.worldawakened.compat.WorldAwakenedCompatibilityService;
 import net.sprocketgames.worldawakened.compat.apotheosis.WorldAwakenedApotheosisTierFilter;
 import net.sprocketgames.worldawakened.config.WorldAwakenedCommonConfig;
+import net.sprocketgames.worldawakened.config.WorldAwakenedConfigService;
 import net.sprocketgames.worldawakened.config.WorldAwakenedFeatureGates;
 import net.sprocketgames.worldawakened.data.definition.AscensionComponentDefinition;
 import net.sprocketgames.worldawakened.data.definition.AscensionComponentSuppressionPolicy;
@@ -66,6 +67,7 @@ import net.sprocketgames.worldawakened.generation.WorldAwakenedEffectCandidate;
 import net.sprocketgames.worldawakened.generation.WorldAwakenedEffectGenerationService;
 import net.sprocketgames.worldawakened.generation.WorldAwakenedEffectScope;
 import net.sprocketgames.worldawakened.generation.WorldAwakenedGeneratedResult;
+import net.sprocketgames.worldawakened.generation.WorldAwakenedGeneratedNameResolver;
 import net.sprocketgames.worldawakened.generation.WorldAwakenedGenerationMode;
 import net.sprocketgames.worldawakened.generation.WorldAwakenedGenerationSpec;
 import net.sprocketgames.worldawakened.progression.WorldAwakenedPlayerProgressionSavedData;
@@ -1080,7 +1082,7 @@ public final class WorldAwakenedAscensionService {
             ConfiguredEffectDefinition effect = snapshot.data().configuredEffects().get(effectId);
             if (effect == null || !effect.enabled() || effect.scope() != WorldAwakenedEffectScope.ASCENSION) continue;
             candidates.add(new WorldAwakenedEffectCandidate(
-                    effect.id(), effect.effectType(), effect.parameters(), effect.power(), effect.selectionWeight(),
+                    effect.id(), effect.effectType(), effect.parameters(), effect.power(), effect.nameDescriptor(), effect.selectionWeight(),
                     effect.allowRepeat(), Set.copyOf(effect.excludes())));
         }
         if (candidates.isEmpty()) {
@@ -1100,7 +1102,8 @@ public final class WorldAwakenedAscensionService {
             if (result.isEmpty()) continue;
             ResourceLocation rewardId = ResourceLocation.fromNamespaceAndPath(
                     WorldAwakenedConstants.MOD_ID, "generated/" + instanceId + "/" + index);
-            AscensionRewardDefinition reward = generatedRewardDefinition(rewardId, result.get());
+            AscensionRewardDefinition reward = generatedRewardDefinition(
+                    rewardId, result.get(), WorldAwakenedConfigService.settings().maximumGeneratedAscensionNameDescriptors());
             candidateIds.add(rewardId);
             resolvedChoices.add(new WorldAwakenedAscensionOfferRuntime.ResolvedChoice(rewardId, reward));
         }
@@ -1116,21 +1119,26 @@ public final class WorldAwakenedAscensionService {
         return new SplittableRandom(seed(instanceId + ":source")).nextInt(curated + generated) >= curated;
     }
 
-    private static AscensionRewardDefinition generatedRewardDefinition(
-            ResourceLocation rewardId, WorldAwakenedGeneratedResult result) {
+    static AscensionRewardDefinition generatedRewardDefinition(
+            ResourceLocation rewardId, WorldAwakenedGeneratedResult result, int maximumNameDescriptors) {
         List<AscensionComponentDefinition> components = result.effects().stream()
                 .map(effect -> new AscensionComponentDefinition(
                         effect.effectType(), true, 0, effect.parameters(), List.of(), List.of(), List.of(),
                         false, Optional.empty(), AscensionComponentSuppressionPolicy.REWARD_ONLY))
                 .toList();
         String rarity = result.rarityId().map(ResourceLocation::toString).orElse("generated");
+        List<String> descriptors = WorldAwakenedGeneratedNameResolver.resolve(result.effects().stream()
+                .map(effect -> new WorldAwakenedGeneratedNameResolver.DescriptorCandidate(
+                        effect.configuredEffectId(), effect.power(), effect.nameDescriptor()))
+                .toList(), maximumNameDescriptors);
+        String generatedName = WorldAwakenedGeneratedNameResolver.joinAscensionDescriptors(descriptors);
         return new AscensionRewardDefinition(
                 1,
                 rewardId,
                 true,
                 components,
                 new AscensionRewardDefinition.RewardPresentation(
-                        new JsonPrimitive("Generated Ascension"),
+                        new JsonPrimitive(generatedName.isBlank() ? "Generated Ascension" : generatedName),
                         Optional.of(new JsonPrimitive("A generated permanent adaptation.")),
                         Optional.empty(), Optional.of(rarity), List.of("generated"), Optional.empty()),
                 new AscensionRewardDefinition.RewardWeights(Optional.empty(), Optional.empty()),

@@ -12,7 +12,9 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import com.mojang.serialization.JsonOps;
 
 import net.minecraft.resources.ResourceLocation;
 import net.sprocketgames.worldawakened.rarity.RarityDefinition;
@@ -48,6 +50,52 @@ class WorldAwakenedEffectGenerationServiceTest {
         WorldAwakenedEffectCandidate repeat = candidate("repeat", 1, 1, true);
         assertTrue(WorldAwakenedEffectGenerationService.generate("id", List.of(repeat),
                 WorldAwakenedGenerationSpec.generated(Map.of(2, 1)), Map.of(), 1L).isPresent());
+    }
+
+    @Test
+    void emptyConfiguredEffectPoolProducesNoGeneratedResultOrFallback() {
+        EffectGenerationPoolDefinition emptyPool = EffectGenerationPoolDefinition.CODEC.parse(JsonOps.INSTANCE,
+                JsonParser.parseString("""
+                        {
+                          "id": "test:empty",
+                          "scope": "mob_mutation",
+                          "mode": "generated",
+                          "configured_effects": [],
+                          "combination_sizes": [{ "size": 1, "weight": 1 }]
+                        }
+                        """)).getOrThrow();
+        assertTrue(emptyPool.configuredEffects().isEmpty());
+        assertTrue(WorldAwakenedEffectGenerationService.generate("empty", List.of(),
+                WorldAwakenedGenerationSpec.generated(Map.of(1, 1)), Map.of(), 7L).isEmpty());
+    }
+
+    @Test
+    void generatedEffectCarriesItsDescriptorInTheResolvedSnapshot() {
+        WorldAwakenedEffectCandidate named = new WorldAwakenedEffectCandidate(
+                id("hulking"), id("max_health"), new JsonObject(), 5, Optional.of("Hulking"), 1, false, Set.of());
+
+        WorldAwakenedGeneratedResult result = WorldAwakenedEffectGenerationService.generate("id", List.of(named),
+                WorldAwakenedGenerationSpec.generated(Map.of(1, 1)), Map.of(), 99L).orElseThrow();
+
+        assertEquals(Optional.of("Hulking"), result.effects().getFirst().nameDescriptor());
+    }
+
+    @Test
+    void configuredAscensionEffectDecodesOptionalDescriptorAndDescription() {
+        ConfiguredEffectDefinition effect = ConfiguredEffectDefinition.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("""
+                {
+                  "id": "test:vitality",
+                  "scope": "ascension",
+                  "effect_type": "worldawakened:max_health_bonus",
+                  "parameters": { "amount": 2.0 },
+                  "power": 4,
+                  "name_descriptor": "Vitality",
+                  "description": "A permanent increase to maximum health."
+                }
+                """)).getOrThrow();
+
+        assertEquals(Optional.of("Vitality"), effect.nameDescriptor());
+        assertEquals(Optional.of("A permanent increase to maximum health."), effect.description());
     }
 
     private static WorldAwakenedEffectCandidate candidate(String name, int power, int weight, boolean repeat) {

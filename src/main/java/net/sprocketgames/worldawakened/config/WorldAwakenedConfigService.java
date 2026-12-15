@@ -199,7 +199,8 @@ public final class WorldAwakenedConfigService {
                 settings.maximumMutationsPerMob(),
                 settings.pressureEventsEnabled(),
                 settings.eventFrequencyMultiplier(),
-                settings.ascensionEnabled(), settings.progressionMode());
+                settings.ascensionEnabled(), settings.progressionMode(), settings.maximumGeneratedNameDescriptors(),
+                settings.maximumGeneratedAscensionNameDescriptors());
         return apply(level, current.revision(), candidate, actor);
     }
 
@@ -251,6 +252,14 @@ public final class WorldAwakenedConfigService {
                 finiteOr(settings.eventFrequencyMultiplier(), 1.0D),
                 WorldAwakenedEditorSettings.MIN_EVENT_FREQUENCY,
                 WorldAwakenedEditorSettings.MAX_EVENT_FREQUENCY);
+        int maximumGeneratedNameDescriptors = Math.max(
+                WorldAwakenedEditorSettings.MIN_GENERATED_NAME_DESCRIPTORS,
+                Math.min(WorldAwakenedEditorSettings.MAX_GENERATED_NAME_DESCRIPTORS,
+                        settings.maximumGeneratedNameDescriptors()));
+        int maximumGeneratedAscensionNameDescriptors = Math.max(
+                WorldAwakenedEditorSettings.MIN_GENERATED_ASCENSION_NAME_DESCRIPTORS,
+                Math.min(WorldAwakenedEditorSettings.MAX_GENERATED_ASCENSION_NAME_DESCRIPTORS,
+                        settings.maximumGeneratedAscensionNameDescriptors()));
         return new WorldAwakenedEditorSettings(
                 settings.defaultGameplayEnabled(),
                 difficulty,
@@ -260,7 +269,8 @@ public final class WorldAwakenedConfigService {
                 maximumMutations,
                 settings.pressureEventsEnabled(),
                 eventFrequency,
-                settings.ascensionEnabled(), settings.progressionMode());
+                settings.ascensionEnabled(), settings.progressionMode(), maximumGeneratedNameDescriptors,
+                maximumGeneratedAscensionNameDescriptors);
     }
 
     private static double finiteOr(double value, double fallback) {
@@ -273,7 +283,8 @@ public final class WorldAwakenedConfigService {
         return new WorldAwakenedEditorSettings(defaults.defaultGameplayEnabled(), defaults.difficultyIntensity(),
                 defaults.mutationsEnabled(), defaults.mutationFrequencyMultiplier(), defaults.allowMultipleMutations(),
                 defaults.maximumMutationsPerMob(), defaults.pressureEventsEnabled(), defaults.eventFrequencyMultiplier(),
-                defaults.ascensionEnabled(), WorldAwakenedProgressionMode.PER_PLAYER);
+                defaults.ascensionEnabled(), WorldAwakenedProgressionMode.PER_PLAYER,
+                defaults.maximumGeneratedNameDescriptors(), defaults.maximumGeneratedAscensionNameDescriptors());
     }
 
     private static boolean hasProgressionHistory(ServerLevel level) {

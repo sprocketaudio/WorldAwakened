@@ -1,1 +1,1 @@
-{"schema_version":1,"id":"worldawakened:defaults/rare","enabled":true,"display_name":"Rare","minimum_power":5}
+{"schema_version":1,"id":"worldawakened:defaults/rare","enabled":true,"display_name":"Rare","minimum_power":5,"appearance":{"name_color":"#5555ff","glow_style":{"color":"#5555ff","brightness":0.55}}}

@@ -36,6 +36,9 @@ import net.sprocketgames.worldawakened.debug.WorldAwakenedLogCategory;
 import net.sprocketgames.worldawakened.debug.WorldAwakenedDiagnosticCodes;
 import net.sprocketgames.worldawakened.mutator.WorldAwakenedGlowStyleState;
 import net.sprocketgames.worldawakened.progression.WorldAwakenedProgressionMode;
+import net.sprocketgames.worldawakened.generation.ConfiguredEffectDefinition;
+import net.sprocketgames.worldawakened.generation.EffectGenerationPoolDefinition;
+import net.sprocketgames.worldawakened.rarity.RarityDefinition;
 
 public final class WorldAwakenedNetwork {
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -302,9 +305,20 @@ public final class WorldAwakenedNetwork {
                 var lootProfiles = decodeDefinitions(root, "loot_profiles",
                         net.sprocketgames.worldawakened.data.definition.LootProfileDefinition.CODEC,
                         net.sprocketgames.worldawakened.data.definition.LootProfileDefinition::id);
+                var existingAuthoring = WorldAwakenedProfileOverrideService.state();
+                var configuredEffects = root.has("configured_effects")
+                        ? decodeDefinitions(root, "configured_effects", ConfiguredEffectDefinition.CODEC, ConfiguredEffectDefinition::id)
+                        : existingAuthoring.configuredEffects();
+                var effectGenerationPools = root.has("effect_generation_pools")
+                        ? decodeDefinitions(root, "effect_generation_pools", EffectGenerationPoolDefinition.CODEC, EffectGenerationPoolDefinition::id)
+                        : existingAuthoring.effectGenerationPools();
+                var rarities = root.has("rarities")
+                        ? decodeDefinitions(root, "rarities", RarityDefinition.CODEC, RarityDefinition::id)
+                        : existingAuthoring.rarities();
                 WorldAwakenedDatapackSnapshot source = WorldAwakenedMod.DATAPACK_SERVICE.sourceSnapshot();
                 var result = WorldAwakenedProfileOverrideService.applyAuthoring(player.serverLevel(),
-                        payload.baseRevision(), stages, triggers, pools, phaseMutationConfigurations, rewards, offers, mutators, lootProfiles, source);
+                        payload.baseRevision(), stages, triggers, pools, phaseMutationConfigurations, rewards, offers, mutators,
+                        lootProfiles, configuredEffects, effectGenerationPools, rarities, source);
                 if (result.accepted()) {
                     WorldAwakenedMod.DATAPACK_SERVICE.publish(source, "native_profile_authoring_apply");
                     sendConfigSnapshot(player, "applied", result.message());
@@ -340,7 +354,8 @@ public final class WorldAwakenedNetwork {
             if ("copy_standard".equals(payload.operation()) || "start_empty".equals(payload.operation())) copiedSource = WorldAwakenedConfigService.withPreviewSettings(
                     new WorldAwakenedEditorSettings(true, old.difficultyIntensity(), old.mutationsEnabled(), old.mutationFrequencyMultiplier(),
                             old.allowMultipleMutations(), old.maximumMutationsPerMob(), old.pressureEventsEnabled(),
-                            old.eventFrequencyMultiplier(), old.ascensionEnabled(), old.progressionMode()),
+                            old.eventFrequencyMultiplier(), old.ascensionEnabled(), old.progressionMode(), old.maximumGeneratedNameDescriptors(),
+                            old.maximumGeneratedAscensionNameDescriptors()),
                     () -> WorldAwakenedMod.DATAPACK_SERVICE.compile(player.getServer().getResourceManager()));
             WorldAwakenedDatapackSnapshot nextSource = WorldAwakenedConfigService.withPreviewSettings(next,
                     () -> WorldAwakenedMod.DATAPACK_SERVICE.compile(player.getServer().getResourceManager()));
@@ -368,7 +383,8 @@ public final class WorldAwakenedNetwork {
         return new WorldAwakenedEditorSettings(bundled, current.difficultyIntensity(),
                 current.mutationsEnabled(), current.mutationFrequencyMultiplier(), current.allowMultipleMutations(),
                 current.maximumMutationsPerMob(), current.pressureEventsEnabled(), current.eventFrequencyMultiplier(),
-                current.ascensionEnabled(), current.progressionMode());
+                current.ascensionEnabled(), current.progressionMode(), current.maximumGeneratedNameDescriptors(),
+                current.maximumGeneratedAscensionNameDescriptors());
     }
 
     private static net.sprocketgames.worldawakened.data.load.WorldAwakenedCompiledData bundledDefaults(
@@ -561,6 +577,12 @@ public final class WorldAwakenedNetwork {
                 net.sprocketgames.worldawakened.data.definition.LootProfileDefinition.CODEC));
         root.add("world_authored_loot_profiles", encodeDefinitions(overrides.lootProfiles().values(),
                 net.sprocketgames.worldawakened.data.definition.LootProfileDefinition.CODEC));
+        root.add("configured_effects", encodeDefinitions(datapack.data().configuredEffects().values(), ConfiguredEffectDefinition.CODEC));
+        root.add("world_authored_configured_effects", encodeDefinitions(overrides.configuredEffects().values(), ConfiguredEffectDefinition.CODEC));
+        root.add("effect_generation_pools", encodeDefinitions(datapack.data().effectGenerationPools().values(), EffectGenerationPoolDefinition.CODEC));
+        root.add("world_authored_effect_generation_pools", encodeDefinitions(overrides.effectGenerationPools().values(), EffectGenerationPoolDefinition.CODEC));
+        root.add("rarities", encodeDefinitions(datapack.data().rarities().values(), RarityDefinition.CODEC));
+        root.add("world_authored_rarities", encodeDefinitions(overrides.rarities().values(), RarityDefinition.CODEC));
 
         JsonArray mutators = new JsonArray();
         datapack.data().mobMutators().values().stream()

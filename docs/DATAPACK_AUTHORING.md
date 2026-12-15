@@ -3,7 +3,7 @@
 Datapack format and content contract for user-created progression/content packs.
 
 - Document status: Draft for implementation
-- Last updated: 2026-10-19
+- Last updated: 2026-10-20
 - Applies to: Minecraft 1.21.1 + NeoForge + World Awakened (`worldawakened`)
 
 ---
@@ -882,6 +882,7 @@ Example:
   "components": [
     {
       "type": "worldawakened:max_health_multiplier",
+      "power_contribution": 3,
       "priority": 100,
       "parameters": { "multiplier": 1.3 },
       "conditions": [],
@@ -889,10 +890,12 @@ Example:
     },
     {
       "type": "worldawakened:attack_damage_multiplier",
+      "power_contribution": 2,
       "parameters": { "multiplier": 1.25 }
     },
     {
       "type": "worldawakened:movement_speed_bonus",
+      "power_contribution": 1,
       "parameters": { "amount": 0.1 }
     }
   ],
@@ -915,6 +918,7 @@ Example:
 Authoring model:
 - the mutator object ID (for example `my_pack:berserker_t1`) is the authored mutation definition identity
 - `components[]` defines the behavior composition
+- each component's non-negative `power_contribution` is the sole input to the mutator's total power; enabled contributions add, disabled components contribute nothing, and `0` is valid for presentation-only effects
 - Java defines what each component type does
 - optional example/default packs distributed with World Awakened use the same component model as user packs
 - addon mods may register additional mutation component types in future extension APIs; unknown types fail validation when unavailable
@@ -1149,9 +1153,18 @@ combination's total power wins. Duplicate thresholds are rejected deterministica
   "id": "my_pack:rare",
   "enabled": true,
   "display_name": "Rare",
-  "minimum_power": 5
+  "minimum_power": 5,
+  "appearance": {
+    "name_color": "#5555ff",
+    "glow_style": { "color": "#5555ff", "brightness": 0.55 }
+  }
 }
 ```
+
+`appearance` is optional and applies only to generated mutations. It accepts `name_color`,
+an optional visible `label`, and existing `glow_style`, `effect_particles`, or
+`ambient_particles` parameter objects. Curated mutators keep their authored visuals.
+Visual component types cannot be configured as independently rolled generated effects.
 
 `configured_effects` are reusable instances of a registered, live component type.
 `power`, `selection_weight`, and `parameters` intentionally mean different things:
@@ -1165,6 +1178,8 @@ the instance is chosen, and parameters control the component's actual runtime va
   "effect_type": "worldawakened:movement_speed_multiplier",
   "parameters": { "multiplier": 1.08 },
   "power": 3,
+  "name_descriptor": "Swift",
+  "description": "A permanent stride enhancement.",
   "selection_weight": 8,
   "allow_repeat": false
 }
@@ -1175,6 +1190,17 @@ sources. A `mixed` pool first chooses its curated/generated source with the expl
 source weights; those weights do not affect selection between individual effects.
 Reference the pool from a mutation pool's `effect_generation_pool` field, or from
 an Ascension offer whose pool has `scope: "ascension"`.
+
+An empty `configured_effects` list is valid. It represents an intentionally empty
+generated source: a generated selection simply produces no result and never
+invents fallback effects. This lets an operator prepare a pool before adding its
+reusable effects.
+
+The native Generated Effects selector creates the same `configured_effects`
+objects shown above. Its **Selection Weight** edits `selection_weight` on the
+reusable effect itself, so one configured effect has one authoritative selection
+weight wherever it is referenced. The selector does not add a UI-only weight
+field or alter resolved entities already in the world.
 
 ```json
 {
@@ -1189,9 +1215,9 @@ an Ascension offer whose pool has `scope: "ascension"`.
 ```
 
 Only component types with a safe server-side runtime handler can enter a generated
-pool. Unsupported registered schemas are rejected during reload instead of being
+pool. `name_descriptor` is optional, must be concise (at most 32 characters), and is independent of power, weight, and parameters; blank/missing descriptors simply do not contribute a generated name. `description` is optional author-written explanatory or flavour text (at most 256 characters), independent of gameplay, power, and selection. For `scope: "ascension"`, resolved descriptors form the generated choice name; no derived effect summary is stored. Unsupported registered schemas are rejected during reload instead of being
 silently offered. Generated mob results retain the full resolved component type,
-parameters, source effect ID, total power, and resolved rarity in entity provenance.
+parameters, source effect ID, total power, resolved rarity, final generated name, and selected descriptors in entity provenance.
 The live mob executes its persistent spawn-time component state, never a later
 re-lookup of an edited datapack definition. Generated Ascension choices likewise
 save their full resolved reward components in the per-player offer instance before a

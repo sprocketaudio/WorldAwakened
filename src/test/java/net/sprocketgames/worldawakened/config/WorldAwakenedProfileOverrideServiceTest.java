@@ -34,6 +34,8 @@ import net.sprocketgames.worldawakened.data.definition.TriggerRuleDefinition;
 import net.sprocketgames.worldawakened.data.load.WorldAwakenedCompiledData;
 import net.sprocketgames.worldawakened.data.load.WorldAwakenedDatapackSnapshot;
 import net.sprocketgames.worldawakened.debug.WorldAwakenedValidationSummary;
+import net.sprocketgames.worldawakened.generation.ConfiguredEffectDefinition;
+import net.sprocketgames.worldawakened.generation.EffectGenerationPoolDefinition;
 import net.sprocketgames.worldawakened.spawning.selector.WorldAwakenedDataDrivenBossClassifier;
 
 class WorldAwakenedProfileOverrideServiceTest {
@@ -85,6 +87,23 @@ class WorldAwakenedProfileOverrideServiceTest {
 
         assertEquals(mutator.id(), restored.mobMutators().get(mutator.id()).id());
         assertEquals(1L, restored.revision());
+    }
+
+    @Test
+    void generatedEffectAuthoringRoundTripsWithPoolOverrides() {
+        ConfiguredEffectDefinition effect = ConfiguredEffectDefinition.CODEC.parse(JsonOps.INSTANCE,
+                JsonParser.parseString("{\"id\":\"test:swift\",\"scope\":\"mob_mutation\",\"effect_type\":\"worldawakened:movement_speed_multiplier\",\"parameters\":{\"multiplier\":1.1},\"power\":3,\"selection_weight\":7}")).getOrThrow();
+        EffectGenerationPoolDefinition generation = EffectGenerationPoolDefinition.CODEC.parse(JsonOps.INSTANCE,
+                JsonParser.parseString("{\"id\":\"test:generated\",\"scope\":\"mob_mutation\",\"mode\":\"generated\",\"configured_effects\":[\"test:swift\"],\"combination_sizes\":[{\"size\":1,\"weight\":1}]}")).getOrThrow();
+        WorldAwakenedProfileOverrideSavedData data = new WorldAwakenedProfileOverrideSavedData();
+        data.replaceAuthoring(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
+                Map.of(effect.id(), effect), Map.of(generation.id(), generation));
+
+        WorldAwakenedProfileOverrideSavedData restored = WorldAwakenedProfileOverrideSavedData.fromTag(
+                data.save(new CompoundTag(), null));
+
+        assertEquals(7, restored.configuredEffects().get(effect.id()).selectionWeight());
+        assertEquals(List.of(effect.id()), restored.effectGenerationPools().get(generation.id()).configuredEffects());
     }
 
     @Test

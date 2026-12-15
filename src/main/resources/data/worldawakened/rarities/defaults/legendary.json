@@ -1,1 +1,1 @@
-{"schema_version":1,"id":"worldawakened:defaults/legendary","enabled":true,"display_name":"Legendary","minimum_power":11}
+{"schema_version":1,"id":"worldawakened:defaults/legendary","enabled":true,"display_name":"Legendary","minimum_power":11,"appearance":{"name_color":"#ffaa00","label":"Legendary","glow_style":{"color":"#ffaa00","brightness":1.0,"pulse":true,"pulse_speed":1.5,"pulse_strength":0.22},"ambient_particles":{"particle":"minecraft:flame","count":3,"interval_ticks":16,"offset_x":0.25,"offset_y":0.55,"offset_z":0.25,"speed":0.015}}}

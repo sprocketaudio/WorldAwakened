@@ -24,8 +24,7 @@ public record MobMutatorDefinition(
         MutatorBehavior behavior) implements WorldAwakenedDataDefinition {
     private static final MapCodec<MutatorPresentation> PRESENTATION_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             WorldAwakenedJsonCodecs.JSON_ELEMENT.fieldOf("display_name").forGetter(MutatorPresentation::displayName),
-            Codec.STRING.optionalFieldOf("rarity").forGetter(MutatorPresentation::rarity),
-            Codec.INT.optionalFieldOf("power", 1).forGetter(MutatorPresentation::power))
+            Codec.STRING.optionalFieldOf("rarity").forGetter(MutatorPresentation::rarity))
             .apply(instance, MutatorPresentation::new));
 
     private static final MapCodec<MutatorStacking> STACKING_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
@@ -77,7 +76,12 @@ public record MobMutatorDefinition(
     public Optional<String> rarity() {
         return presentation.rarity();
     }
-    public int power() { return presentation.power(); }
+    public int power() {
+        return components.stream()
+                .filter(MutationComponentDefinition::enabled)
+                .mapToInt(MutationComponentDefinition::powerContribution)
+                .sum();
+    }
 
     public Optional<String> stackingGroup() {
         return stacking.stackingGroup();
@@ -137,12 +141,7 @@ public record MobMutatorDefinition(
 
     public record MutatorPresentation(
             JsonElement displayName,
-            Optional<String> rarity,
-            int power) {
-        public MutatorPresentation(JsonElement displayName, Optional<String> rarity) {
-            this(displayName, rarity, 1);
-        }
-    }
+            Optional<String> rarity) { }
 
     public record MutatorStacking(
             Optional<String> stackingGroup,

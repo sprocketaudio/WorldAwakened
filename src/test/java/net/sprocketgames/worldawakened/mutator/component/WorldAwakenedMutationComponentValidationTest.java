@@ -327,7 +327,8 @@ class WorldAwakenedMutationComponentValidationTest {
                 parameters,
                 List.of(),
                 exclusions,
-                conflictsWith);
+                conflictsWith,
+                1);
     }
 
     private static JsonObject params() {

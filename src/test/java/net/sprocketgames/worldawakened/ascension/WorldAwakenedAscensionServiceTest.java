@@ -17,9 +17,39 @@ import net.minecraft.resources.ResourceLocation;
 import net.sprocketgames.worldawakened.data.definition.AscensionOfferDefinition;
 import net.sprocketgames.worldawakened.data.definition.AscensionOfferRepeatPolicy;
 import net.sprocketgames.worldawakened.data.definition.AscensionRewardRepeatPolicy;
+import net.sprocketgames.worldawakened.generation.WorldAwakenedGeneratedEffect;
+import net.sprocketgames.worldawakened.generation.WorldAwakenedGeneratedResult;
+import net.sprocketgames.worldawakened.generation.WorldAwakenedGenerationMode;
 import net.sprocketgames.worldawakened.progression.WorldAwakenedPlayerProgressionSavedData;
 
 class WorldAwakenedAscensionServiceTest {
+    @Test
+    void generatedChoiceNameUsesResolvedDescriptorsInPowerOrderAndConfiguredLimit() {
+        WorldAwakenedGeneratedResult result = generatedResult(List.of(
+                effect("vitality", 9, "Vitality"), effect("swift", 7, "Swiftness"),
+                effect("ironhide", 7, "Ironhide"), effect("duplicate", 12, "vitality"),
+                effect("missing", 99, null)));
+
+        assertEquals("vitality, Ironhide & Swiftness", generatedName(result, 3));
+        assertEquals("vitality & Ironhide", generatedName(result, 2));
+        assertEquals("Generated Ascension", generatedName(result, 0));
+    }
+
+    @Test
+    void generatedChoiceNameIsFrozenInPersistedOfferRuntime() {
+        ResourceLocation rewardId = id("worldawakened:generated/wao_named/0");
+        WorldAwakenedGeneratedResult result = generatedResult(List.of(effect("vitality", 4, "Vitality")));
+        var generated = WorldAwakenedAscensionService.generatedRewardDefinition(rewardId, result, 3);
+        WorldAwakenedAscensionOfferRuntime runtime = WorldAwakenedAscensionOfferRuntime.pending(
+                "wao_named", id("testpack:offer"), "test", 1L, List.of(rewardId),
+                List.of(new WorldAwakenedAscensionOfferRuntime.ResolvedChoice(rewardId, generated)));
+
+        WorldAwakenedAscensionOfferRuntime reloaded = WorldAwakenedAscensionOfferRuntime.fromTag(runtime.toTag()).orElseThrow();
+        assertEquals("Vitality", reloaded.resolvedChoice(rewardId).orElseThrow().displayName().getAsString());
+        assertEquals("Generated Ascension", generatedName(result, 0),
+                "a later configuration limit applies only to future generated rewards");
+    }
+
     @Test
     void rewardReusePolicyBlocksChosenAndForfeitedRewardsWhenDisabled() {
         WorldAwakenedPlayerProgressionSavedData.PlayerStageState state = new WorldAwakenedPlayerProgressionSavedData()
@@ -137,5 +167,21 @@ class WorldAwakenedAscensionServiceTest {
     private static ResourceLocation id(String value) {
         String[] parts = value.split(":", 2);
         return ResourceLocation.fromNamespaceAndPath(parts[0], parts[1]);
+    }
+
+    private static String generatedName(WorldAwakenedGeneratedResult result, int limit) {
+        return WorldAwakenedAscensionService.generatedRewardDefinition(id("testpack:generated"), result, limit)
+                .displayName().getAsString();
+    }
+
+    private static WorldAwakenedGeneratedResult generatedResult(List<WorldAwakenedGeneratedEffect> effects) {
+        return new WorldAwakenedGeneratedResult("test", WorldAwakenedGenerationMode.GENERATED, effects,
+                effects.stream().mapToInt(WorldAwakenedGeneratedEffect::power).sum(), Optional.empty(),
+                effects.stream().map(WorldAwakenedGeneratedEffect::configuredEffectId).toList());
+    }
+
+    private static WorldAwakenedGeneratedEffect effect(String effectId, int power, String descriptor) {
+        return new WorldAwakenedGeneratedEffect(id("testpack:" + effectId), id("worldawakened:max_health_bonus"),
+                new JsonObject(), power, Optional.ofNullable(descriptor));
     }
 }

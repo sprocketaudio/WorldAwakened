@@ -21,12 +21,14 @@ class MobMutatorDefinitionCodecTest {
                   "components": [
                     {
                       "type": "worldawakened:max_health_multiplier",
+                      "power_contribution": 3,
                       "parameters": {
                         "multiplier": 1.3
                       }
                     },
                     {
                       "type": "worldawakened:movement_speed_bonus",
+                      "power_contribution": 0,
                       "parameters": {
                         "amount": 0.1
                       }
@@ -44,6 +46,31 @@ class MobMutatorDefinitionCodecTest {
         assertEquals(1, mutator.maxStackCount());
         assertTrue(mutator.applicationContexts().contains("on_spawn"));
         assertTrue(mutator.exclusiveWith().isEmpty());
+        assertEquals(3, mutator.power());
+    }
+
+    @Test
+    void sumsOnlyEnabledComponentPowerContributions() {
+        var json = JsonParser.parseString("""
+                {
+                  "id": "testpack:zero_power",
+                  "display_name": "Zero Power",
+                  "weight": 1,
+                  "components": [
+                    { "type": "worldawakened:max_health_bonus", "enabled": true, "power_contribution": 0,
+                      "parameters": { "amount": 2 } },
+                    { "type": "worldawakened:armor_bonus", "enabled": true, "power_contribution": 4,
+                      "parameters": { "amount": 1 } },
+                    { "type": "worldawakened:glow_style", "enabled": false, "power_contribution": 9,
+                      "parameters": {} }
+                  ]
+                }
+                """);
+
+        MobMutatorDefinition mutator = MobMutatorDefinition.CODEC.parse(JsonOps.INSTANCE, json)
+                .getOrThrow();
+
+        assertEquals(4, mutator.power());
     }
 
 }

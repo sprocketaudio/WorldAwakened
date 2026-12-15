@@ -1,1 +1,1 @@
-{"schema_version":1,"id":"worldawakened:defaults/common","enabled":true,"display_name":"Common","minimum_power":0}
+{"schema_version":1,"id":"worldawakened:defaults/common","enabled":true,"display_name":"Common","minimum_power":0,"appearance":{"name_color":"#aaaaaa"}}

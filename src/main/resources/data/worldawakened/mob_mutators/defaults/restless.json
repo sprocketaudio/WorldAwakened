@@ -4,14 +4,13 @@
   "display_name": { "translate": "mutator.worldawakened.defaults.restless" },
   "enabled": true,
   "rarity": "uncommon",
-  "power": 2,
   "weight": 10,
   "stacking_group": "worldawakened:default_mobility",
   "max_stack_count": 1,
   "components": [
-    { "type": "worldawakened:movement_speed_multiplier", "parameters": { "multiplier": 1.08 } },
-    { "type": "worldawakened:follow_range_bonus", "parameters": { "amount": 4.0 } },
-    { "type": "worldawakened:glow_style", "parameters": { "color": "#d6c978", "brightness": 0.45, "see_through_walls": false, "pulse": false } }
+    { "type": "worldawakened:movement_speed_multiplier", "power_contribution": 1, "parameters": { "multiplier": 1.08 } },
+    { "type": "worldawakened:follow_range_bonus", "power_contribution": 1, "parameters": { "amount": 4.0 } },
+    { "type": "worldawakened:glow_style", "power_contribution": 0, "parameters": { "color": "#d6c978", "brightness": 0.45, "see_through_walls": false, "pulse": false } }
   ],
   "eligible_entities": ["minecraft:zombie", "minecraft:husk", "minecraft:spider", "minecraft:cave_spider", "minecraft:endermite"],
   "excluded_entity_tags": ["#c:bosses"],

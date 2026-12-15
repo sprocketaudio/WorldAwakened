@@ -8,6 +8,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -167,6 +168,23 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             JsonArray authoredRewards = copyArray(root, "world_authored_ascension_rewards");
             JsonArray lootProfiles = copyArray(root, "loot_profiles");
             JsonArray authoredLootProfiles = copyArray(root, "world_authored_loot_profiles");
+            JsonArray authoredConfiguredEffects = copyArray(root, "world_authored_configured_effects");
+            JsonArray authoredEffectGenerationPools = copyArray(root, "world_authored_effect_generation_pools");
+            JsonArray rarities = copyArray(root, "rarities");
+            JsonArray authoredRarities = copyArray(root, "world_authored_rarities");
+            List<ConfiguredEffectModel> configuredEffects = new ArrayList<>();
+            if (root.has("configured_effects")) root.getAsJsonArray("configured_effects").forEach(value -> {
+                JsonObject definition = value.getAsJsonObject().deepCopy();
+                if (!"mob_mutation".equals(read(definition, "scope", ""))) return;
+                configuredEffects.add(configuredEffectModel(definition));
+            });
+            List<EffectGenerationPoolModel> effectGenerationPools = new ArrayList<>();
+            if (root.has("effect_generation_pools")) root.getAsJsonArray("effect_generation_pools").forEach(value -> {
+                JsonObject definition = value.getAsJsonObject().deepCopy();
+                if (!"mob_mutation".equals(read(definition, "scope", ""))) return;
+                String id = read(definition, "id", "");
+                effectGenerationPools.add(new EffectGenerationPoolModel(id, definition));
+            });
             List<ItemModel> items = new ArrayList<>();
             if (root.has("items")) root.getAsJsonArray("items").forEach(value -> {
                 JsonObject node = value.getAsJsonObject();
@@ -215,7 +233,9 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     List.copyOf(stages), authoredStages, authoredTriggers, authoredPools, authoredMutators, tracks, triggerRules,
                     List.copyOf(offers), authoredOffers, List.copyOf(rewards), authoredRewards,
                     List.copyOf(advancements), lootProfiles, authoredLootProfiles,
-                    List.copyOf(items), List.copyOf(chestLootTables));
+                    List.copyOf(items), List.copyOf(chestLootTables), List.copyOf(configuredEffects),
+                    List.copyOf(effectGenerationPools), authoredConfiguredEffects, authoredEffectGenerationPools,
+                    rarities, authoredRarities);
         } catch (RuntimeException exception) {
             return null;
         }
@@ -223,6 +243,57 @@ public final class WorldAwakenedClientConfigPayloadHandler {
 
     private static String read(JsonObject root, String key, String fallback) {
         return root.has(key) ? root.get(key).getAsString() : fallback;
+    }
+
+    private static int readInt(JsonObject root, String key, int fallback) {
+        return root.has(key) && !root.get(key).isJsonNull() ? root.get(key).getAsInt() : fallback;
+    }
+
+    static int configuredEffectSelectionWeight(JsonObject definition) {
+        return readInt(definition, "selection_weight", 1);
+    }
+
+    static String configuredEffectSummary(JsonObject definition) {
+        StringBuilder summary = new StringBuilder(readableId(read(definition, "effect_type", "")));
+        summary.append(" · Power ").append(readInt(definition, "power", 0));
+        summary.append(" · Weight ").append(configuredEffectSelectionWeight(definition));
+        String descriptor = read(definition, "name_descriptor", "").trim();
+        if (!descriptor.isBlank()) summary.append(" · ").append(descriptor);
+        return summary.toString();
+    }
+
+    /** Player-readable summary for the configured value shown beneath a generated effect. */
+    static String configuredEffectPrimarySetting(JsonObject definition) {
+        String type = componentTemplate(definition);
+        JsonObject parameters = definition.has("parameters") && definition.get("parameters").isJsonObject()
+                ? definition.getAsJsonObject("parameters") : new JsonObject();
+        String amount = formatConfiguredEffectNumber(read(parameters, "amount", ""));
+        String multiplier = formatConfiguredEffectNumber(read(parameters, "multiplier", ""));
+        return switch (type) {
+            case "max_health_bonus" -> "+" + amount + " Health";
+            case "attack_damage_bonus" -> "+" + amount + " Attack Damage";
+            case "armor_bonus" -> "+" + amount + " Armour";
+            case "armor_toughness_bonus" -> "+" + amount + " Armour Toughness";
+            case "movement_speed_bonus" -> "+" + amount + " Movement Speed";
+            case "follow_range_bonus", "target_range_bonus" -> "+" + amount + " Target Range";
+            case "knockback_resistance_bonus" -> "+" + amount + " Knockback Resistance";
+            case "max_health_multiplier" -> multiplier + "x Health";
+            case "attack_damage_multiplier" -> multiplier + "x Attack Damage";
+            case "armor_multiplier" -> multiplier + "x Armour";
+            case "movement_speed_multiplier" -> multiplier + "x Movement Speed";
+            case "glow_style" -> "Coloured Outline";
+            case "effect_particles", "ambient_particles" -> "Visible Particles";
+            case "equip_item" -> "Equips " + readableId(read(parameters, "item", "item"));
+            case "on_hit_effect" -> "On hit: " + readableId(read(parameters, "effect", "effect"));
+            case "life_steal" -> amount + " Life Steal";
+            case "death_explosion" -> amount + " Explosion Power";
+            default -> effectDescription(type);
+        };
+    }
+
+    private static String formatConfiguredEffectNumber(String value) {
+        try { return formatDecimal(Double.parseDouble(value)); }
+        catch (NumberFormatException ignored) { return value.isBlank() ? "0" : value; }
     }
 
     static String conciseStatusMessage(String status, String message) {
@@ -268,9 +339,13 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             JsonArray tracks, JsonArray triggerRules, List<OfferModel> offers, JsonArray authoredOffers,
             List<RewardModel> rewards, JsonArray authoredRewards,
             List<AdvancementModel> advancements, JsonArray lootProfiles, JsonArray authoredLootProfiles,
-            List<ItemModel> items, List<String> chestLootTables) {
+            List<ItemModel> items, List<String> chestLootTables, List<ConfiguredEffectModel> configuredEffects,
+            List<EffectGenerationPoolModel> effectGenerationPools, JsonArray authoredConfiguredEffects,
+            JsonArray authoredEffectGenerationPools, JsonArray rarities, JsonArray authoredRarities) {
         PoolModel pool(String id) { return pools.stream().filter(pool -> pool.id().equals(id)).findFirst().orElse(null); }
         MutatorModel mutator(String id) { return mutators.stream().filter(mutator -> mutator.id().equals(id)).findFirst().orElse(null); }
+        ConfiguredEffectModel configuredEffect(String id) { return configuredEffects.stream().filter(effect -> effect.id().equals(id)).findFirst().orElse(null); }
+        EffectGenerationPoolModel effectGenerationPool(String id) { return effectGenerationPools.stream().filter(pool -> pool.id().equals(id)).findFirst().orElse(null); }
     }
     private record PoolModel(String id, String name, String origin, boolean overridden, JsonObject definition) {}
     private record MutatorModel(String id, String name, String rarity, String stackingGroup,
@@ -281,6 +356,8 @@ public final class WorldAwakenedClientConfigPayloadHandler {
     private record AdvancementModel(String id, String name, String namespace, boolean technical) {}
     private record OfferModel(String id, String name, String description, JsonObject definition) {}
     private record RewardModel(String id, String name, JsonObject definition) {}
+    private record ConfiguredEffectModel(String id, String name, String effectType, JsonObject definition) {}
+    private record EffectGenerationPoolModel(String id, JsonObject definition) {}
     private record StatusNotice(String status, String message, long expiresAt) {}
     private record StageModel(String id, String name, String description, boolean worldAuthored, boolean sourceBacked,
             boolean unlocked, List<String> usedBy, JsonObject definition) {}
@@ -2580,6 +2657,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         private static final int POOL_ROW_HEIGHT = 34;
         private static final int CATEGORY_ROW_HEIGHT = 24;
         private static final int MUTATOR_ROW_HEIGHT = 30;
+        private static final int GENERATED_EFFECT_ROW_HEIGHT = 42;
         private static final int COMBINATION_ROW_HEIGHT = 38;
         private static final int DETAIL_HEADER_HEIGHT = 67;
         private static final int SECTION_GAP = 6;
@@ -2605,6 +2683,8 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         private boolean draggingPoolScrollbar, draggingMutatorScrollbar, draggingCombinationScrollbar;
         private double scrollbarGrabOffset;
         private boolean eventMode;
+        /** Selected source editor. Mixed remains untouched until an operator explicitly selects Curated or Generated. */
+        private boolean generatedMutatorsTab;
         private boolean phasesExpanded = true;
         private boolean eventsExpanded = true;
         MutationPoolsScreen(ClientModel model, PoolModel selected) {
@@ -2613,7 +2693,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         MutationPoolsScreen(ClientModel model, PoolModel selected, boolean eventMode) {
             super("Mob Mutations", model);
             this.eventMode = eventMode;
-            if (selected != null) draft = new PoolDraft(selected);
+            if (selected != null) { draft = new PoolDraft(model, selected); generatedMutatorsTab = draft.generation.hasGeneratedSource(); }
         }
         @Override protected void init() {
             clearWidgets();
@@ -2684,7 +2764,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         private void selectEvent(String poolId, boolean compact) {
             PoolModel pool = model.pool(poolId); if (pool == null) return;
             Runnable change = () -> { eventMode = true; selectedPhaseId = null; selectedDimensionId = null;
-                draft = new PoolDraft(pool); compactDetail = compact; mutatorOffset = combinationOffset = 0; rebuildWidgets(); };
+                draft = new PoolDraft(model, pool); generatedMutatorsTab = draft.generation.hasGeneratedSource(); compactDetail = compact; mutatorOffset = combinationOffset = 0; rebuildWidgets(); };
             if (draft != null && draft.dirty && (!eventMode || !draft.id.equals(poolId)))
                 minecraft.setScreen(new LeaveDraftScreen(this, change));
             else change.run();
@@ -2698,7 +2778,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         private void chooseConfiguration(String poolId) {
             PoolModel pool = model.pool(poolId);
             if (pool == null || draft != null && draft.id.equals(poolId)) { minecraft.setScreen(this); return; }
-            Runnable change = () -> { draft = new PoolDraft(pool); mutatorOffset = combinationOffset = 0;
+            Runnable change = () -> { draft = new PoolDraft(model, pool); generatedMutatorsTab = draft.generation.hasGeneratedSource(); mutatorOffset = combinationOffset = 0;
                 minecraft.setScreen(this); };
             if (draft != null && draft.dirty) minecraft.setScreen(new LeaveDraftScreen(this, change)); else change.run();
         }
@@ -2706,7 +2786,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             PoolModel pool = model.pool(poolId);
             if (pool == null) { minecraft.setScreen(this); return; }
             Runnable change = () -> {
-                if (draft == null || !draft.id.equals(poolId)) draft = new PoolDraft(pool);
+                if (draft == null || !draft.id.equals(poolId)) { draft = new PoolDraft(model, pool); generatedMutatorsTab = draft.generation.hasGeneratedSource(); }
                 if (enabledOverride != null && draft.enabled != enabledOverride) {
                     draft.enabled = enabledOverride;
                     draft.dirty = true;
@@ -2722,7 +2802,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             PoolModel pool = model.pool(configuration.poolId());
             if (pool == null) { minecraft.setScreen(this); return; }
             Runnable change = () -> {
-                if (draft == null || !draft.id.equals(pool.id())) draft = new PoolDraft(pool);
+                if (draft == null || !draft.id.equals(pool.id())) { draft = new PoolDraft(model, pool); generatedMutatorsTab = draft.generation.hasGeneratedSource(); }
                 minecraft.setScreen(new PhaseConfigurationNameScreen(model, this, configuration.stageId(),
                         configuration.dimensionId(), configuration));
             };
@@ -2867,7 +2947,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                         .filter(WorldAwakenedPhaseMutationIndex.Configuration::defaultConfiguration).findFirst()
                         .orElse(dimensionConfigs.isEmpty() ? null : dimensionConfigs.getFirst());
                 PoolModel pool = chosen == null ? null : model.pool(chosen.poolId());
-                draft = pool == null ? null : new PoolDraft(pool);
+                draft = pool == null ? null : new PoolDraft(model, pool); if (draft != null) generatedMutatorsTab = draft.generation.hasGeneratedSource();
             }
         }
         private void addEmptyState(int x, int y, int w) {
@@ -2954,19 +3034,15 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     "Additional chance", draft.additionalChance, 0, 1, .01,
                     value -> { draft.additionalChance = value; draft.dirty = true; }, false);
             additional.active = draft.maximum > 1;
-            additional.setTooltip(Tooltip.create(Component.literal(draft.maximum > 1
-                    ? "After the first mutation, this chance is repeated for each further compatible mutation up to the maximum."
-                    : "Maximum Mutations is 1, so additional mutation attempts are disabled.")));
+            additional.setTooltip(Tooltip.create(Component.literal(additionalMutationChanceTooltip(draft.maximum))));
             addRenderableWidget(additional);
             ValueSlider maximum = new ValueSlider(innerX + (third + 4) * 2, generalControlsY, third,
                     "Maximum mutations", draft.maximum, 1, 8, 1,
                     value -> {
                         draft.maximum = (int)Math.round(value);
                         additional.active = draft.maximum > 1;
-                        if (draft.maximum == 1) {
-                            draft.additionalChance = 0.0D;
-                            additional.setCurrent(0.0D);
-                        }
+                        additional.setTooltip(Tooltip.create(Component.literal(
+                                additionalMutationChanceTooltip(draft.maximum))));
                         draft.dirty = true;
                     }, false);
             maximum.setTooltip(Tooltip.create(Component.literal(
@@ -2980,102 +3056,167 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     minecraft.setScreen(new EntitySelectorScreen(model, this, draft)),
                     "Choose which mobs can receive mutations. Other authored conditions remain preserved.");
 
-            int mutatorSectionY = eligibilitySectionY + ELIGIBILITY_SECTION_HEIGHT + SECTION_GAP;
-            int availableSections = Math.max(92, height - 31 - mutatorSectionY - 5);
-            int mutatorSectionHeight = Math.max(48, availableSections * 55 / 100);
-            int combinationSectionY = mutatorSectionY + mutatorSectionHeight + SECTION_GAP;
-            int combinationSectionHeight = Math.max(38, height - 31 - combinationSectionY - 5);
-            Button editMutators = button(innerX + innerW - 116, mutatorSectionY + 5, 116,
-                    "Add / Remove (" + draft.weights.size() + ")", ignored ->
-                            minecraft.setScreen(new MutatorSelectorScreen(model, this, draft)),
-                    "Add or remove existing mutators. Their weights are relative selection weights, not spawn probabilities.");
-            editMutators.active = model.editable();
-
-            mutatorViewportX = innerX;
-            mutatorViewportY = mutatorSectionY + 36;
-            mutatorViewportWidth = innerW;
-            mutatorViewportHeight = Math.max(1, mutatorSectionY + mutatorSectionHeight - mutatorViewportY - 6);
-            mutatorVisibleRows = WorldAwakenedEditorListLayout.visibleRows(mutatorViewportHeight, MUTATOR_ROW_HEIGHT);
-            mutatorTotalRows = draft.weights.size();
-            mutatorOffset = clampOffset(mutatorOffset, mutatorTotalRows, mutatorVisibleRows);
-            boolean overflow = WorldAwakenedEditorListLayout.needsScrollbar(mutatorTotalRows, mutatorVisibleRows);
-            mutatorRowWidth = mutatorViewportWidth - (overflow ? 8 : 0);
-            int weightButtonWidth = Math.max(50, Math.min(96, mutatorRowWidth / 4));
-            // Keep the complete control cluster inside the outlined row instead of allowing
-            // the remove button to cover its right-hand border.
-            mutatorLabelWidth = Math.max(40, mutatorRowWidth - weightButtonWidth - 91);
-            List<WorldAwakenedMutatorWeightList.Entry> entries = WorldAwakenedMutatorWeightList.ordered(draft.weights);
-            long totalWeight = WorldAwakenedMutatorWeightList.totalWeight(draft.weights);
-            for (int row = 0; row < Math.min(mutatorVisibleRows, mutatorTotalRows - mutatorOffset); row++) {
-                int entryIndex = mutatorOffset + row;
-                WorldAwakenedMutatorWeightList.Entry entry = entries.get(entryIndex);
-                MutatorModel mutator = model.mutator(entry.id());
-                int rowY = mutatorViewportY + row * MUTATOR_ROW_HEIGHT;
-                int controlsX = mutatorViewportX + mutatorLabelWidth + 3;
-                Button moveUp = button(controlsX, rowY + 3, 24, "\u2191", ignored ->
-                        swapMutatorWeights(entries, entryIndex, entryIndex - 1),
-                        "Swap this mutator's weight with the entry above");
-                moveUp.active = entryIndex > 0;
-                Button moveDown = button(controlsX + 27, rowY + 3, 24, "\u2193", ignored ->
-                        swapMutatorWeights(entries, entryIndex, entryIndex + 1),
-                        "Swap this mutator's weight with the entry below");
-                moveDown.active = entryIndex < entries.size() - 1;
-                button(controlsX + 54, rowY + 3, weightButtonWidth, "Weight: " + entry.weight(), ignored ->
-                        minecraft.setScreen(new MutatorWeightScreen(model, this, draft, entry.id())),
-                        mutatorTooltip(mutator) + "\nRelative selection share: "
-                                + String.format(Locale.ROOT, "%.1f%%",
-                                        WorldAwakenedMutatorWeightList.relativeShare(entry.weight(), totalWeight))
-                                + "\nActual outcomes can differ after eligibility, compatibility, stacking, and multi-selection checks.");
-                button(mutatorViewportX + mutatorRowWidth - 31, rowY + 3, 28, "x", ignored -> {
-                    draft.weights.remove(entry.id());
-                    draft.dirty = true;
-                    mutatorOffset = clampOffset(mutatorOffset, draft.weights.size(), mutatorVisibleRows);
-                    rebuildWidgets();
-                }, "Remove this mutator from the pool draft");
-            }
-
-            int combinationInnerY = combinationSectionY + 18;
-            button(innerX, combinationInnerY, Math.min(150, innerW / 3),
-                    "Mode: " + (draft.curated ? "Curated" : "Any Compatible"), ignored -> {
-                        draft.curated = !draft.curated;
+            int mutatorsContainerY = eligibilitySectionY + ELIGIBILITY_SECTION_HEIGHT + SECTION_GAP;
+            int mutatorsContainerHeight = Math.max(92, height - 31 - mutatorsContainerY - 5);
+            int tabY = mutatorsContainerY + 18;
+            int tabWidth = (innerW - 3) / 2;
+            addRenderableWidget(new SelectionRowButton(innerX, tabY, tabWidth, 20, "Curated", "",
+                    !generatedMutatorsTab, ignored -> {
+                        boolean wasGenerated = generatedMutatorsTab;
+                        generatedMutatorsTab = false;
+                        if (wasGenerated) draft.generation.chooseCurated(draft);
+                        rebuildWidgets();
+                    }, false).withPalette(0xD0355B46, 0xFF79E79A, 0xB033292B, 0xFF765354));
+            addRenderableWidget(new SelectionRowButton(innerX + tabWidth + 3, tabY,
+                    innerW - tabWidth - 3, 20, "Generated", "", generatedMutatorsTab, ignored -> {
+                        generatedMutatorsTab = true;
+                        draft.generation.chooseGenerated(draft);
                         draft.dirty = true;
                         rebuildWidgets();
-                    }, combinationModeTooltip(draft.curated));
-            if (draft.curated) {
-                Button addCombination = button(innerX + innerW - 116, combinationInnerY, 116,
-                        "Add Combination", ignored -> minecraft.setScreen(
-                                new CombinationEditorScreen(model, this, draft, -1)),
-                        "Create a weighted combination from this pool's mutators and eligible mobs.");
-                addCombination.active = model.editable() && draft.weights.size() >= 2;
-                combinationViewportX = innerX;
-                combinationViewportY = combinationInnerY + 38;
-                combinationViewportWidth = innerW;
-                combinationViewportHeight = Math.max(1,
-                        combinationSectionY + combinationSectionHeight - combinationViewportY - 5);
-                combinationTotalRows = draft.combinations.size();
-                combinationVisibleRows = WorldAwakenedEditorListLayout.visibleRows(
-                        combinationViewportHeight, COMBINATION_ROW_HEIGHT);
-                combinationOffset = clampOffset(combinationOffset, combinationTotalRows, combinationVisibleRows);
-                boolean combinationOverflow = WorldAwakenedEditorListLayout.needsScrollbar(
-                        combinationTotalRows, combinationVisibleRows);
-                int combinationRowWidth = combinationViewportWidth - (combinationOverflow ? 8 : 0);
-                for (int row = 0; row < Math.min(combinationVisibleRows,
-                        Math.max(0, combinationTotalRows - combinationOffset)); row++) {
-                    int index = combinationOffset + row;
-                    CombinationDraft combination = draft.combinations.get(index);
-                    int rowY = combinationViewportY + row * COMBINATION_ROW_HEIGHT;
-                    button(combinationViewportX + combinationRowWidth - 84, rowY + 8, 50, "Edit", ignored ->
-                            minecraft.setScreen(new CombinationEditorScreen(model, this, draft, index)),
-                            "Edit mutators, eligible mobs, and relative combination weight.");
-                    button(combinationViewportX + combinationRowWidth - 31, rowY + 8, 28, "x", ignored -> {
-                        draft.combinations.remove(index);
+                    }, false).withPalette(0xD0355B46, 0xFF79E79A, 0xB033292B, 0xFF765354));
+
+            if (!generatedMutatorsTab) {
+                int curatedTop = tabY + 26;
+                int curatedHeight = Math.max(46, mutatorsContainerHeight - (curatedTop - mutatorsContainerY) - 6);
+                int mutatorSectionHeight = Math.max(46, curatedHeight * 55 / 100);
+                int combinationSectionY = curatedTop + mutatorSectionHeight + SECTION_GAP;
+                int combinationSectionHeight = Math.max(36, curatedTop + curatedHeight - combinationSectionY);
+                // Both child panels have their own content inset. Keep rows and controls inside it,
+                // rather than running them across the child outline or into the outer container border.
+                int curatedInnerX = innerX + 6;
+                int curatedInnerW = innerW - 12;
+                Button editMutators = button(curatedInnerX + curatedInnerW - 116, curatedTop + 5, 116,
+                        "Add / Remove (" + draft.weights.size() + ")", ignored ->
+                                minecraft.setScreen(new MutatorSelectorScreen(model, this, draft)),
+                        "Add or remove existing mutators. Their weights are relative selection weights, not spawn probabilities.");
+                editMutators.active = model.editable();
+
+                mutatorViewportX = curatedInnerX;
+                mutatorViewportY = curatedTop + 36;
+                mutatorViewportWidth = curatedInnerW;
+                mutatorViewportHeight = Math.max(1, curatedTop + mutatorSectionHeight - mutatorViewportY - 6);
+                mutatorVisibleRows = WorldAwakenedEditorListLayout.visibleRows(mutatorViewportHeight, MUTATOR_ROW_HEIGHT);
+                mutatorTotalRows = draft.weights.size();
+                mutatorOffset = clampOffset(mutatorOffset, mutatorTotalRows, mutatorVisibleRows);
+                boolean overflow = WorldAwakenedEditorListLayout.needsScrollbar(mutatorTotalRows, mutatorVisibleRows);
+                mutatorRowWidth = mutatorViewportWidth - (overflow ? 8 : 0);
+                int weightButtonWidth = Math.max(50, Math.min(96, mutatorRowWidth / 4));
+                mutatorLabelWidth = Math.max(40, mutatorRowWidth - weightButtonWidth - 91);
+                List<WorldAwakenedMutatorWeightList.Entry> entries = WorldAwakenedMutatorWeightList.ordered(draft.weights);
+                long totalWeight = WorldAwakenedMutatorWeightList.totalWeight(draft.weights);
+                for (int row = 0; row < Math.min(mutatorVisibleRows, mutatorTotalRows - mutatorOffset); row++) {
+                    int entryIndex = mutatorOffset + row;
+                    WorldAwakenedMutatorWeightList.Entry entry = entries.get(entryIndex);
+                    MutatorModel mutator = model.mutator(entry.id());
+                    int rowY = mutatorViewportY + row * MUTATOR_ROW_HEIGHT;
+                    int controlsX = mutatorViewportX + mutatorLabelWidth + 3;
+                    Button moveUp = button(controlsX, rowY + 3, 24, "\u2191", ignored ->
+                            swapMutatorWeights(entries, entryIndex, entryIndex - 1),
+                            "Swap this mutator's weight with the entry above");
+                    moveUp.active = entryIndex > 0;
+                    Button moveDown = button(controlsX + 27, rowY + 3, 24, "\u2193", ignored ->
+                            swapMutatorWeights(entries, entryIndex, entryIndex + 1),
+                            "Swap this mutator's weight with the entry below");
+                    moveDown.active = entryIndex < entries.size() - 1;
+                    button(controlsX + 54, rowY + 3, weightButtonWidth, "Weight: " + entry.weight(), ignored ->
+                            minecraft.setScreen(new MutatorWeightScreen(model, this, draft, entry.id())),
+                            mutatorTooltip(mutator) + "\nRelative selection share: "
+                                    + String.format(Locale.ROOT, "%.1f%%",
+                                            WorldAwakenedMutatorWeightList.relativeShare(entry.weight(), totalWeight))
+                                    + "\nActual outcomes can differ after eligibility, compatibility, stacking, and multi-selection checks.");
+                    button(mutatorViewportX + mutatorRowWidth - 31, rowY + 3, 28, "x", ignored -> {
+                        draft.weights.remove(entry.id());
                         draft.dirty = true;
+                        mutatorOffset = clampOffset(mutatorOffset, draft.weights.size(), mutatorVisibleRows);
                         rebuildWidgets();
-                    }, "Remove this curated combination from the local draft.");
+                    }, "Remove this mutator from the pool draft");
                 }
+
+                int combinationInnerY = combinationSectionY + 18;
+                button(curatedInnerX, combinationInnerY, Math.min(150, curatedInnerW / 3),
+                        "Mode: " + (draft.curated ? "Defined" : "Any Compatible"), ignored -> {
+                            draft.curated = !draft.curated;
+                            draft.dirty = true;
+                            rebuildWidgets();
+                        }, combinationModeTooltip(draft.curated));
+                if (draft.curated) {
+                    Button addCombination = button(curatedInnerX + curatedInnerW - 116, combinationInnerY, 116,
+                            "Add Combination", ignored -> minecraft.setScreen(
+                                    new CombinationEditorScreen(model, this, draft, -1)),
+                            "Create a weighted combination from this pool's mutators and eligible mobs.");
+                    addCombination.active = model.editable() && draft.weights.size() >= 2;
+                    combinationViewportX = curatedInnerX;
+                    combinationViewportY = combinationInnerY + 38;
+                    combinationViewportWidth = curatedInnerW;
+                    combinationViewportHeight = Math.max(1,
+                            combinationSectionY + combinationSectionHeight - combinationViewportY - 5);
+                    combinationTotalRows = draft.combinations.size();
+                    combinationVisibleRows = WorldAwakenedEditorListLayout.visibleRows(
+                            combinationViewportHeight, COMBINATION_ROW_HEIGHT);
+                    combinationOffset = clampOffset(combinationOffset, combinationTotalRows, combinationVisibleRows);
+                    boolean combinationOverflow = WorldAwakenedEditorListLayout.needsScrollbar(
+                            combinationTotalRows, combinationVisibleRows);
+                    int combinationRowWidth = combinationViewportWidth - (combinationOverflow ? 8 : 0);
+                    for (int row = 0; row < Math.min(combinationVisibleRows,
+                            Math.max(0, combinationTotalRows - combinationOffset)); row++) {
+                        int index = combinationOffset + row;
+                        int rowY = combinationViewportY + row * COMBINATION_ROW_HEIGHT;
+                        button(combinationViewportX + combinationRowWidth - 84, rowY + 8, 50, "Edit", ignored ->
+                                minecraft.setScreen(new CombinationEditorScreen(model, this, draft, index)),
+                                "Edit mutators, eligible mobs, and relative combination weight.");
+                        button(combinationViewportX + combinationRowWidth - 31, rowY + 8, 28, "x", ignored -> {
+                            draft.combinations.remove(index);
+                            draft.dirty = true;
+                            rebuildWidgets();
+                        }, "Remove this defined combination from the local draft.");
+                    }
+                } else clearCombinationViewport();
             } else {
-                combinationViewportX = combinationViewportY = combinationViewportWidth = combinationViewportHeight = 0;
-                combinationVisibleRows = combinationTotalRows = combinationOffset = 0;
+                int generatedTop = tabY + 26;
+                int settingsHeight = 48;
+                int effectsSectionY = generatedTop + settingsHeight + SECTION_GAP;
+                int effectsSectionHeight = Math.max(46, mutatorsContainerY + mutatorsContainerHeight - effectsSectionY - 6);
+                int generatedInnerX = innerX + 6;
+                int generatedInnerW = innerW - 12;
+                ValueSlider minimumEffects = new ValueSlider(generatedInnerX, generatedTop + 22,
+                        (generatedInnerW - 4) / 2, "Minimum effects", draft.generation.minimumEffects, 1, 6, 1,
+                        value -> { draft.generation.minimumEffects = Math.min((int)Math.round(value), draft.generation.maximumEffects); draft.generation.markDataEdited(); draft.dirty = true; }, false);
+                minimumEffects.setTooltip(Tooltip.create(Component.literal("Smallest generated combination size. Existing weighted size entries are represented by this range.")));
+                addRenderableWidget(minimumEffects);
+                ValueSlider maximumEffects = new ValueSlider(generatedInnerX + (generatedInnerW + 4) / 2, generatedTop + 22,
+                        (generatedInnerW - 4) / 2, "Maximum effects", draft.generation.maximumEffects, 1, 6, 1,
+                        value -> { draft.generation.maximumEffects = Math.max((int)Math.round(value), draft.generation.minimumEffects); draft.generation.markDataEdited(); draft.dirty = true; }, false);
+                maximumEffects.setTooltip(Tooltip.create(Component.literal("Largest generated combination size. Generation still rejects incompatible effect combinations.")));
+                addRenderableWidget(maximumEffects);
+                Button editEffects = button(generatedInnerX + generatedInnerW - 116, effectsSectionY + 5, 116,
+                        "Add / Remove (" + draft.generation.effects.size() + ")", ignored ->
+                                minecraft.setScreen(new GeneratedEffectSelectorScreen(model, this, draft)),
+                        "Choose configured mob-mutation effects. Their weights are relative selection weights, not spawn probabilities.");
+                editEffects.active = model.editable();
+                mutatorViewportX = generatedInnerX;
+                mutatorViewportY = effectsSectionY + 36;
+                mutatorViewportWidth = generatedInnerW;
+                mutatorViewportHeight = Math.max(1, effectsSectionY + effectsSectionHeight - mutatorViewportY - 6);
+                mutatorVisibleRows = WorldAwakenedEditorListLayout.visibleRows(mutatorViewportHeight, GENERATED_EFFECT_ROW_HEIGHT);
+                mutatorTotalRows = draft.generation.effects.size();
+                mutatorOffset = clampOffset(mutatorOffset, mutatorTotalRows, mutatorVisibleRows);
+                boolean overflow = WorldAwakenedEditorListLayout.needsScrollbar(mutatorTotalRows, mutatorVisibleRows);
+                mutatorRowWidth = mutatorViewportWidth - (overflow ? 8 : 0);
+                int weightButtonWidth = Math.max(50, Math.min(96, mutatorRowWidth / 4));
+                mutatorLabelWidth = Math.max(40, mutatorRowWidth - weightButtonWidth - 91);
+                List<WorldAwakenedMutatorWeightList.Entry> entries = WorldAwakenedMutatorWeightList.ordered(draft.generation.effects);
+                long totalWeight = WorldAwakenedMutatorWeightList.totalWeight(draft.generation.effects);
+                for (int row = 0; row < Math.min(mutatorVisibleRows, mutatorTotalRows - mutatorOffset); row++) {
+                    int entryIndex = mutatorOffset + row; WorldAwakenedMutatorWeightList.Entry entry = entries.get(entryIndex);
+                    int rowY = mutatorViewportY + row * GENERATED_EFFECT_ROW_HEIGHT; int controlsX = mutatorViewportX + mutatorLabelWidth + 3;
+                    Button up = button(controlsX, rowY + 3, 24, "↑", ignored -> swapGeneratedWeights(entries, entryIndex, entryIndex - 1), "Swap this effect's weight with the effect above"); up.active = entryIndex > 0;
+                    Button down = button(controlsX + 27, rowY + 3, 24, "↓", ignored -> swapGeneratedWeights(entries, entryIndex, entryIndex + 1), "Swap this effect's weight with the effect below"); down.active = entryIndex < entries.size() - 1;
+                    button(controlsX + 54, rowY + 3, weightButtonWidth, "Weight: " + entry.weight(), ignored ->
+                            minecraft.setScreen(new GeneratedEffectWeightScreen(model, this, draft, entry.id())),
+                            "Relative selection share: " + String.format(Locale.ROOT, "%.1f%%", WorldAwakenedMutatorWeightList.relativeShare(entry.weight(), totalWeight)));
+                    button(mutatorViewportX + mutatorRowWidth - 31, rowY + 3, 28, "x", ignored -> { draft.generation.effects.remove(entry.id()); draft.generation.markDataEdited(); draft.dirty = true; rebuildWidgets(); }, "Remove this configured effect from the generated pool.");
+                }
+                clearCombinationViewport();
             }
             int footer = height - 25;
             boolean narrowFooter = w < 430;
@@ -3131,7 +3272,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             if (draft == null) return;
             String poolId = draft.id;
             PoolModel current = model.pool(poolId);
-            if (current != null) draft = new PoolDraft(current);
+            if (current != null) draft = new PoolDraft(model, current);
             mutatorOffset = combinationOffset = 0;
             rebuildWidgets();
         }
@@ -3141,12 +3282,32 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             draft = null;
             rebuildWidgets();
         }
+        private void clearCombinationViewport() {
+            combinationViewportX = combinationViewportY = combinationViewportWidth = combinationViewportHeight = 0;
+            combinationVisibleRows = combinationTotalRows = 0;
+        }
+        private void clearMutatorViewports() {
+            mutatorViewportX = mutatorViewportY = mutatorViewportWidth = mutatorViewportHeight = 0;
+            mutatorVisibleRows = mutatorTotalRows = 0;
+            clearCombinationViewport();
+        }
         private void swapMutatorWeights(List<WorldAwakenedMutatorWeightList.Entry> entries, int first, int second) {
             if (first < 0 || second < 0 || first >= entries.size() || second >= entries.size()) return;
             if (WorldAwakenedMutatorWeightList.swapWeights(draft.weights,
                     entries.get(first).id(), entries.get(second).id())) {
                 draft.dirty = true;
                 rebuildWidgets();
+            }
+        }
+        private void swapGeneratedWeights(List<WorldAwakenedMutatorWeightList.Entry> entries, int first, int second) {
+            if (first < 0 || second < 0 || first >= entries.size() || second >= entries.size()) return;
+            if (WorldAwakenedMutatorWeightList.swapWeights(draft.generation.effects,
+                    entries.get(first).id(), entries.get(second).id())) {
+                draft.setConfiguredEffectWeight(model, entries.get(first).id(),
+                        draft.generation.effects.get(entries.get(first).id()));
+                draft.setConfiguredEffectWeight(model, entries.get(second).id(),
+                        draft.generation.effects.get(entries.get(second).id()));
+                draft.generation.markDataEdited(); draft.dirty = true; rebuildWidgets();
             }
         }
         private void saveConfigurationName(WorldAwakenedPhaseMutationIndex.Configuration existing, String name) {
@@ -3223,11 +3384,20 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             sendTracks(model, authoring.tracks(), authoring.pools(), poolId);
         }
         private void apply() {
-            if (!draft.newMutators.isEmpty() || !draft.deletedMutatorIds.isEmpty()) {
+            if (!draft.newMutators.isEmpty() || !draft.deletedMutatorIds.isEmpty()
+                    || !draft.configuredEffectEdits.isEmpty() || !draft.deletedConfiguredEffectIds.isEmpty()
+                    || draft.generation.sourceEdited) {
                 JsonArray mutators = model.authoredMutators().deepCopy();
                 for (String id : draft.deletedMutatorIds) mutators = removeById(mutators, id);
                 for (JsonObject mutator : draft.newMutators.values()) mutators = replaceById(mutators, mutator);
-                sendPoolAndMutatorAuthoring(model, replaceById(model.authoredPools(), draft.json()), mutators, draft.id);
+                JsonArray effects = model.authoredConfiguredEffects().deepCopy();
+                for (String id : draft.deletedConfiguredEffectIds) effects = removeById(effects, id);
+                for (JsonObject effect : draft.configuredEffectEdits.values()) effects = replaceById(effects, effect);
+                JsonArray generationPools = model.authoredEffectGenerationPools().deepCopy();
+                if (draft.generation.sourceEdited && !"curated".equals(draft.generation.selectedMode))
+                    generationPools = replaceById(generationPools, draft.generation.json());
+                sendPoolGenerationAuthoring(model, replaceById(model.authoredPools(), draft.json()), mutators,
+                        effects, generationPools, draft.id);
                 return;
             }
             reopenPoolId = draft.id;
@@ -3378,15 +3548,12 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 int generalSectionY = CONTENT_TOP + DETAIL_HEADER_HEIGHT;
                 int generalSectionHeight = generalSectionHeight(sectionInnerW);
                 int eligibilitySectionY = generalSectionY + generalSectionHeight + SECTION_GAP;
-                int mutatorSectionY = eligibilitySectionY + ELIGIBILITY_SECTION_HEIGHT + SECTION_GAP;
-                int availableSections = Math.max(92, contentBottom - mutatorSectionY - 5);
-                int mutatorSectionHeight = Math.max(48, availableSections * 55 / 100);
-                int combinationSectionY = mutatorSectionY + mutatorSectionHeight + SECTION_GAP;
-                int combinationSectionHeight = Math.max(38, contentBottom - combinationSectionY - 5);
+                int mutatorsContainerY = eligibilitySectionY + ELIGIBILITY_SECTION_HEIGHT + SECTION_GAP;
+                int mutatorsContainerHeight = Math.max(92, contentBottom - mutatorsContainerY - 5);
+                int tabY = mutatorsContainerY + 18;
                 sectionPanel(graphics, sectionX, generalSectionY, sectionW, generalSectionHeight);
                 sectionPanel(graphics, sectionX, eligibilitySectionY, sectionW, ELIGIBILITY_SECTION_HEIGHT);
-                sectionPanel(graphics, sectionX, mutatorSectionY, sectionW, mutatorSectionHeight);
-                sectionPanel(graphics, sectionX, combinationSectionY, sectionW, combinationSectionHeight);
+                sectionPanel(graphics, sectionX, mutatorsContainerY, sectionW, mutatorsContainerHeight);
                 drawSectionLabel(graphics, "GENERAL", sectionInnerX, generalSectionY + 5, sectionInnerW);
                 graphics.drawString(font, "EXPECTED MUTATIONS", sectionInnerX, generalSectionY + 43, 0xD8B84A, false);
                 var previewLines = font.split(Component.literal(compactDistributionSummary(
@@ -3403,23 +3570,49 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 drawSectionLabel(graphics, "ELIGIBLE MOBS", sectionInnerX, eligibilitySectionY + 5, sectionInnerW);
                 drawMarqueeLeft(graphics, font, Component.literal(eligibleMobSummary()), sectionInnerX,
                         eligibilitySectionY + 43, sectionInnerW, 0xAAAAAA);
-                drawSectionLabel(graphics, "MUTATORS", sectionInnerX, mutatorSectionY + 7,
-                        Math.max(40, sectionInnerW - 122));
-                drawMarqueeLeft(graphics, font,
-                        Component.literal("Higher entries have a larger relative selection share."),
-                        sectionInnerX, mutatorSectionY + 20, Math.max(40, sectionInnerW - 122), 0xAAAAAA);
-                renderMutatorRows(graphics);
-                drawSectionLabel(graphics, "RARE COMBINATIONS", sectionInnerX,
-                        combinationSectionY + 5, Math.max(40, sectionInnerW - 160));
-                if (!draft.curated) {
+                drawSectionLabel(graphics, "MUTATORS", sectionInnerX, mutatorsContainerY + 5, sectionInnerW);
+                if (generatedMutatorsTab) {
+                    int generatedTop = tabY + 26;
+                    int settingsHeight = 48;
+                    int effectsSectionY = generatedTop + settingsHeight + SECTION_GAP;
+                    int effectsSectionHeight = Math.max(46, mutatorsContainerY + mutatorsContainerHeight - effectsSectionY - 6);
+                    sectionPanel(graphics, sectionInnerX, generatedTop, sectionInnerW, settingsHeight);
+                    sectionPanel(graphics, sectionInnerX, effectsSectionY, sectionInnerW, effectsSectionHeight);
+                    drawSectionLabel(graphics, "GENERATION SETTINGS", sectionInnerX + 6, generatedTop + 5, sectionInnerW - 12);
+                    drawSectionLabel(graphics, "GENERATED EFFECTS", sectionInnerX + 6, effectsSectionY + 5, sectionInnerW - 128);
+                    // The Generated Effects helper shares the row with Add / Remove.  Always reserve
+                    // that control's width: on the initial render a mixed pool used to substitute a
+                    // longer preservation message here and paint underneath the button.
                     drawMarqueeLeft(graphics, font,
-                            Component.literal("Additional mutation attempts choose any compatible weighted mutator from this pool."),
-                            sectionInnerX, combinationSectionY + 43, sectionInnerW, 0xAAAAAA);
+                            Component.literal("Higher entries have a larger relative selection share."),
+                            sectionInnerX + 6, effectsSectionY + 20, Math.max(40, sectionInnerW - 128), 0xAAAAAA);
+                    renderGeneratedEffectRows(graphics);
                 } else {
+                    int curatedTop = tabY + 26;
+                    int curatedHeight = Math.max(46, mutatorsContainerHeight - (curatedTop - mutatorsContainerY) - 6);
+                    int mutatorSectionHeight = Math.max(46, curatedHeight * 55 / 100);
+                    int combinationSectionY = curatedTop + mutatorSectionHeight + SECTION_GAP;
+                    int combinationSectionHeight = Math.max(36, curatedTop + curatedHeight - combinationSectionY);
+                    sectionPanel(graphics, sectionInnerX, curatedTop, sectionInnerW, mutatorSectionHeight);
+                    sectionPanel(graphics, sectionInnerX, combinationSectionY, sectionInnerW, combinationSectionHeight);
+                    drawSectionLabel(graphics, "SELECTED MUTATORS", sectionInnerX + 6, curatedTop + 5,
+                            Math.max(40, sectionInnerW - 128));
                     drawMarqueeLeft(graphics, font,
-                            Component.literal("Only listed combinations are used; shares vary with mob eligibility."),
-                            sectionInnerX, combinationSectionY + 43, Math.max(30, sectionInnerW - 122), 0xAAAAAA);
-                    renderCombinationRows(graphics);
+                            Component.literal("Higher entries have a larger relative selection share."),
+                            sectionInnerX + 6, curatedTop + 20, Math.max(40, sectionInnerW - 128), 0xAAAAAA);
+                    renderMutatorRows(graphics);
+                    drawSectionLabel(graphics, "RARE COMBINATIONS", sectionInnerX + 6,
+                            combinationSectionY + 5, Math.max(40, sectionInnerW - 160));
+                    if (!draft.curated) {
+                        drawMarqueeLeft(graphics, font,
+                                Component.literal("Additional mutation attempts choose any compatible weighted mutator from this pool."),
+                                sectionInnerX + 6, combinationSectionY + 43, sectionInnerW - 12, 0xAAAAAA);
+                    } else {
+                        drawMarqueeLeft(graphics, font,
+                                Component.literal("Only listed combinations are used; shares vary with mob eligibility."),
+                                sectionInnerX + 6, combinationSectionY + 43, Math.max(30, sectionInnerW - 134), 0xAAAAAA);
+                        renderCombinationRows(graphics);
+                    }
                 }
             }
             if (poolTotalRows > poolVisibleRows) renderScrollbar(graphics,
@@ -3458,6 +3651,30 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 String summary = String.format(Locale.ROOT, "%d. %s   %.1f%%", entryIndex + 1, name, share);
                 drawMarqueeLeft(graphics, font, Component.literal(summary), mutatorViewportX + 7, rowY + 9,
                         Math.max(20, mutatorLabelWidth - 12), 0xFFFFFF);
+            }
+        }
+        private void renderGeneratedEffectRows(GuiGraphics graphics) {
+            List<WorldAwakenedMutatorWeightList.Entry> entries = WorldAwakenedMutatorWeightList.ordered(draft.generation.effects);
+            long totalWeight = WorldAwakenedMutatorWeightList.totalWeight(draft.generation.effects);
+            int visible = Math.min(mutatorVisibleRows, Math.max(0, entries.size() - mutatorOffset));
+            for (int row = 0; row < visible; row++) {
+                int index = mutatorOffset + row; WorldAwakenedMutatorWeightList.Entry entry = entries.get(index);
+                ConfiguredEffectModel effect = draft.configuredEffect(model, entry.id());
+                String name = effect == null ? readableId(entry.id()) : readableId(effect.effectType());
+                int rowY = mutatorViewportY + row * GENERATED_EFFECT_ROW_HEIGHT;
+                int rowHeight = GENERATED_EFFECT_ROW_HEIGHT - 3;
+                graphics.fill(mutatorViewportX, rowY, mutatorViewportX + mutatorRowWidth, rowY + rowHeight, 0xB02A2A2A);
+                graphics.fill(mutatorViewportX, rowY, mutatorViewportX + mutatorRowWidth, rowY + 1, 0xFF606060);
+                graphics.fill(mutatorViewportX, rowY + rowHeight - 1, mutatorViewportX + mutatorRowWidth, rowY + rowHeight, 0xFF383838);
+                graphics.fill(mutatorViewportX, rowY, mutatorViewportX + 1, rowY + rowHeight, 0xFF606060);
+                graphics.fill(mutatorViewportX + mutatorRowWidth - 1, rowY, mutatorViewportX + mutatorRowWidth, rowY + rowHeight, 0xFF383838);
+                String summary = String.format(Locale.ROOT, "%d. %s   %.1f%%", index + 1, name,
+                        WorldAwakenedMutatorWeightList.relativeShare(entry.weight(), totalWeight));
+                drawMarqueeLeft(graphics, font, Component.literal(summary), mutatorViewportX + 7, rowY + 5,
+                        Math.max(20, mutatorLabelWidth - 12), 0xFFFFFF);
+                String setting = effect == null ? "Missing configured effect" : configuredEffectPrimarySetting(effect.definition());
+                drawMarqueeLeft(graphics, font, Component.literal(setting), mutatorViewportX + 7, rowY + 19,
+                        Math.max(20, mutatorLabelWidth - 12), 0xAAAAAA);
             }
         }
         private void renderCombinationRows(GuiGraphics graphics) {
@@ -4000,6 +4217,10 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         private String primaryTag = "";
         private int primaryTagColor = 0xFFFFD34A;
         private int primaryColor = 0xFFFFFF;
+        private Integer selectedBackgroundOverride;
+        private Integer selectedBorderOverride;
+        private Integer unselectedBackgroundOverride;
+        private Integer unselectedBorderOverride;
         private Supplier<String> livePrimary;
         private BooleanSupplier liveDirty;
 
@@ -4054,6 +4275,16 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             return this;
         }
 
+        /** Optional palette for a compact two-state control such as the mutation-source tabs. */
+        SelectionRowButton withPalette(int selectedBackground, int selectedBorder,
+                int unselectedBackground, int unselectedBorder) {
+            selectedBackgroundOverride = selectedBackground;
+            selectedBorderOverride = selectedBorder;
+            unselectedBackgroundOverride = unselectedBackground;
+            unselectedBorderOverride = unselectedBorder;
+            return this;
+        }
+
         @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
             if (trailingClickExclusion > 0 && mouseX >= getX() + getWidth() - trailingClickExclusion) return false;
             return super.mouseClicked(mouseX, mouseY, button);
@@ -4066,14 +4297,20 @@ public final class WorldAwakenedClientConfigPayloadHandler {
 
         @Override protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
             boolean unavailable = !active;
-            int background = unavailable ? 0xB0222222 : selected ? 0xD03B5268 : isHoveredOrFocused() ? 0xD0454545 : 0xB02A2A2A;
-            int border = unavailable ? 0xFF464646 : selected ? 0xFF77AAFF : isHoveredOrFocused() ? 0xFF888888 : 0xFF505050;
+            int selectedBackground = selectedBackgroundOverride == null ? 0xD03B5268 : selectedBackgroundOverride;
+            int selectedBorder = selectedBorderOverride == null ? 0xFF77AAFF : selectedBorderOverride;
+            int normalBackground = unselectedBackgroundOverride == null
+                    ? (isHoveredOrFocused() ? 0xD0454545 : 0xB02A2A2A) : unselectedBackgroundOverride;
+            int normalBorder = unselectedBorderOverride == null
+                    ? (isHoveredOrFocused() ? 0xFF888888 : 0xFF505050) : unselectedBorderOverride;
+            int background = unavailable ? 0xB0222222 : selected ? selectedBackground : normalBackground;
+            int border = unavailable ? 0xFF464646 : selected ? selectedBorder : normalBorder;
             graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), background);
             graphics.fill(getX(), getY(), getX() + getWidth(), getY() + 1, border);
             graphics.fill(getX(), getY() + getHeight() - 1, getX() + getWidth(), getY() + getHeight(), border);
             graphics.fill(getX(), getY(), getX() + 1, getY() + getHeight(), border);
             graphics.fill(getX() + getWidth() - 1, getY(), getX() + getWidth(), getY() + getHeight(), border);
-            if (selected && !unavailable) graphics.fill(getX(), getY(), getX() + 3, getY() + getHeight(), 0xFF77AAFF);
+            if (selected && !unavailable) graphics.fill(getX(), getY(), getX() + 3, getY() + getHeight(), selectedBorder);
             Font font = Minecraft.getInstance().font;
             if (checkbox) graphics.drawString(font, selected ? "[x]" : "[ ]", getX() + 7, getY() + 6,
                     unavailable ? 0x777777 : 0xFFFFFF, false);
@@ -4115,7 +4352,11 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         final List<CombinationDraft> combinations = new ArrayList<>();
         final LinkedHashMap<String, JsonObject> newMutators = new LinkedHashMap<>();
         final Set<String> deletedMutatorIds = new LinkedHashSet<>();
-        PoolDraft(PoolModel source) {
+        /** Local configured-effect overrides use the same authoritative schema as datapacks. */
+        final LinkedHashMap<String, JsonObject> configuredEffectEdits = new LinkedHashMap<>();
+        final Set<String> deletedConfiguredEffectIds = new LinkedHashSet<>();
+        final GenerationDraft generation;
+        PoolDraft(ClientModel model, PoolModel source) {
             this.source = source; id = source.id(); name = source.name(); JsonObject json = source.definition();
             enabled = !json.has("enabled") || json.get("enabled").getAsBoolean();
             chance = json.has("mutation_chance") ? json.get("mutation_chance").getAsDouble() : 1;
@@ -4132,11 +4373,54 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             });
             if (json.has("rare_combinations")) json.getAsJsonArray("rare_combinations").forEach(value ->
                     combinations.add(CombinationDraft.fromJson(value.getAsJsonObject())));
+            generation = new GenerationDraft(model, json);
+        }
+        ConfiguredEffectModel configuredEffect(ClientModel model, String id) {
+            JsonObject local = configuredEffectEdits.get(id);
+            if (local != null) return configuredEffectModel(local);
+            return model.configuredEffect(id);
+        }
+        List<ConfiguredEffectModel> configuredEffects(ClientModel model) {
+            LinkedHashMap<String, ConfiguredEffectModel> all = new LinkedHashMap<>();
+            model.configuredEffects().forEach(effect -> all.put(effect.id(), effect));
+            configuredEffectEdits.forEach((id, definition) -> all.put(id, configuredEffectModel(definition)));
+            deletedConfiguredEffectIds.forEach(all::remove);
+            return List.copyOf(all.values());
+        }
+        void saveConfiguredEffect(JsonObject definition) {
+            String effectId = read(definition, "id", "");
+            configuredEffectEdits.put(effectId, definition.deepCopy());
+            deletedConfiguredEffectIds.remove(effectId);
+            generation.effects.put(effectId, configuredEffectSelectionWeight(definition));
+            generation.markDataEdited();
+            dirty = true;
+        }
+        void setConfiguredEffectWeight(ClientModel model, String effectId, int weight) {
+            ConfiguredEffectModel source = configuredEffect(model, effectId);
+            if (source == null) return;
+            JsonObject definition = source.definition().deepCopy();
+            definition.addProperty("selection_weight", weight);
+            configuredEffectEdits.put(effectId, definition);
+            generation.effects.put(effectId, weight);
+            generation.markDataEdited();
+            dirty = true;
+        }
+        boolean configuredEffectIsWorldAuthored(ClientModel model, String effectId) {
+            return configuredEffectEdits.containsKey(effectId)
+                    || model.authoredConfiguredEffects().asList().stream()
+                    .anyMatch(value -> effectId.equals(read(value.getAsJsonObject(), "id", "")));
+        }
+        void deleteConfiguredEffect(String effectId) {
+            configuredEffectEdits.remove(effectId);
+            deletedConfiguredEffectIds.add(effectId);
+            generation.effects.remove(effectId);
+            generation.markDataEdited();
+            dirty = true;
         }
         JsonObject json() {
             JsonObject json = source.definition().deepCopy();
             json.addProperty("enabled", enabled); json.addProperty("mutation_chance", chance);
-            json.addProperty("additional_mutation_chance", maximum > 1 ? additionalChance : 0.0D);
+            json.addProperty("additional_mutation_chance", effectiveAdditionalMutationChance(maximum, additionalChance));
             json.addProperty("max_mutators_per_entity", maximum);
             json.addProperty("combination_mode", curated ? "curated" : "any_compatible");
             JsonArray entityArray = new JsonArray(); entities.forEach(entityArray::add); json.add("eligible_entities", entityArray);
@@ -4146,7 +4430,93 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             JsonArray combinationArray = new JsonArray();
             combinations.forEach(combination -> combinationArray.add(combination.toJson()));
             json.add("rare_combinations", combinationArray);
+            generation.applyTo(json);
             return json;
+        }
+    }
+
+    /** Editor projection of an existing effect-generation pool.  Size weights stay the backend source of truth. */
+    private static final class GenerationDraft {
+        String id;
+        final String originalMode;
+        String selectedMode;
+        boolean sourceEdited;
+        private boolean dataEdited;
+        private boolean sourceModeBaselineDirty;
+        final LinkedHashMap<String, Integer> effects = new LinkedHashMap<>();
+        int minimumEffects = 1;
+        int maximumEffects = 1;
+        final JsonArray originalSizes;
+
+        GenerationDraft(ClientModel model, JsonObject pool) {
+            id = read(pool, "effect_generation_pool", "");
+            EffectGenerationPoolModel definition = id.isBlank() ? null : model.effectGenerationPool(id);
+            JsonObject source = definition == null ? null : definition.definition();
+            originalMode = source == null ? "curated" : read(source, "mode", "generated");
+            selectedMode = originalMode;
+            originalSizes = source != null && source.has("combination_sizes")
+                    ? source.getAsJsonArray("combination_sizes").deepCopy() : new JsonArray();
+            if (source != null) {
+                JsonArray configuredEffects = source.has("configured_effects")
+                        ? source.getAsJsonArray("configured_effects") : new JsonArray();
+                configuredEffects.forEach(value -> {
+                    String effectId = value.getAsString();
+                    ConfiguredEffectModel effect = model.configuredEffect(effectId);
+                    effects.put(effectId, effect == null ? 1 : configuredEffectSelectionWeight(effect.definition()));
+                });
+            }
+            if (!originalSizes.isEmpty()) {
+                minimumEffects = Integer.MAX_VALUE;
+                for (JsonElement value : originalSizes) {
+                    int size = value.getAsJsonObject().get("size").getAsInt();
+                    minimumEffects = Math.min(minimumEffects, size);
+                    maximumEffects = Math.max(maximumEffects, size);
+                }
+            }
+        }
+        /**
+         * Only a genuinely generated pool opens the Generated tab.  Mixed is deliberately not
+         * represented by either simplified editor tab; opening a pool must not make viewing it
+         * look like an edit or expose an internal preservation warning in the generated layout.
+         */
+        boolean hasGeneratedSource() { return !id.isBlank() && "generated".equals(selectedMode); }
+        void chooseGenerated(PoolDraft owner) {
+            if (id.isBlank()) id = owner.id + "/generated";
+            chooseSourceMode(owner, "generated");
+        }
+        void chooseCurated(PoolDraft owner) { chooseSourceMode(owner, "curated"); }
+        void markDataEdited() { dataEdited = true; sourceEdited = true; }
+        private void chooseSourceMode(PoolDraft owner, String mode) {
+            if (!sourceEdited && !dataEdited && selectedMode.equals(originalMode)) {
+                sourceModeBaselineDirty = owner.dirty;
+            }
+            selectedMode = mode;
+            sourceEdited = generationSourceIsDirty(originalMode, selectedMode, dataEdited);
+            owner.dirty = sourceModeBaselineDirty || sourceEdited;
+        }
+        void applyTo(JsonObject pool) {
+            if (id.isBlank() || "curated".equals(selectedMode)) {
+                if (sourceEdited) pool.remove("effect_generation_pool");
+            } else pool.addProperty("effect_generation_pool", id);
+        }
+        JsonObject json() {
+            JsonObject value = new JsonObject();
+            value.addProperty("schema_version", 1); value.addProperty("id", id); value.addProperty("enabled", true);
+            value.addProperty("scope", "mob_mutation"); value.addProperty("mode", selectedMode);
+            JsonArray selected = new JsonArray(); effects.keySet().forEach(selected::add); value.add("configured_effects", selected);
+            value.addProperty("curated_source_weight", "mixed".equals(selectedMode) ? 1 : 0);
+            value.addProperty("generated_source_weight", 1);
+            Map<Integer, Integer> existingSizeWeights = new LinkedHashMap<>();
+            for (JsonElement entry : originalSizes) {
+                JsonObject size = entry.getAsJsonObject();
+                existingSizeWeights.put(readInt(size, "size", 0), readInt(size, "weight", 1));
+            }
+            JsonArray sizes = new JsonArray();
+            for (int size = minimumEffects; size <= maximumEffects; size++) {
+                JsonObject entry = new JsonObject(); entry.addProperty("size", size);
+                entry.addProperty("weight", existingSizeWeights.getOrDefault(size, 1)); sizes.add(entry);
+            }
+            value.add("combination_sizes", sizes); return value;
         }
     }
 
@@ -4416,20 +4786,13 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             for (int index = 0; index < effects.size(); index++) {
                 MutatorEffectDraft effect = effects.get(index); final int effectIndex = index;
                 int rowY = effectsY + 24 + index * 25;
-                int amountW = 118, removeW = 24, pickerW = w - amountW - removeW - 24;
+                int configureW = 118, removeW = 24, pickerW = w - configureW - removeW - 24;
                 button(left + 8, rowY, pickerW, (index + 1) + ". " + effect.name(), ignored ->
                         minecraft.setScreen(new MutatorEffectPickerScreen(model, this, effectIndex)),
                         effect.supported() ? "Choose a live effect." : "This existing effect is preserved. Choose a supported effect to replace it.");
-                if (effect.hasDirectAmount()) {
-                    EditBox amount = new EditBox(font, left + 12 + pickerW, rowY, amountW, 20, Component.literal("Amount"));
-                    amount.setFilter(value -> value.isEmpty() || value.matches("-?[0-9]*([.][0-9]*)?")); amount.setValue(effect.amount);
-                    amount.setTooltip(Tooltip.create(Component.literal(directAmountTooltip(effect.type))));
-                    amount.setResponder(value -> effect.amount = value); addRenderableWidget(amount);
-                } else {
-                    button(left + 12 + pickerW, rowY, amountW, effect.hasParameters() ? "Configure..." : "No settings", ignored -> {
-                        if (effect.hasParameters()) minecraft.setScreen(new MutatorComponentSettingsScreen(model, this, effect));
-                    }, effect.hasParameters() ? "Edit this component's parameters." : "This component has no parameters.");
-                }
+                button(left + 12 + pickerW, rowY, configureW, "Configure...", ignored ->
+                        minecraft.setScreen(new MutatorComponentSettingsScreen(model, this, effect)),
+                        "Edit this component's settings and power contribution.");
                 button(left + w - 8 - removeW, rowY, removeW, "×", ignored -> {
                     effects.remove(effectIndex); rebuildWidgets();
                 }, "Remove this effect.").active = effects.size() > 1;
@@ -4450,9 +4813,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             JsonObject definition = source == null ? defaultMutator(uniqueMutatorId(model, label), label, "max_health_bonus", 4D) : source.definition().deepCopy();
             definition.add("display_name", textJson(label));
             JsonArray components = new JsonArray();
-            for (MutatorEffectDraft effect : effects) {
-                try { components.add(effect.toJson()); } catch (NumberFormatException exception) { error = effect.name() + " needs a valid number."; return; }
-            }
+            for (MutatorEffectDraft effect : effects) components.add(effect.toJson());
             definition.add("components", components);
             pool.newMutators.put(definition.get("id").getAsString(), definition);
             pool.deletedMutatorIds.remove(definition.get("id").getAsString()); pool.dirty = true;
@@ -4467,7 +4828,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             int effectsY = 124, effectsHeight = Math.max(84, effects.size() * 25 + 63);
             sectionOutline(graphics, panelLeft() + 6, effectsY, panelWidth() - 12, effectsHeight);
             graphics.drawString(font, "EFFECTS", panelLeft() + 12, effectsY + 6, 0xD8B84A, false);
-            graphics.drawString(font, "Choose up to six runtime-supported effects. Amounts apply to the effect on the same row.", panelLeft() + 12, effectsY + effectsHeight - 15, 0xBBBBBB, false);
+            graphics.drawString(font, "Choose up to six runtime-supported effects. Configure each effect's values and power contribution.", panelLeft() + 12, effectsY + effectsHeight - 15, 0xBBBBBB, false);
             if (!error.isBlank()) graphics.drawString(font, error, panelLeft() + 12, effectsY + effectsHeight + 8, 0xFF7777, false);
             renderWidgets(graphics, mx, my, tick);
         }
@@ -4526,21 +4887,13 @@ public final class WorldAwakenedClientConfigPayloadHandler {
     private record MutatorPickerEntry(String heading, String type) { }
 
     private static final class MutatorEffectDraft {
-        final String type; final JsonObject raw; String amount;
-        MutatorEffectDraft(JsonObject raw) { this.raw = raw.deepCopy(); type = componentTemplate(raw); JsonObject parameters = raw.has("parameters") ? raw.getAsJsonObject("parameters") : new JsonObject(); amount = parameters.has(type.endsWith("multiplier") ? "multiplier" : "amount") ? parameters.get(type.endsWith("multiplier") ? "multiplier" : "amount").getAsString() : "—"; }
-        static MutatorEffectDraft simple(String type) { JsonObject raw = new JsonObject(); raw.addProperty("type", "worldawakened:" + type); raw.add("parameters", defaultMutatorParameters(type)); return new MutatorEffectDraft(raw); }
+        final String type; final JsonObject raw;
+        MutatorEffectDraft(JsonObject raw) { this.raw = raw.deepCopy(); type = componentTemplate(raw); if (!this.raw.has("parameters")) this.raw.add("parameters", new JsonObject()); }
+        static MutatorEffectDraft simple(String type) { JsonObject raw = new JsonObject(); raw.addProperty("type", "worldawakened:" + type); raw.add("parameters", defaultMutatorParameters(type)); raw.addProperty("power_contribution", 1); return new MutatorEffectDraft(raw); }
         boolean supported() { return mutatorEffectOptions().contains(type); }
-        boolean hasDirectAmount() { return directParameter(type) != null; }
-        boolean hasParameters() { return !mutatorParameterSpecs(type).isEmpty(); }
         String name() { return readableId(type); }
-        JsonObject toJson() {
-            String key = directParameter(type);
-            if (key == null) return raw.deepCopy();
-            double value = Double.parseDouble(amount);
-            if (!Double.isFinite(value)) throw new NumberFormatException();
-            raw.getAsJsonObject("parameters").addProperty(key, value);
-            return raw.deepCopy();
-        }
+        int powerContribution() { return raw.has("power_contribution") ? raw.get("power_contribution").getAsInt() : 0; }
+        JsonObject toJson() { return raw.deepCopy(); }
     }
 
     /** Typed parameter editor for components that are not a single numeric scalar. */
@@ -4548,6 +4901,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         private final MutatorEditorScreen parent;
         private final MutatorEffectDraft effect;
         private final Map<MutatorParameter, String> values = new LinkedHashMap<>();
+        private EditBox powerContribution;
         private String error = "";
 
         MutatorComponentSettingsScreen(ClientModel model, MutatorEditorScreen parent, MutatorEffectDraft effect) {
@@ -4586,6 +4940,15 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 input.setResponder(next -> values.put(parameter, next)); addRenderableWidget(input);
                 y += 28;
             }
+            int dataY = y + 8;
+            powerContribution = new EditBox(font, left + w / 3, dataY + 23, w * 2 / 3 - 8, 20,
+                    Component.literal("Power contribution"));
+            powerContribution.setMaxLength(10);
+            powerContribution.setFilter(value -> value.isEmpty() || value.chars().allMatch(Character::isDigit));
+            powerContribution.setValue(Integer.toString(effect.powerContribution()));
+            powerContribution.setTooltip(Tooltip.create(Component.literal(
+                    "Used to calculate the mutation's total power, which determines its rarity.")));
+            addRenderableWidget(powerContribution);
             button(width / 2 - 104, height - 25, 100, "Save", ignored -> save(), "Keep these component settings in the local mutator draft.");
             button(width / 2 + 4, height - 25, 100, "Cancel", ignored -> minecraft.setScreen(parent), "Discard changes to this component.");
         }
@@ -4598,7 +4961,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     .orElse("auto");
         }
 
-        private static String readableEquipmentSlot(String value) {
+        static String readableEquipmentSlot(String value) {
             return switch (value == null ? "auto" : value.toLowerCase(Locale.ROOT)) {
                 case "mainhand", "main_hand" -> "Main Hand";
                 case "offhand", "off_hand" -> "Off Hand";
@@ -4628,6 +4991,14 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     }
                 } catch (IllegalArgumentException exception) { error = parameter.label() + " is not valid."; return; }
             }
+            try {
+                int contribution = Integer.parseInt(powerContribution.getValue());
+                if (contribution < 0) throw new NumberFormatException();
+                effect.raw.addProperty("power_contribution", contribution);
+            } catch (NumberFormatException exception) {
+                error = "Power Contribution must be a non-negative whole number.";
+                return;
+            }
             minecraft.setScreen(parent);
         }
 
@@ -4641,6 +5012,10 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 graphics.drawString(font, parameter.label(), panelLeft() + 8, y + 6, 0xFFFFFF, false);
                 y += 28;
             }
+            int dataY = y + 8;
+            sectionOutline(graphics, panelLeft() + 6, dataY, panelWidth() - 12, 51);
+            graphics.drawString(font, "DATA", panelLeft() + 12, dataY + 6, 0xD8B84A, false);
+            graphics.drawString(font, "Power Contribution", panelLeft() + 12, dataY + 29, 0xFFFFFF, false);
             if (!error.isBlank()) graphics.drawString(font, error, panelLeft() + 8, height - 47, 0xFF7777, false);
             renderWidgets(graphics, mx, my, tick);
         }
@@ -4987,6 +5362,272 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         }
     }
 
+    private static final class GeneratedEffectSelectorScreen extends EditorScreen {
+        private final MutationPoolsScreen parent; private final PoolDraft draft;
+        private final LinkedHashMap<String, Integer> selected; private final ScrollableRows list = new ScrollableRows();
+        private EditBox search; private String query = "";
+        GeneratedEffectSelectorScreen(ClientModel model, MutationPoolsScreen parent, PoolDraft draft) {
+            super("Select Generated Effects", model); this.parent = parent; this.draft = draft;
+            selected = new LinkedHashMap<>(draft.generation.effects);
+        }
+        @Override protected void init() {
+            clearWidgets(); int left = panelLeft(), w = panelWidth(), top = 39, bottom = height - 45;
+            search = new EditBox(font, left + 6, top + 18, w - 126, 20, Component.literal("Search generated effects"));
+            search.setHint(Component.literal("Search configured effects...").withStyle(ChatFormatting.DARK_GRAY));
+            search.setValue(query); search.setResponder(value -> { query = value; list.offset = 0; rebuildWidgets(); }); addRenderableWidget(search);
+            button(left + w - 114, top + 18, 108, "+ Effect", ignored ->
+                    minecraft.setScreen(new GeneratedEffectTypePickerScreen(model, this)),
+                    "Create a reusable generated effect from a live effect type.");
+            setInitialFocus(search); setFocused(search); search.setFocused(true);
+            List<ConfiguredEffectModel> values = filtered(); list.configure(left + 6, top + 43, w - 12, bottom - top - 48, 36, values.size());
+            for (int row = 0; row < Math.min(list.visible, Math.max(0, values.size() - list.offset)); row++) {
+                ConfiguredEffectModel effect = values.get(list.offset + row); boolean checked = selected.containsKey(effect.id());
+                SelectionRowButton entry = new SelectionRowButton(list.x, list.y + row * 36, list.rowWidth(), 34,
+                        effect.name(), configuredEffectSummary(effect.definition()), checked, ignored -> {
+                            if (selected.containsKey(effect.id())) selected.remove(effect.id());
+                            else selected.put(effect.id(), configuredEffectSelectionWeight(effect.definition())); rebuildWidgets();
+                        // Reserve the entire right-hand action area. Without this, the row
+                        // can own hover/clicks intended for Edit or delete.
+                        }, true, 122);
+                boolean live = isLiveMutatorComponent(componentTemplate(effect.definition()));
+                entry.active = live;
+                entry.setTooltip(Tooltip.create(Component.literal(live
+                        ? "Reusable configured effect: " + effect.id()
+                        : "Not available yet: this component has no safe live runtime handler.")));
+                addRenderableWidget(entry);
+                int editX = list.x + list.rowWidth() - 112;
+                button(editX, list.y + row * 36 + 7, 72, "Edit", ignored ->
+                        minecraft.setScreen(new GeneratedEffectEditorScreen(model, this, draft, effect)),
+                        "Edit this reusable generated effect.");
+                Button remove = button(editX + 78, list.y + row * 36 + 7, 28, "Ã—", ignored -> {
+                    draft.deleteConfiguredEffect(effect.id()); selected.remove(effect.id()); rebuildWidgets();
+                }, "Delete this world-authored configured effect. Bundled effects can be removed from this pool by clearing their checkbox.");
+                // Set the intended ASCII control label explicitly. The old literal was
+                // malformed by a prior text-encoding conversion.
+                remove.setMessage(Component.literal("X"));
+                remove.active = draft.configuredEffectIsWorldAuthored(model, effect.id());
+            }
+            button(width / 2 - 104, height - 25, 100, "Confirm", ignored -> {
+                draft.generation.effects.clear(); draft.generation.effects.putAll(selected); draft.generation.markDataEdited(); draft.dirty = true; minecraft.setScreen(parent);
+            }, "Save the selected configured effects to this generated-pool draft.");
+            button(width / 2 + 4, height - 25, 100, "Cancel", ignored -> minecraft.setScreen(parent), null);
+        }
+        void createEffect(String type) {
+            minecraft.setScreen(new GeneratedEffectEditorScreen(model, this, draft, type));
+        }
+        void effectSaved(String effectId, boolean selectNew) {
+            ConfiguredEffectModel effect = draft.configuredEffect(model, effectId);
+            if (effect != null && (selectNew || selected.containsKey(effectId)))
+                selected.put(effectId, configuredEffectSelectionWeight(effect.definition()));
+            rebuildWidgets();
+        }
+        private List<ConfiguredEffectModel> filtered() { String needle = query.toLowerCase(Locale.ROOT); return draft.configuredEffects(model).stream()
+                .filter(effect -> effect.id().toLowerCase(Locale.ROOT).contains(needle)
+                        || effect.effectType().toLowerCase(Locale.ROOT).contains(needle)
+                        || effect.name().toLowerCase(Locale.ROOT).contains(needle)
+                        || readableId(effect.effectType()).toLowerCase(Locale.ROOT).contains(needle)).toList(); }
+        @Override public boolean mouseScrolled(double mx, double my, double dx, double dy) { if (list.contains(mx, my) && list.scroll(dy)) { rebuildWidgets(); return true; } return super.mouseScrolled(mx, my, dx, dy); }
+        @Override public boolean mouseClicked(double mx, double my, int button) { if (button == 0 && list.beginDrag(mx, my)) { rebuildWidgets(); return true; } return super.mouseClicked(mx, my, button); }
+        @Override public boolean mouseDragged(double mx, double my, int button, double dx, double dy) { if (button == 0 && list.dragging) { if (list.drag(my)) rebuildWidgets(); return true; } return super.mouseDragged(mx, my, button, dx, dy); }
+        @Override public boolean mouseReleased(double mx, double my, int button) { list.release(); return super.mouseReleased(mx, my, button); }
+        @Override public void onClose() { minecraft.setScreen(parent); }
+        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) { renderBackground(graphics, mx, my, tick); header(graphics, "Select Generated Effects", "Mob Mutations > " + draft.name + " > Generated Effects"); panel(graphics, panelLeft(), 39, panelWidth(), height - 84); graphics.drawString(font, "GENERATED EFFECTS", panelLeft() + 6, 45, 0xD8B84A, false); list.render(graphics); renderWidgets(graphics, mx, my, tick); }
+    }
+
+    /** Reuses the same categorised live-component catalogue as authored Mutators. */
+    private static final class GeneratedEffectTypePickerScreen extends EditorScreen {
+        private static final int ROW_HEIGHT = 38;
+        private final GeneratedEffectSelectorScreen parent;
+        private final ScrollableRows list = new ScrollableRows();
+        private EditBox search; private String query = ""; private List<MutatorPickerEntry> entries = List.of();
+        GeneratedEffectTypePickerScreen(ClientModel model, GeneratedEffectSelectorScreen parent) {
+            super("Select Effect", model); this.parent = parent;
+        }
+        @Override protected void init() {
+            clearWidgets(); int left = panelLeft(), w = panelWidth();
+            search = new EditBox(font, left + 6, 69, w - 12, 20, Component.literal("Search effects"));
+            search.setHint(Component.literal("Search supported effects...").withStyle(ChatFormatting.DARK_GRAY));
+            search.setValue(query); search.setResponder(value -> { query = value; rebuildWidgets(); });
+            addRenderableWidget(search); setInitialFocus(search); setFocused(search); search.setFocused(true);
+            entries = new ArrayList<>(); String category = "";
+            for (String type : mutatorEffectOptions().stream()
+                    .filter(value -> (readableId(value) + " " + effectDescription(value)).toLowerCase(Locale.ROOT)
+                            .contains(query.toLowerCase(Locale.ROOT))).toList()) {
+                String next = mutatorEffectCategory(type);
+                if (!next.equals(category)) { entries.add(new MutatorPickerEntry(next, null)); category = next; }
+                entries.add(new MutatorPickerEntry(null, type));
+            }
+            list.configure(left + 6, 96, w - 12, height - 151, ROW_HEIGHT, entries.size());
+            for (int row = 0; row < Math.min(list.visible, Math.max(0, entries.size() - list.offset)); row++) {
+                MutatorPickerEntry entry = entries.get(list.offset + row); if (entry.type() == null) continue;
+                SelectionRowButton option = new SelectionRowButton(list.x, list.y + row * ROW_HEIGHT, list.rowWidth(), ROW_HEIGHT - 2,
+                        readableId(entry.type()), effectDescription(entry.type()), false,
+                        ignored -> parent.createEffect(entry.type()), false);
+                boolean live = isLiveMutatorComponent(entry.type()); option.active = live;
+                option.setTooltip(Tooltip.create(Component.literal(live ? effectDescription(entry.type())
+                        : "Not available yet: this component has no safe live runtime handler.")));
+                addRenderableWidget(option);
+            }
+            button(width / 2 - 50, height - 25, 100, "Cancel", ignored -> minecraft.setScreen(parent), "Return without creating an effect.");
+        }
+        @Override public boolean mouseScrolled(double mx, double my, double dx, double dy) { if (list.contains(mx, my) && list.scroll(dy)) { rebuildWidgets(); return true; } return super.mouseScrolled(mx, my, dx, dy); }
+        @Override public boolean mouseClicked(double mx, double my, int button) { if (button == 0 && list.beginDrag(mx, my)) { rebuildWidgets(); return true; } return super.mouseClicked(mx, my, button); }
+        @Override public boolean mouseDragged(double mx, double my, int button, double dx, double dy) { if (button == 0 && list.dragging) { if (list.drag(my)) rebuildWidgets(); return true; } return super.mouseDragged(mx, my, button, dx, dy); }
+        @Override public boolean mouseReleased(double mx, double my, int button) { list.release(); return super.mouseReleased(mx, my, button); }
+        @Override public void onClose() { minecraft.setScreen(parent); }
+        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
+            renderBackground(graphics, mx, my, tick); header(graphics, "Select Effect", "Mob Mutations > Generated Effects > Effect Type");
+            panel(graphics, panelLeft(), 39, panelWidth(), height - 84); graphics.drawString(font, "EFFECTS", panelLeft() + 6, 51, 0xD8B84A, false); list.render(graphics);
+            for (int row = 0; row < Math.min(list.visible, Math.max(0, entries.size() - list.offset)); row++) {
+                MutatorPickerEntry entry = entries.get(list.offset + row); if (entry.type() != null) continue;
+                int y = list.y + row * ROW_HEIGHT; graphics.fill(list.x, y, list.x + list.rowWidth(), y + ROW_HEIGHT - 2, 0xA0181818);
+                graphics.drawString(font, entry.heading(), list.x + 8, y + 14, 0xD8B84A, false);
+            }
+            renderWidgets(graphics, mx, my, tick);
+        }
+    }
+
+    /**
+     * Single configured-effect editor. It writes an ordinary configured_effects definition;
+     * the generated-pool selector merely references that definition by ID.
+     */
+    private static final class GeneratedEffectEditorScreen extends EditorScreen {
+        private final GeneratedEffectSelectorScreen parent;
+        private final PoolDraft pool;
+        private final ConfiguredEffectModel source;
+        private final String effectType;
+        private final Map<MutatorParameter, String> values = new LinkedHashMap<>();
+        private EditBox power, selectionWeight, descriptor;
+        private String error = "";
+
+        GeneratedEffectEditorScreen(ClientModel model, GeneratedEffectSelectorScreen parent, PoolDraft pool,
+                String effectType) {
+            super("Create Generated Effect", model);
+            this.parent = parent; this.pool = pool; this.source = null; this.effectType = effectType;
+        }
+        GeneratedEffectEditorScreen(ClientModel model, GeneratedEffectSelectorScreen parent, PoolDraft pool,
+                ConfiguredEffectModel source) {
+            super("Edit Generated Effect", model);
+            this.parent = parent; this.pool = pool; this.source = source; this.effectType = componentTemplate(source.definition());
+        }
+
+        @Override protected void init() {
+            clearWidgets(); int left = panelLeft(), w = panelWidth(), y = 76;
+            JsonObject parameters = source == null ? defaultMutatorParameters(effectType)
+                    : source.definition().getAsJsonObject("parameters");
+            if (parameters == null) parameters = new JsonObject();
+            for (MutatorParameter parameter : mutatorParameterSpecs(effectType)) {
+                String value = values.containsKey(parameter) ? values.get(parameter)
+                        : parameters.has(parameter.key()) ? parameters.get(parameter.key()).getAsString() : parameter.defaultValue();
+                values.put(parameter, value);
+                if (parameter.kind().isRegistry()) {
+                    String display = parameter.kind() == ParameterKind.EQUIPMENT_SLOT
+                            ? MutatorComponentSettingsScreen.readableEquipmentSlot(value) : value;
+                    button(left + w / 3, y, w * 2 / 3 - 8, display, ignored -> minecraft.setScreen(
+                            new MutatorRegistryPickerScreen(model, this, parameter, value, equipmentSlot(),
+                                    selected -> { values.put(parameter, selected); rebuildWidgets(); })),
+                            componentParameterTooltip(effectType, parameter));
+                } else {
+                    EditBox input = new EditBox(font, left + w / 3, y, w * 2 / 3 - 8, 20, Component.literal(parameter.label()));
+                    input.setMaxLength(256); input.setValue(value);
+                    input.setTooltip(Tooltip.create(Component.literal(componentParameterTooltip(effectType, parameter))));
+                    if (parameter.kind() == ParameterKind.NUMBER)
+                        input.setFilter(candidate -> candidate.isEmpty() || candidate.matches("-?[0-9]*([.][0-9]*)?"));
+                    input.setResponder(next -> values.put(parameter, next)); addRenderableWidget(input);
+                }
+                y += 28;
+            }
+            int dataY = y + 8;
+            JsonObject definition = source == null ? null : source.definition();
+            power = numericInput(left + w / 3, dataY + 23, w * 2 / 3 - 8,
+                    definition == null ? "0" : Integer.toString(readInt(definition, "power", 0)),
+                    "Used to calculate the mutation's total power, which determines its rarity.", false);
+            selectionWeight = numericInput(left + w / 3, dataY + 51, w * 2 / 3 - 8,
+                    definition == null ? "1" : Integer.toString(configuredEffectSelectionWeight(definition)),
+                    "Positive whole-number relative probability of selecting this effect during generated mutation selection.", false);
+            descriptor = new EditBox(font, left + w / 3, dataY + 79, w * 2 / 3 - 8, 20, Component.literal("Name descriptor"));
+            descriptor.setMaxLength(64); descriptor.setValue(definition == null ? "" : read(definition, "name_descriptor", ""));
+            descriptor.setTooltip(Tooltip.create(Component.literal("Optional text used in generated mob names when this effect is selected.")));
+            addRenderableWidget(descriptor);
+            button(width / 2 - 104, height - 25, 100, source == null ? "Create Effect" : "Save Effect", ignored -> save(),
+                    "Validate and keep this configured effect in the local mutation-pool draft.");
+            button(width / 2 + 4, height - 25, 100, "Cancel", ignored -> minecraft.setScreen(parent), "Discard changes to this configured effect.");
+        }
+
+        private EditBox numericInput(int x, int y, int width, String value, String tooltip, boolean allowNegative) {
+            EditBox input = new EditBox(font, x, y, width, 20, Component.empty()); input.setMaxLength(10); input.setValue(value);
+            input.setFilter(candidate -> candidate.isEmpty() || candidate.matches((allowNegative ? "-?" : "") + "[0-9]*"));
+            input.setTooltip(Tooltip.create(Component.literal(tooltip))); addRenderableWidget(input); return input;
+        }
+        private String equipmentSlot() {
+            return values.entrySet().stream().filter(entry -> entry.getKey().key().equals("slot"))
+                    .map(Map.Entry::getValue).findFirst().orElse("auto");
+        }
+        private void save() {
+            JsonObject parameters = new JsonObject();
+            for (Map.Entry<MutatorParameter, String> entry : values.entrySet()) {
+                MutatorParameter parameter = entry.getKey(); String value = entry.getValue().trim();
+                if (value.isBlank()) continue;
+                try {
+                    switch (parameter.kind()) {
+                        case NUMBER -> parameters.addProperty(parameter.key(), Double.parseDouble(value));
+                        case BOOLEAN -> {
+                            if (!value.equalsIgnoreCase("true") && !value.equalsIgnoreCase("false")) throw new IllegalArgumentException();
+                            parameters.addProperty(parameter.key(), Boolean.parseBoolean(value));
+                        }
+                        case TEXT, MOB_EFFECT, PARTICLE, ITEM, ENTITY, EQUIPMENT_SLOT -> parameters.addProperty(parameter.key(), value);
+                    }
+                } catch (IllegalArgumentException exception) { error = parameter.label() + " is not valid."; return; }
+            }
+            int parsedPower, parsedWeight;
+            try {
+                parsedPower = Integer.parseInt(power.getValue()); parsedWeight = Integer.parseInt(selectionWeight.getValue());
+                if (parsedPower < 0) { error = "Power Contribution must be a non-negative whole number."; return; }
+                if (parsedWeight < 1) { error = "Selection Weight must be at least 1."; return; }
+            } catch (NumberFormatException exception) { error = "Power Contribution and Selection Weight must be whole numbers."; return; }
+            JsonObject definition = source == null ? new JsonObject() : source.definition().deepCopy();
+            if (source == null) { definition.addProperty("schema_version", 1); definition.addProperty("id", uniqueConfiguredEffectId(model, pool, effectType)); }
+            definition.addProperty("enabled", true); definition.addProperty("scope", "mob_mutation");
+            definition.addProperty("effect_type", "worldawakened:" + effectType); definition.add("parameters", parameters);
+            definition.addProperty("power", parsedPower); definition.addProperty("selection_weight", parsedWeight);
+            definition.addProperty("allow_repeat", definition.has("allow_repeat") && definition.get("allow_repeat").getAsBoolean());
+            if (!definition.has("excludes")) definition.add("excludes", new JsonArray());
+            String suppliedDescriptor = descriptor.getValue().trim(); if (suppliedDescriptor.isBlank()) definition.remove("name_descriptor"); else definition.addProperty("name_descriptor", suppliedDescriptor);
+            boolean isNew = source == null;
+            pool.saveConfiguredEffect(definition);
+            parent.effectSaved(definition.get("id").getAsString(), isNew);
+            minecraft.setScreen(parent);
+        }
+        @Override public void onClose() { minecraft.setScreen(parent); }
+        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
+            renderBackground(graphics, mx, my, tick); header(graphics, title.getString(), "Mob Mutations > Generated Effects > Configure Effect");
+            panel(graphics, panelLeft(), 39, panelWidth(), height - 84);
+            graphics.drawString(font, "COMPONENT SETTINGS", panelLeft() + 8, 51, 0xD8B84A, false);
+            graphics.drawString(font, readableId(effectType), panelLeft() + 8, 63, 0xBBBBBB, false);
+            int y = 76; for (MutatorParameter parameter : values.keySet()) { graphics.drawString(font, parameter.label(), panelLeft() + 8, y + 6, 0xFFFFFF, false); y += 28; }
+            int dataY = y + 8;
+            // Keep the component controls visually grouped just like DATA. The height is
+            // derived from the active parameter rows so every component type fits cleanly.
+            sectionOutline(graphics, panelLeft() + 6, 45, panelWidth() - 12, Math.max(63, dataY - 53));
+            sectionOutline(graphics, panelLeft() + 6, dataY, panelWidth() - 12, 111);
+            graphics.drawString(font, "DATA", panelLeft() + 12, dataY + 6, 0xD8B84A, false);
+            graphics.drawString(font, "Power Contribution", panelLeft() + 12, dataY + 29, 0xFFFFFF, false);
+            graphics.drawString(font, "Selection Weight", panelLeft() + 12, dataY + 57, 0xFFFFFF, false);
+            graphics.drawString(font, "Name Descriptor", panelLeft() + 12, dataY + 85, 0xFFFFFF, false);
+            if (!error.isBlank()) graphics.drawString(font, error, panelLeft() + 8, height - 47, 0xFF7777, false);
+            renderWidgets(graphics, mx, my, tick);
+        }
+    }
+
+    private static final class GeneratedEffectWeightScreen extends EditorScreen {
+        private final MutationPoolsScreen parent; private final PoolDraft draft; private final String effectId; private EditBox input; private String error = "";
+        GeneratedEffectWeightScreen(ClientModel model, MutationPoolsScreen parent, PoolDraft draft, String effectId) { super("Edit Effect Weight", model); this.parent = parent; this.draft = draft; this.effectId = effectId; }
+        @Override protected void init() { clearWidgets(); int center = width / 2, top = Math.max(54, height / 2 - 48); input = new EditBox(font, center - 80, top + 34, 160, 20, Component.literal("Effect weight")); input.setMaxLength(10); input.setFilter(value -> value.isEmpty() || value.chars().allMatch(Character::isDigit)); input.setValue(Integer.toString(draft.generation.effects.getOrDefault(effectId, 1))); input.setResponder(ignored -> error = ""); addRenderableWidget(input); input.setFocused(true); button(center - 104, top + 62, 100, "Confirm", ignored -> confirm(), "Apply this relative selection weight to the local draft."); button(center + 4, top + 62, 100, "Cancel", ignored -> minecraft.setScreen(parent), null); }
+        private void confirm() { try { int weight = Integer.parseInt(input.getValue()); if (weight < 1) { error = "Weight must be at least 1."; return; } draft.setConfiguredEffectWeight(model, effectId, weight); minecraft.setScreen(parent); } catch (NumberFormatException exception) { error = "Enter a whole number from 1 to 2,147,483,647."; } }
+        @Override public void onClose() { minecraft.setScreen(parent); }
+        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) { renderBackground(graphics, mx, my, tick); header(graphics, "Edit Effect Weight", "Mob Mutations > Generated Effects"); int x = width / 2 - 110, y = Math.max(54, height / 2 - 48); panel(graphics, x, y, 220, 96); graphics.drawCenteredString(font, "Relative generated-effect selection weight", width / 2, y + 10, 0xFFFFFF); if (!error.isBlank()) graphics.drawCenteredString(font, error, width / 2, y + 84, 0xFF7777); renderWidgets(graphics, mx, my, tick); }
+    }
+
     private static final class LootItemWeightScreen extends EditorScreen {
         private final LootProfilesScreen parent;
         private final LootEntry entry;
@@ -5265,8 +5906,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 return;
             }
             int index = drafts.indexOf(draft);
-            LootDraft converted = new LootDraft(convertLootProfileTypeForEditor(draft.toJson(), targetType));
-            converted.dirty = true;
+            LootDraft converted = draft.switchType(targetType);
             drafts.set(index, converted);
             draft = converted;
             minecraft.setScreen(this);
@@ -5461,7 +6101,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
     }
 
     private static JsonObject authoringRoot(ClientModel model) {
-        JsonObject root = new JsonObject(); root.add("stages", model.authoredStages().deepCopy()); root.add("trigger_rules", model.authoredTriggers().deepCopy()); root.add("mutation_pools", model.authoredPools().deepCopy()); root.add("phase_mutation_configurations", model.tracks().deepCopy()); root.add("ascension_offers", model.authoredOffers().deepCopy()); root.add("ascension_rewards", model.authoredRewards().deepCopy()); root.add("mob_mutators", model.authoredMutators().deepCopy()); return root;
+        JsonObject root = new JsonObject(); root.add("stages", model.authoredStages().deepCopy()); root.add("trigger_rules", model.authoredTriggers().deepCopy()); root.add("mutation_pools", model.authoredPools().deepCopy()); root.add("phase_mutation_configurations", model.tracks().deepCopy()); root.add("ascension_offers", model.authoredOffers().deepCopy()); root.add("ascension_rewards", model.authoredRewards().deepCopy()); root.add("mob_mutators", model.authoredMutators().deepCopy()); root.add("loot_profiles", model.authoredLootProfiles().deepCopy()); root.add("configured_effects", model.authoredConfiguredEffects().deepCopy()); root.add("effect_generation_pools", model.authoredEffectGenerationPools().deepCopy()); root.add("rarities", model.authoredRarities().deepCopy()); return root;
     }
     static JsonObject convertLootProfileTypeForEditor(JsonObject source, String targetType) {
         if (!"mob".equals(targetType) && !"chest".equals(targetType)) {
@@ -5491,8 +6131,11 @@ public final class WorldAwakenedClientConfigPayloadHandler {
     private static double parseBounded(String value, double fallback, double minimum, double maximum) { try { double parsed=Double.parseDouble(value); return Double.isFinite(parsed)?Math.max(minimum,Math.min(maximum,parsed)):fallback;}catch(NumberFormatException ignored){return fallback;} }
     private static String formatDecimal(double value) { return String.format(Locale.ROOT, "%.3f", value).replaceAll("0+$", "").replaceAll("\\.$", ""); }
     private static final class LootEntry { final String item; int weight, minimum, maximum; LootEntry(String item,int weight,int minimum,int maximum){this.item=item;this.weight=weight;this.minimum=minimum;this.maximum=maximum;} }
-    private static final class LootDraft {
+    static final class LootDraft {
+        private record TypeSnapshot(JsonObject definition, boolean dirty) {}
         final String id; String type="mob",name,description="",stageFilterDetail="Custom World Phase filter is preserved and cannot be edited by the simplified selector."; boolean enabled=true,onlyMutated=false,dirty=false,xpEnabled=false,xpMultiplier=false,stagesEdited=false,dimensionsEdited=false,stageFilterEditable=true; double itemChance=1D,xpChance=1D,xpMultiplierValue=1D; int xpMinimum=0,xpMaximum=0; final Set<String> targets=new LinkedHashSet<>(); final Set<String> selectedStages=new LinkedHashSet<>(); final Set<String> dimensions=new LinkedHashSet<>(); final List<LootEntry> entries=new ArrayList<>(); final JsonObject source;
+        /** Type-specific state remains local until Apply, allowing a clean type round trip. */
+        final Map<String, TypeSnapshot> typeSnapshots = new LinkedHashMap<>();
         LootDraft(JsonObject json){source=json.deepCopy();id=read(json,"id","");enabled=!json.has("enabled")||json.get("enabled").getAsBoolean();type=read(json,"profile_type","mob");JsonObject authoring=json.has("authoring")&&json.get("authoring").isJsonObject()?json.getAsJsonObject("authoring"):new JsonObject();name=read(authoring,"display_name",readableId(id));description=read(authoring,"description","");itemChance=authoring.has("item_chance")?authoring.get("item_chance").getAsDouble():1D;if("mob".equals(type)&&authoring.has("target_entities"))authoring.getAsJsonArray("target_entities").forEach(v->targets.add(v.getAsString()));if("chest".equals(type)&&json.has("target_loot_tables"))json.getAsJsonArray("target_loot_tables").forEach(v->targets.add(v.getAsString()));if(json.has("entries"))json.getAsJsonArray("entries").forEach(v->{JsonObject e=v.getAsJsonObject();entries.add(new LootEntry(read(e,"item","minecraft:iron_nugget"),e.has("weight")?e.get("weight").getAsInt():1,e.has("min")?e.get("min").getAsInt():1,e.has("max")?e.get("max").getAsInt():1));});if(authoring.has("bonus_xp")&&authoring.get("bonus_xp").isJsonObject()){JsonObject xp=authoring.getAsJsonObject("bonus_xp");xpEnabled=!xp.has("enabled")||xp.get("enabled").getAsBoolean();xpMultiplier="multiplier".equals(read(xp,"mode","extra"));xpMinimum=xp.has("min")?xp.get("min").getAsInt():0;xpMaximum=xp.has("max")?xp.get("max").getAsInt():xpMinimum;xpMultiplierValue=xp.has("multiplier")?xp.get("multiplier").getAsDouble():1;xpChance=xp.has("chance")?xp.get("chance").getAsDouble():1;}readConditions(json);}
         static LootDraft create(String id){JsonObject json=new JsonObject();json.addProperty("id",id);json.addProperty("profile_type","mob");JsonObject authoring=new JsonObject();authoring.addProperty("display_name","New Loot Profile");json.add("authoring",authoring);return new LootDraft(json);}
         void readConditions(JsonObject json){if(json.has("authoring")&&json.get("authoring").isJsonObject()){JsonObject authoring=json.getAsJsonObject("authoring");if(authoring.has("eligible_dimensions")&&authoring.get("eligible_dimensions").isJsonArray())authoring.getAsJsonArray("eligible_dimensions").forEach(value->dimensions.add(value.getAsString()));}if(json.has("conditions"))for(JsonElement raw:json.getAsJsonArray("conditions")){if(!raw.isJsonObject())continue;String type=read(raw.getAsJsonObject(),"type","");if(type.endsWith("entity_is_mutated"))onlyMutated=true;if(type.endsWith("stage_unlocked")||type.endsWith("stage_locked")){stageFilterEditable=false;stageFilterDetail="Legacy World Phase conditions are preserved and cannot be edited by the simplified selector.";}}if(json.has("stage_filters")&&json.get("stage_filters").isJsonObject())readStageFilter(json.getAsJsonObject("stage_filters"));}
@@ -5519,13 +6162,64 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             return isWorldAuthored() ? "World-authored profile" : "Bundled or datapack source";
         }
         String listSummary(){return typeLabel()+" · "+targets.size()+("mob".equals(type)?" mobs":" loot tables")+(dirty?" · Unsaved":"")+(enabled?" · On":" · Off");}
+        LootDraft switchType(String targetType) {
+            JsonObject current = toJson();
+            typeSnapshots.put(type, new TypeSnapshot(current.deepCopy(), dirty));
+            TypeSnapshot savedTarget = typeSnapshots.get(targetType);
+            JsonObject next = savedTarget == null
+                    ? convertLootProfileTypeForEditor(current, targetType)
+                    : mergeCompatibleProfileState(savedTarget.definition(), current, targetType);
+            LootDraft converted = new LootDraft(next);
+            converted.typeSnapshots.putAll(typeSnapshots);
+            // Returning to an untouched draft type is clean. Shared field edits made during
+            // the temporary type switch remain dirty when they are carried back.
+            converted.dirty = savedTarget == null || savedTarget.dirty()
+                    || !compatibleProfileState(current).equals(compatibleProfileState(savedTarget.definition()));
+            return converted;
+        }
+        private static JsonObject mergeCompatibleProfileState(JsonObject targetSnapshot,
+                JsonObject current, String targetType) {
+            JsonObject merged = targetSnapshot.deepCopy();
+            JsonObject currentState = compatibleProfileState(current);
+            merged.addProperty("enabled", currentState.get("enabled").getAsBoolean());
+            JsonObject authoring = merged.has("authoring") && merged.get("authoring").isJsonObject()
+                    ? merged.getAsJsonObject("authoring") : new JsonObject();
+            JsonObject sharedAuthoring = currentState.getAsJsonObject("authoring");
+            authoring.add("display_name", sharedAuthoring.get("display_name").deepCopy());
+            authoring.add("description", sharedAuthoring.get("description").deepCopy());
+            authoring.add("item_chance", sharedAuthoring.get("item_chance").deepCopy());
+            authoring.add("eligible_dimensions", sharedAuthoring.get("eligible_dimensions").deepCopy());
+            merged.add("authoring", authoring);
+            merged.add("entries", currentState.get("entries").deepCopy());
+            if (currentState.has("stage_filters")) merged.add("stage_filters", currentState.get("stage_filters").deepCopy());
+            else merged.remove("stage_filters");
+            merged.addProperty("profile_type", targetType);
+            return merged;
+        }
+        private static JsonObject compatibleProfileState(JsonObject json) {
+            JsonObject state = new JsonObject();
+            state.addProperty("enabled", !json.has("enabled") || json.get("enabled").getAsBoolean());
+            JsonObject sourceAuthoring = json.has("authoring") && json.get("authoring").isJsonObject()
+                    ? json.getAsJsonObject("authoring") : new JsonObject();
+            JsonObject authoring = new JsonObject();
+            authoring.addProperty("display_name", read(sourceAuthoring, "display_name", ""));
+            authoring.addProperty("description", read(sourceAuthoring, "description", ""));
+            authoring.addProperty("item_chance", sourceAuthoring.has("item_chance")
+                    ? sourceAuthoring.get("item_chance").getAsDouble() : 1D);
+            authoring.add("eligible_dimensions", sourceAuthoring.has("eligible_dimensions")
+                    ? sourceAuthoring.get("eligible_dimensions").deepCopy() : new JsonArray());
+            state.add("authoring", authoring);
+            state.add("entries", json.has("entries") ? json.get("entries").deepCopy() : new JsonArray());
+            if (json.has("stage_filters")) state.add("stage_filters", json.get("stage_filters").deepCopy());
+            return state;
+        }
         JsonObject toJson(){JsonObject value=source.deepCopy();value.remove("target_loot_tables");value.addProperty("schema_version",1);value.addProperty("id",id);value.addProperty("enabled",enabled);value.addProperty("profile_type",type);value.addProperty("replace_mode","inject");JsonObject authoring=new JsonObject();authoring.addProperty("display_name",name);authoring.addProperty("description",description);authoring.addProperty("item_chance",itemChance);JsonArray targetArray=new JsonArray();targets.forEach(targetArray::add);if("mob".equals(type))authoring.add("target_entities",targetArray);else value.add("target_loot_tables",targetArray);JsonArray dimensionArray=new JsonArray();dimensions.forEach(dimensionArray::add);authoring.add("eligible_dimensions",dimensionArray);if("mob".equals(type)&&xpEnabled){JsonObject xp=new JsonObject();xp.addProperty("enabled",true);xp.addProperty("mode","extra");xp.addProperty("min",xpMinimum);xp.addProperty("max",xpMaximum);xp.addProperty("multiplier",1D);xp.addProperty("chance",xpChance);authoring.add("bonus_xp",xp);}value.add("authoring",authoring);JsonArray itemEntries=new JsonArray();entries.forEach(entry->{JsonObject e=new JsonObject();e.addProperty("type","item");e.addProperty("item",entry.item);e.addProperty("weight",entry.weight);e.addProperty("min",entry.minimum);e.addProperty("max",entry.maximum);itemEntries.add(e);});value.add("entries",itemEntries);if(stagesEdited){if(selectedStages.isEmpty())value.remove("stage_filters");else{JsonObject filters=new JsonObject();JsonArray any=new JsonArray();selectedStages.forEach(any::add);filters.add("required_any",any);value.add("stage_filters",filters);}}return value;}
     }
 
     private static final class GlobalSettingsScreen extends EditorScreen {
-        private boolean defaults, mutations, multiple, events, ascension; private double difficulty, mutationFrequency, eventFrequency; private int maximum; private net.sprocketgames.worldawakened.progression.WorldAwakenedProgressionMode progressionMode;
+        private boolean defaults, mutations, multiple, events, ascension; private double difficulty, mutationFrequency, eventFrequency; private int maximum, maximumGeneratedNameDescriptors, maximumGeneratedAscensionNameDescriptors; private net.sprocketgames.worldawakened.progression.WorldAwakenedProgressionMode progressionMode;
         GlobalSettingsScreen(ClientModel model) { super("Global Settings", model); load(model.settings()); }
-        private void load(WorldAwakenedEditorSettings s) { defaults=s.defaultGameplayEnabled(); difficulty=s.difficultyIntensity(); mutations=s.mutationsEnabled(); mutationFrequency=s.mutationFrequencyMultiplier(); multiple=s.allowMultipleMutations(); maximum=s.maximumMutationsPerMob(); events=s.pressureEventsEnabled(); eventFrequency=s.eventFrequencyMultiplier(); ascension=s.ascensionEnabled(); progressionMode=s.progressionMode(); }
+        private void load(WorldAwakenedEditorSettings s) { defaults=s.defaultGameplayEnabled(); difficulty=s.difficultyIntensity(); mutations=s.mutationsEnabled(); mutationFrequency=s.mutationFrequencyMultiplier(); multiple=s.allowMultipleMutations(); maximum=s.maximumMutationsPerMob(); events=s.pressureEventsEnabled(); eventFrequency=s.eventFrequencyMultiplier(); ascension=s.ascensionEnabled(); progressionMode=s.progressionMode(); maximumGeneratedNameDescriptors=s.maximumGeneratedNameDescriptors(); maximumGeneratedAscensionNameDescriptors=s.maximumGeneratedAscensionNameDescriptors(); }
         @Override protected void init() {
             clearWidgets(); int w = Math.min(520, width - 20); int left=(width-w)/2; int col=(w-8)/2; int right=left+col+8;
             button(left, 42, col, toggle("Default gameplay", defaults), b->{defaults=!defaults; rebuildWidgets();}, "Enables bundled Standard definitions; external datapacks remain active.");
@@ -5538,13 +6232,83 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             Button eventToggle=button(left,146,col,toggle("Pressure events",events),b->{events=!events; rebuildWidgets();},"Stops the active event when disabled."); eventToggle.active=model.editable()&&model.eventsAvailable();
             ValueSlider frequency=addRenderableWidget(new ValueSlider(left,170,col,"Event frequency",eventFrequency,model.eventFrequencyMin(),model.eventFrequencyMax(),.05,v->eventFrequency=v,true)); frequency.active=model.editable()&&model.eventsAvailable();
             button(right,146,col,toggle("Ascension offers",ascension),b->{ascension=!ascension; rebuildWidgets();},"Existing choices and rewards are preserved.");
+            button(right,170,col,"Rarity Appearances",b->minecraft.setScreen(new RarityAppearancesScreen(model)),
+                    "Configure how generated mutations look at each resolved rarity.");
             Button apply=button(width/2-154,height-25,98,"Apply",b->apply(),null); apply.active=model.editable();
             button(width/2-50,height-25,100,"Reset Defaults",b->{load(WorldAwakenedEditorSettings.builtInDefaults()); rebuildWidgets();},"Changes the local draft; press Apply to save.");
             button(width/2+56,height-25,98,"Cancel",b->minecraft.setScreen(new DashboardScreen(model)),null);
         }
-        private void apply() { PacketDistributor.sendToServer(new WorldAwakenedApplyConfigPayload(model.settingsRevision(), new WorldAwakenedEditorSettings(defaults,difficulty,mutations,mutationFrequency,multiple,maximum,events,eventFrequency,ascension,progressionMode).toJson().toString())); }
+        private void apply() { PacketDistributor.sendToServer(new WorldAwakenedApplyConfigPayload(model.settingsRevision(), new WorldAwakenedEditorSettings(defaults,difficulty,mutations,mutationFrequency,multiple,maximum,events,eventFrequency,ascension,progressionMode,maximumGeneratedNameDescriptors,maximumGeneratedAscensionNameDescriptors).toJson().toString())); }
         @Override public void onClose() { minecraft.setScreen(new DashboardScreen(model)); }
         @Override public void render(GuiGraphics graphics,int mx,int my,float tick) { renderBackground(graphics,mx,my,tick); header(graphics,"Global Settings","Profile Editor > Global Settings"); drawMarqueeLeft(graphics,font,Component.literal("Runtime controls"),panelLeft(),30,panelWidth(),0xAAAAAA); renderWidgets(graphics,mx,my,tick); }
+    }
+
+    /** Global, datapack-shaped authoring view for generated-mutation rarity appearances. */
+    private static final class RarityAppearancesScreen extends EditorScreen {
+        RarityAppearancesScreen(ClientModel model) { super("Rarity Appearances", model); }
+        @Override protected void init() {
+            clearWidgets(); int panel=Math.min(700,width-40), left=(width-panel)/2, y=54;
+            List<JsonObject> values=new ArrayList<>(); model.rarities().forEach(value->{ if(value.isJsonObject()) values.add(value.getAsJsonObject()); });
+            values.sort(Comparator.comparingInt(value -> readInt(value,"minimum_power",0)));
+            for (JsonObject rarity : values) {
+                String id=read(rarity,"id",""); String name=jsonText(rarity.get("display_name"),readableId(id));
+                JsonObject appearance=rarity.has("appearance")&&rarity.get("appearance").isJsonObject()?rarity.getAsJsonObject("appearance"):new JsonObject();
+                String summary=(appearance.has("name_color")?"Name colour":"No name colour")
+                        +(appearance.has("label")?" · label":"")+(appearance.has("glow_style")?" · glow":"")
+                        +(appearance.has("effect_particles")||appearance.has("ambient_particles")?" · particles":"");
+                final JsonObject copy=rarity.deepCopy();
+                button(left,y,panel, name+" — "+summary, ignored->minecraft.setScreen(new RarityAppearanceEditScreen(model,copy)),
+                        "Edit this rarity's generated-mob name, label, glow, and particle appearance.");
+                y+=24;
+            }
+            button(left,height-25,150,"Reset to Defaults", ignored->{JsonObject root=authoringRoot(model);root.add("rarities",new JsonArray());PacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(),root.toString()));},
+                    "Remove all world-authored rarity appearance overrides.");
+            button(width-150,height-25,100,"Cancel",ignored->minecraft.setScreen(new GlobalSettingsScreen(model)),null);
+        }
+        @Override public void onClose(){minecraft.setScreen(new GlobalSettingsScreen(model));}
+        @Override public void render(GuiGraphics graphics,int mx,int my,float tick){renderBackground(graphics,mx,my,tick);header(graphics,"Rarity Appearances","Global Settings > Rarity Appearances");graphics.drawString(font,"RARITY TIERS",(width-Math.min(700,width-40))/2,38,0xFFFFCC00);renderWidgets(graphics,mx,my,tick);}
+    }
+
+    private static final class RarityAppearanceEditScreen extends EditorScreen {
+        private final JsonObject rarity;
+        private EditBox colour,label,glowColour,glowBrightness,effectType,effectCount,effectInterval,ambientParticle,ambientCount,ambientInterval;
+        private boolean glow,effectParticles,ambientParticles,loaded;
+        RarityAppearanceEditScreen(ClientModel model,JsonObject rarity){super("Edit Rarity Appearance",model);this.rarity=rarity;}
+        @Override protected void init(){
+            clearWidgets();int panel=Math.min(680,width-40),left=(width-panel)/2;JsonObject appearance=appearance();
+            colour=edit(left,68,panel,"#RRGGBB",read(appearance,"name_color",""));
+            label=edit(left,94,panel,"Optional rarity label",read(appearance,"label",""));
+            if(!loaded){glow=appearance.has("glow_style");effectParticles=appearance.has("effect_particles");ambientParticles=appearance.has("ambient_particles");loaded=true;}
+            button(left,122,panel,toggle("Glow outline",glow),b->{glow=!glow;rebuildWidgets();},"Adds the rarity's configured glow style to generated mobs.");
+            int y=146;
+            JsonObject glowSettings=object(appearance,"glow_style");
+            if(glow){glowColour=edit(left,y,panel/2-4,"Glow colour (#RRGGBB)",read(glowSettings,"color","#ffffff"));glowBrightness=edit(left+panel/2+4,y,panel/2-4,"Glow brightness (0-1)",read(glowSettings,"brightness","0.5"));y+=24;}
+            button(left,y,panel,toggle("Effect particles",effectParticles),b->{effectParticles=!effectParticles;rebuildWidgets();},"Adds potion-style rarity particles to generated mobs.");y+=24;
+            JsonObject effectSettings=object(appearance,"effect_particles");
+            if(effectParticles){effectType=edit(left,y,panel/3-4,"Effect ID",read(effectSettings,"effect_type","minecraft:regeneration"));effectCount=edit(left+panel/3+4,y,panel/3-4,"Count (1-32)",read(effectSettings,"count","1"));effectInterval=edit(left+(panel/3+4)*2,y,panel/3-4,"Interval ticks (1-200)",read(effectSettings,"interval_ticks","30"));y+=24;}
+            button(left,y,panel,toggle("Ambient particles",ambientParticles),b->{ambientParticles=!ambientParticles;rebuildWidgets();},"Adds low-frequency ambient rarity particles to generated mobs.");y+=24;
+            JsonObject ambientSettings=object(appearance,"ambient_particles");
+            if(ambientParticles){ambientParticle=edit(left,y,panel/3-4,"Particle ID",read(ambientSettings,"particle","minecraft:enchant"));ambientCount=edit(left+panel/3+4,y,panel/3-4,"Count (1-32)",read(ambientSettings,"count","1"));ambientInterval=edit(left+(panel/3+4)*2,y,panel/3-4,"Interval ticks (1-200)",read(ambientSettings,"interval_ticks","30"));}
+            button(left,height-25,100,"Cancel",b->minecraft.setScreen(new RarityAppearancesScreen(model)),null);
+            Button apply=button(width-110,height-25,100,"Apply",b->apply(),"Save this world-authored rarity appearance.");apply.active=model.editable();
+        }
+        private EditBox edit(int x,int y,int w,String hint,String value){EditBox box=new EditBox(font,x,y,w,20,Component.literal(hint));box.setHint(Component.literal(hint).withStyle(ChatFormatting.DARK_GRAY));box.setValue(value);addRenderableWidget(box);return box;}
+        private JsonObject appearance(){return rarity.has("appearance")&&rarity.get("appearance").isJsonObject()?rarity.getAsJsonObject("appearance"):new JsonObject();}
+        private void apply(){
+            JsonObject appearance=appearance().deepCopy();String value=colour.getValue().trim();if(value.isBlank())appearance.remove("name_color");else appearance.addProperty("name_color",value);
+            value=label.getValue().trim();if(value.isBlank())appearance.remove("label");else appearance.addProperty("label",value);
+            writeGlow(appearance);writeEffectParticles(appearance);writeAmbientParticles(appearance);
+            if(appearance.isEmpty())rarity.remove("appearance");else rarity.add("appearance",appearance);
+            JsonArray authored=model.authoredRarities().deepCopy();authored=replaceById(authored,rarity);JsonObject root=authoringRoot(model);root.add("rarities",authored);PacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(),root.toString()));
+        }
+        private void writeGlow(JsonObject appearance){if(!glow){appearance.remove("glow_style");return;}JsonObject value=new JsonObject();value.addProperty("color",glowColour.getValue().trim());number(value,"brightness",glowBrightness);appearance.add("glow_style",value);}
+        private void writeEffectParticles(JsonObject appearance){if(!effectParticles){appearance.remove("effect_particles");return;}JsonObject value=new JsonObject();value.addProperty("effect_type",effectType.getValue().trim());integer(value,"count",effectCount);integer(value,"interval_ticks",effectInterval);appearance.add("effect_particles",value);}
+        private void writeAmbientParticles(JsonObject appearance){if(!ambientParticles){appearance.remove("ambient_particles");return;}JsonObject value=new JsonObject();value.addProperty("particle",ambientParticle.getValue().trim());integer(value,"count",ambientCount);integer(value,"interval_ticks",ambientInterval);appearance.add("ambient_particles",value);}
+        private static void number(JsonObject value,String key,EditBox input){try{value.addProperty(key,Double.parseDouble(input.getValue().trim()));}catch(NumberFormatException ignored){value.addProperty(key,input.getValue().trim());}}
+        private static void integer(JsonObject value,String key,EditBox input){try{value.addProperty(key,Integer.parseInt(input.getValue().trim()));}catch(NumberFormatException ignored){value.addProperty(key,input.getValue().trim());}}
+        private static JsonObject object(JsonObject parent,String key){return parent.has(key)&&parent.get(key).isJsonObject()?parent.getAsJsonObject(key):new JsonObject();}
+        @Override public void onClose(){minecraft.setScreen(new RarityAppearancesScreen(model));}
+        @Override public void render(GuiGraphics graphics,int mx,int my,float tick){renderBackground(graphics,mx,my,tick);header(graphics,"Edit Rarity Appearance","Global Settings > Rarity Appearances");graphics.drawString(font,"APPEARANCE",(width-Math.min(680,width-40))/2,48,0xFFFFCC00);graphics.drawString(font,"Name colour (#RRGGBB)",(width-Math.min(680,width-40))/2,58,0xFFE0E0E0);graphics.drawString(font,"Optional rarity label",(width-Math.min(680,width-40))/2,84,0xFFE0E0E0);renderWidgets(graphics,mx,my,tick);}
     }
 
     private static final class ValueSlider extends AbstractSliderButton {
@@ -5736,16 +6500,30 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         return entitySecondary(entity.id(), entity.namespace());
     }
     static String combinationModeTooltip(boolean curated) {
-        String current = curated ? "Current mode: Curated.\n\n" : "Current mode: Any Compatible.\n\n";
+        String current = curated ? "Current mode: Defined.\n\n" : "Current mode: Any Compatible.\n\n";
         return current
                 + "Any Compatible\nMobs can receive any compatible combination of mutations from this pool. "
                 + "Mutations are chosen using their individual weights.\n\n"
-                + "Curated\nOnly combinations you've created can occur. Each combination has its own eligible mobs "
+                + "Defined\nOnly combinations you've created can occur. Each combination has its own eligible mobs "
                 + "and selection weight.\n\nAdditional mutation chance controls extra mutation attempts in either mode.";
     }
+    static double effectiveAdditionalMutationChance(int maximum, double additionalChance) {
+        return maximum > 1 ? additionalChance : 0.0D;
+    }
+
+    static boolean generationSourceIsDirty(String originalMode, String selectedMode, boolean dataEdited) {
+        return dataEdited || !Objects.equals(originalMode, selectedMode);
+    }
+
+    static String additionalMutationChanceTooltip(int maximum) {
+        return maximum > 1
+                ? "After the first mutation, this chance is repeated for each further compatible mutation up to the maximum."
+                : "Maximum Mutations is 1, so additional mutation attempts are disabled. The configured value is preserved.";
+    }
+
     static String compactDistributionSummary(double initialChance, double additionalChance, int maximum) {
         List<Double> distribution = WorldAwakenedMutationProbability.theoreticalDistribution(
-                initialChance, maximum > 1 ? additionalChance : 0.0D, maximum);
+                initialChance, effectiveAdditionalMutationChance(maximum, additionalChance), maximum);
         List<String> entries = new ArrayList<>();
         entries.add("None: " + formatProbability(distribution.get(0)));
         for (int count = 1; count < distribution.size(); count++) {
@@ -5760,7 +6538,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
     }
     static String distributionSummary(double initialChance, double additionalChance, int maximum) {
         List<Double> distribution = WorldAwakenedMutationProbability.theoreticalDistribution(
-                initialChance, maximum > 1 ? additionalChance : 0.0D, maximum);
+                initialChance, effectiveAdditionalMutationChance(maximum, additionalChance), maximum);
         StringBuilder summary = new StringBuilder("Theoretical maximum: none ")
                 .append(String.format(Locale.ROOT, "%.2f%%", distribution.get(0) * 100.0D));
         for (int count = 1; count < distribution.size(); count++) {
@@ -6090,6 +6868,16 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         PacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(), root.toString()));
     }
 
+    private static void sendPoolGenerationAuthoring(ClientModel model, JsonArray pools, JsonArray mutators,
+            JsonArray configuredEffects, JsonArray effectGenerationPools, String reopenPool) {
+        JsonObject root = authoringRoot(model);
+        root.add("mutation_pools", pools.deepCopy()); root.add("mob_mutators", mutators.deepCopy());
+        root.add("configured_effects", configuredEffects.deepCopy());
+        root.add("effect_generation_pools", effectGenerationPools.deepCopy());
+        reopenPoolAfterAuthoring = reopenPool;
+        PacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(), root.toString()));
+    }
+
     private static MutatorModel mutatorModel(JsonObject definition, boolean authored) {
         String id = definition.get("id").getAsString(); List<String> components = new ArrayList<>();
         if (definition.has("components")) definition.getAsJsonArray("components").forEach(value ->
@@ -6099,6 +6887,14 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 read(definition, "rarity", "common"), read(definition, "stacking_group", "none"),
                 definition.has("max_stack_count") ? definition.get("max_stack_count").getAsInt() : 1,
                 Set.copyOf(exclusive), List.copyOf(components), definition.deepCopy(), authored);
+    }
+
+    private static ConfiguredEffectModel configuredEffectModel(JsonObject definition) {
+        String id = read(definition, "id", "");
+        String descriptor = read(definition, "name_descriptor", "").trim();
+        String type = componentTemplate(definition);
+        String name = descriptor.isBlank() ? readableId(type) : descriptor + " (" + readableId(type) + ")";
+        return new ConfiguredEffectModel(id, name, type, definition.deepCopy());
     }
 
     private static JsonObject defaultMutator(String id, String name, String template, double amount) {
@@ -6117,7 +6913,14 @@ public final class WorldAwakenedClientConfigPayloadHandler {
     }
 
     private static JsonObject textJson(String value) { JsonObject text = new JsonObject(); text.addProperty("text", value); return text; }
-    private static String componentTemplate(JsonObject definition) {
+    static String componentTemplate(JsonObject definition) {
+        // Configured effects use effect_type; authored mutators use component type. Resolve
+        // the canonical configured-effect field first so a saved effect does not fall back
+        // to Max Health Bonus when it is reopened.
+        if (definition.has("effect_type")) {
+            String type = definition.get("effect_type").getAsString();
+            return type.contains(":") ? type.substring(type.indexOf(':') + 1) : type;
+        }
         if (definition.has("type")) {
             String type = definition.get("type").getAsString();
             return type.contains(":") ? type.substring(type.indexOf(':') + 1) : type;
@@ -6336,6 +7139,14 @@ public final class WorldAwakenedClientConfigPayloadHandler {
     }
 
     private static List<MutatorParameter> mutatorParameterSpecs(String type) {
+        String direct = directParameter(type);
+        if (direct != null) {
+            return List.of(new MutatorParameter(
+                    direct.equals("multiplier") ? "Multiplier" : "Amount",
+                    direct,
+                    defaultAmount(type),
+                    ParameterKind.NUMBER));
+        }
         return switch (type) {
             case "damage_type_resistance" -> List.of(new MutatorParameter("Damage type", "damage_type", "minecraft:generic", ParameterKind.TEXT));
             case "equip_item" -> List.of(new MutatorParameter("Item", "item", "minecraft:iron_sword", ParameterKind.ITEM), new MutatorParameter("Slot", "slot", "auto", ParameterKind.EQUIPMENT_SLOT), new MutatorParameter("Drop chance", "drop_chance", "0", ParameterKind.NUMBER));
@@ -6386,6 +7197,17 @@ public final class WorldAwakenedClientConfigPayloadHandler {
     private static String uniqueMutatorId(ClientModel model, String name) {
         String base = "worldawakened:world/mutators/" + slug(name), candidate = base; int suffix = 2;
         Set<String> ids = new LinkedHashSet<>(); model.mutators().forEach(mutator -> ids.add(mutator.id()));
+        while (ids.contains(candidate)) candidate = base + "_" + suffix++;
+        return candidate;
+    }
+
+    private static String uniqueConfiguredEffectId(ClientModel model, PoolDraft pool, String effectType) {
+        String base = "worldawakened:world/configured_effects/" + slug(effectType);
+        String candidate = base;
+        int suffix = 2;
+        Set<String> ids = new LinkedHashSet<>();
+        model.configuredEffects().forEach(effect -> ids.add(effect.id()));
+        pool.configuredEffectEdits.keySet().forEach(ids::add);
         while (ids.contains(candidate)) candidate = base + "_" + suffix++;
         return candidate;
     }

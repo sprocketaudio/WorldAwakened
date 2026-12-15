@@ -52,7 +52,9 @@ public final class WorldAwakenedConfigSavedData extends SavedData {
                 readBoolean(tag, "ascension_enabled", true),
                 WorldAwakenedProgressionMode.parse(tag.contains("progression_mode")
                         ? tag.getString("progression_mode") : null)
-                        .orElse(WorldAwakenedProgressionMode.PER_PLAYER));
+                        .orElse(WorldAwakenedProgressionMode.PER_PLAYER),
+                readInt(tag, "maximum_generated_name_descriptors", 3),
+                readInt(tag, "maximum_generated_ascension_name_descriptors", 3));
         return data;
     }
 
@@ -70,6 +72,8 @@ public final class WorldAwakenedConfigSavedData extends SavedData {
         tag.putDouble("event_frequency_multiplier", settings.eventFrequencyMultiplier());
         tag.putBoolean("ascension_enabled", settings.ascensionEnabled());
         tag.putString("progression_mode", settings.progressionMode().serializedName());
+        tag.putInt("maximum_generated_name_descriptors", settings.maximumGeneratedNameDescriptors());
+        tag.putInt("maximum_generated_ascension_name_descriptors", settings.maximumGeneratedAscensionNameDescriptors());
         return tag;
     }
 

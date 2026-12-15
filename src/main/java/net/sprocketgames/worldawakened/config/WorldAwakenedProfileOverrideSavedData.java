@@ -27,6 +27,9 @@ import net.sprocketgames.worldawakened.data.definition.LootProfileDefinition;
 import net.sprocketgames.worldawakened.data.definition.InvasionProfileDefinition;
 import net.sprocketgames.worldawakened.data.definition.IntegrationProfileDefinition;
 import net.sprocketgames.worldawakened.data.definition.EntityBossFlagMapDefinition;
+import net.sprocketgames.worldawakened.generation.ConfiguredEffectDefinition;
+import net.sprocketgames.worldawakened.generation.EffectGenerationPoolDefinition;
+import net.sprocketgames.worldawakened.rarity.RarityDefinition;
 
 public final class WorldAwakenedProfileOverrideSavedData extends SavedData {
     private static final String DATA_NAME = "worldawakened_profile_overrides";
@@ -50,6 +53,9 @@ public final class WorldAwakenedProfileOverrideSavedData extends SavedData {
     private final Map<ResourceLocation, InvasionProfileDefinition> invasionProfiles = new LinkedHashMap<>();
     private final Map<ResourceLocation, IntegrationProfileDefinition> integrationProfiles = new LinkedHashMap<>();
     private final Map<ResourceLocation, EntityBossFlagMapDefinition> entityBossFlags = new LinkedHashMap<>();
+    private final Map<ResourceLocation, ConfiguredEffectDefinition> configuredEffects = new LinkedHashMap<>();
+    private final Map<ResourceLocation, EffectGenerationPoolDefinition> effectGenerationPools = new LinkedHashMap<>();
+    private final Map<ResourceLocation, RarityDefinition> rarities = new LinkedHashMap<>();
 
     public static WorldAwakenedProfileOverrideSavedData get(ServerLevel level) {
         ServerLevel storageLevel = level.getServer() != null && level.getServer().overworld() != null
@@ -81,6 +87,10 @@ public final class WorldAwakenedProfileOverrideSavedData extends SavedData {
         data.readDefinitions(tag, "invasion_profiles_json", InvasionProfileDefinition.CODEC, data.invasionProfiles, "invasion profile");
         data.readDefinitions(tag, "integration_profiles_json", IntegrationProfileDefinition.CODEC, data.integrationProfiles, "integration profile");
         data.readDefinitions(tag, "entity_boss_flags_json", EntityBossFlagMapDefinition.CODEC, data.entityBossFlags, "entity boss flag map");
+        data.readDefinitions(tag, "configured_effects_json", ConfiguredEffectDefinition.CODEC, data.configuredEffects, "configured effect");
+        data.readDefinitions(tag, "effect_generation_pools_json", EffectGenerationPoolDefinition.CODEC,
+                data.effectGenerationPools, "effect generation pool");
+        data.readDefinitions(tag, "rarities_json", RarityDefinition.CODEC, data.rarities, "rarity");
         return data;
     }
 
@@ -118,6 +128,9 @@ public final class WorldAwakenedProfileOverrideSavedData extends SavedData {
         if (definition instanceof InvasionProfileDefinition value) return value.id();
         if (definition instanceof IntegrationProfileDefinition value) return value.id();
         if (definition instanceof EntityBossFlagMapDefinition value) return value.id();
+        if (definition instanceof ConfiguredEffectDefinition value) return value.id();
+        if (definition instanceof EffectGenerationPoolDefinition value) return value.id();
+        if (definition instanceof RarityDefinition value) return value.id();
         return null;
     }
 
@@ -138,6 +151,9 @@ public final class WorldAwakenedProfileOverrideSavedData extends SavedData {
         writeDefinitions(tag, "invasion_profiles_json", InvasionProfileDefinition.CODEC, invasionProfiles);
         writeDefinitions(tag, "integration_profiles_json", IntegrationProfileDefinition.CODEC, integrationProfiles);
         writeDefinitions(tag, "entity_boss_flags_json", EntityBossFlagMapDefinition.CODEC, entityBossFlags);
+        writeDefinitions(tag, "configured_effects_json", ConfiguredEffectDefinition.CODEC, configuredEffects);
+        writeDefinitions(tag, "effect_generation_pools_json", EffectGenerationPoolDefinition.CODEC, effectGenerationPools);
+        writeDefinitions(tag, "rarities_json", RarityDefinition.CODEC, rarities);
         return tag;
     }
 
@@ -164,6 +180,9 @@ public final class WorldAwakenedProfileOverrideSavedData extends SavedData {
     public Map<ResourceLocation, InvasionProfileDefinition> invasionProfiles() { return Map.copyOf(invasionProfiles); }
     public Map<ResourceLocation, IntegrationProfileDefinition> integrationProfiles() { return Map.copyOf(integrationProfiles); }
     public Map<ResourceLocation, EntityBossFlagMapDefinition> entityBossFlags() { return Map.copyOf(entityBossFlags); }
+    public Map<ResourceLocation, ConfiguredEffectDefinition> configuredEffects() { return Map.copyOf(configuredEffects); }
+    public Map<ResourceLocation, EffectGenerationPoolDefinition> effectGenerationPools() { return Map.copyOf(effectGenerationPools); }
+    public Map<ResourceLocation, RarityDefinition> rarities() { return Map.copyOf(rarities); }
 
     public void put(MutationPoolDefinition definition) {
         mutationPools.put(definition.id(), definition);
@@ -195,7 +214,10 @@ public final class WorldAwakenedProfileOverrideSavedData extends SavedData {
             Map<ResourceLocation, AscensionRewardDefinition> nextRewards,
             Map<ResourceLocation, AscensionOfferDefinition> nextOffers,
             Map<ResourceLocation, MobMutatorDefinition> nextMutators,
-            Map<ResourceLocation, LootProfileDefinition> nextLootProfiles) {
+            Map<ResourceLocation, LootProfileDefinition> nextLootProfiles,
+            Map<ResourceLocation, ConfiguredEffectDefinition> nextConfiguredEffects,
+            Map<ResourceLocation, EffectGenerationPoolDefinition> nextEffectGenerationPools,
+            Map<ResourceLocation, RarityDefinition> nextRarities) {
         stages.clear(); stages.putAll(nextStages);
         triggerRules.clear(); triggerRules.putAll(nextTriggers);
         mutationPools.clear(); mutationPools.putAll(nextPools);
@@ -204,8 +226,39 @@ public final class WorldAwakenedProfileOverrideSavedData extends SavedData {
         ascensionOffers.clear(); ascensionOffers.putAll(nextOffers);
         mobMutators.clear(); mobMutators.putAll(nextMutators);
         lootProfiles.clear(); lootProfiles.putAll(nextLootProfiles);
+        configuredEffects.clear(); configuredEffects.putAll(nextConfiguredEffects);
+        effectGenerationPools.clear(); effectGenerationPools.putAll(nextEffectGenerationPools);
+        rarities.clear(); rarities.putAll(nextRarities);
         revision++;
         setDirty();
+    }
+
+    /** Retains existing world-authored rarity overrides for callers that edit another authoring area. */
+    public void replaceAuthoring(Map<ResourceLocation, StageDefinition> nextStages,
+            Map<ResourceLocation, TriggerRuleDefinition> nextTriggers,
+            Map<ResourceLocation, MutationPoolDefinition> nextPools,
+            Map<ResourceLocation, WorldAwakenedPhaseMutationConfigurationDefinition> nextPhaseMutationConfigurations,
+            Map<ResourceLocation, AscensionRewardDefinition> nextRewards,
+            Map<ResourceLocation, AscensionOfferDefinition> nextOffers,
+            Map<ResourceLocation, MobMutatorDefinition> nextMutators,
+            Map<ResourceLocation, LootProfileDefinition> nextLootProfiles,
+            Map<ResourceLocation, ConfiguredEffectDefinition> nextConfiguredEffects,
+            Map<ResourceLocation, EffectGenerationPoolDefinition> nextEffectGenerationPools) {
+        replaceAuthoring(nextStages, nextTriggers, nextPools, nextPhaseMutationConfigurations, nextRewards, nextOffers,
+                nextMutators, nextLootProfiles, nextConfiguredEffects, nextEffectGenerationPools, rarities);
+    }
+
+    /** Existing editor callers which do not edit generation definitions retain the current generation authoring. */
+    public void replaceAuthoring(Map<ResourceLocation, StageDefinition> nextStages,
+            Map<ResourceLocation, TriggerRuleDefinition> nextTriggers,
+            Map<ResourceLocation, MutationPoolDefinition> nextPools,
+            Map<ResourceLocation, WorldAwakenedPhaseMutationConfigurationDefinition> nextPhaseMutationConfigurations,
+            Map<ResourceLocation, AscensionRewardDefinition> nextRewards,
+            Map<ResourceLocation, AscensionOfferDefinition> nextOffers,
+            Map<ResourceLocation, MobMutatorDefinition> nextMutators,
+            Map<ResourceLocation, LootProfileDefinition> nextLootProfiles) {
+        replaceAuthoring(nextStages, nextTriggers, nextPools, nextPhaseMutationConfigurations, nextRewards, nextOffers,
+                nextMutators, nextLootProfiles, configuredEffects, effectGenerationPools, rarities);
     }
 
     public void replaceProfile(String kind, Map<ResourceLocation, StageDefinition> nextStages,
@@ -224,6 +277,9 @@ public final class WorldAwakenedProfileOverrideSavedData extends SavedData {
         invasionProfiles.clear(); invasionProfiles.putAll(copied.invasionProfiles());
         integrationProfiles.clear(); integrationProfiles.putAll(copied.integrationProfiles());
         entityBossFlags.clear(); entityBossFlags.putAll(copied.entityBossFlags());
+        configuredEffects.clear(); configuredEffects.putAll(copied.configuredEffects());
+        effectGenerationPools.clear(); effectGenerationPools.putAll(copied.effectGenerationPools());
+        rarities.clear(); rarities.putAll(copied.rarities());
         replaceProfile(kind, copied.stages(), copied.triggerRules(), copied.mutationPools());
     }
 
@@ -235,5 +291,7 @@ public final class WorldAwakenedProfileOverrideSavedData extends SavedData {
     public void clearCopiedDefinitions() {
         rules.clear(); ascensionRewards.clear(); ascensionOffers.clear(); mobMutators.clear(); lootProfiles.clear();
         invasionProfiles.clear(); integrationProfiles.clear(); entityBossFlags.clear();
+        configuredEffects.clear(); effectGenerationPools.clear();
+        rarities.clear();
     }
 }

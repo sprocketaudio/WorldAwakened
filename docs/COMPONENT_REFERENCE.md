@@ -3,7 +3,7 @@
 Canonical reference for mutation and ascension component IDs, schemas, statuses, and composition rules.
 
 - Document status: Active shared-contract reference
-- Last updated: 2026-10-17
+- Last updated: 2026-10-19
 - Scope: Runtime component contracts and authoring/tooling alignment
 
 ---
@@ -98,6 +98,7 @@ Hard composition expectations:
 ## Component Entry Shape
 Common conceptual entry fields:
 - `type`
+- `power_contribution`: non-negative integer contribution to the containing mutator's rarity power. Enabled component contributions are summed; `0` is valid for visual or utility components.
 - `parameters`
 - `enabled` (optional)
 - `priority` (optional)

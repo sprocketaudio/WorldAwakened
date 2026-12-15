@@ -1,1 +1,1 @@
-{"schema_version":1,"id":"worldawakened:defaults/epic","enabled":true,"display_name":"Epic","minimum_power":8}
+{"schema_version":1,"id":"worldawakened:defaults/epic","enabled":true,"display_name":"Epic","minimum_power":8,"appearance":{"name_color":"#aa00aa","glow_style":{"color":"#aa00aa","brightness":0.75,"pulse":true,"pulse_speed":1.2,"pulse_strength":0.16},"ambient_particles":{"particle":"minecraft:portal","count":2,"interval_ticks":24,"offset_x":0.2,"offset_y":0.45,"offset_z":0.2,"speed":0.01}}}

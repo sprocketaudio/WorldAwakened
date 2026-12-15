@@ -26,6 +26,10 @@ import net.sprocketgames.worldawakened.data.definition.StageDefinition;
 import net.sprocketgames.worldawakened.data.definition.TriggerRuleDefinition;
 import net.sprocketgames.worldawakened.data.load.WorldAwakenedCompiledData;
 import net.sprocketgames.worldawakened.data.load.WorldAwakenedDatapackSnapshot;
+import net.sprocketgames.worldawakened.generation.ConfiguredEffectDefinition;
+import net.sprocketgames.worldawakened.generation.EffectGenerationPoolDefinition;
+import net.sprocketgames.worldawakened.rarity.RarityDefinition;
+import net.sprocketgames.worldawakened.rarity.WorldAwakenedRarityAppearance;
 import net.sprocketgames.worldawakened.data.validation.WorldAwakenedMutationPoolValidation;
 
 public final class WorldAwakenedProfileOverrideService {
@@ -74,7 +78,8 @@ public final class WorldAwakenedProfileOverrideService {
         return new WorldAwakenedDatapackSnapshot(source.generation(), Instant.now(), new WorldAwakenedCompiledData(
                 Map.copyOf(stages), Map.copyOf(triggers), rules, rewards, offers,
                 mutators, Map.copyOf(pools), loot, invasions, integrations, bossFlags,
-                data.rarities(), data.configuredEffects(), data.effectGenerationPools(),
+                merged(data.rarities(), authored.rarities()), merged(data.configuredEffects(), authored.configuredEffects()),
+                merged(data.effectGenerationPools(), authored.effectGenerationPools()),
                 net.sprocketgames.worldawakened.spawning.selector.WorldAwakenedDataDrivenBossClassifier.fromMaps(List.copyOf(bossFlags.values()))),
                 source.validationSummary());
     }
@@ -155,6 +160,9 @@ public final class WorldAwakenedProfileOverrideService {
             Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.AscensionOfferDefinition> offers,
             Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.MobMutatorDefinition> mutators,
             Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.LootProfileDefinition> lootProfiles,
+            Map<ResourceLocation, ConfiguredEffectDefinition> configuredEffects,
+            Map<ResourceLocation, EffectGenerationPoolDefinition> effectGenerationPools,
+            Map<ResourceLocation, RarityDefinition> rarities,
             WorldAwakenedDatapackSnapshot source) {
         WorldAwakenedProfileOverrideSavedData data = WorldAwakenedProfileOverrideSavedData.get(level);
         if (expectedRevision != data.revision()) {
@@ -175,8 +183,12 @@ public final class WorldAwakenedProfileOverrideService {
         List<String> lootErrors = validateLootAuthoring(lootProfiles);
         Set<String> existingLootErrors = Set.copyOf(validateLootAuthoring(data.lootProfiles()));
         errors.addAll(lootErrors.stream().filter(error -> !existingLootErrors.contains(error)).toList());
+        List<String> rarityErrors = validateRarityAuthoring(rarities, source);
+        Set<String> existingRarityErrors = Set.copyOf(validateRarityAuthoring(data.rarities(), source));
+        errors.addAll(rarityErrors.stream().filter(error -> !existingRarityErrors.contains(error)).toList());
         if (!errors.isEmpty()) return new ApplyResult(false, String.join(" ", errors));
-        data.replaceAuthoring(stages, triggers, pools, phaseMutationConfigurations, rewards, offers, mutators, lootProfiles);
+        data.replaceAuthoring(stages, triggers, pools, phaseMutationConfigurations, rewards, offers, mutators, lootProfiles,
+                configuredEffects, effectGenerationPools, rarities);
         ACTIVE.set(state(data));
         boolean retainedExistingError = candidateErrors.stream().anyMatch(existingErrors::contains)
                 || ascensionErrors.stream().anyMatch(existingAscensionErrors::contains);
@@ -200,7 +212,26 @@ public final class WorldAwakenedProfileOverrideService {
         return applyAuthoring(level, expectedRevision, stages, triggers, pools,
                 WorldAwakenedProfileOverrideSavedData.get(level).phaseMutationConfigurations(), rewards, offers,
                 WorldAwakenedProfileOverrideSavedData.get(level).mobMutators(),
-                WorldAwakenedProfileOverrideSavedData.get(level).lootProfiles(), source);
+                WorldAwakenedProfileOverrideSavedData.get(level).lootProfiles(),
+                WorldAwakenedProfileOverrideSavedData.get(level).configuredEffects(),
+                WorldAwakenedProfileOverrideSavedData.get(level).effectGenerationPools(),
+                WorldAwakenedProfileOverrideSavedData.get(level).rarities(), source);
+    }
+
+    /** Existing editor paths retain generation definitions when they do not submit that subsystem. */
+    public static synchronized ApplyResult applyAuthoring(ServerLevel level, long expectedRevision,
+            Map<ResourceLocation, StageDefinition> stages,
+            Map<ResourceLocation, TriggerRuleDefinition> triggers,
+            Map<ResourceLocation, MutationPoolDefinition> pools,
+            Map<ResourceLocation, WorldAwakenedPhaseMutationConfigurationDefinition> phaseMutationConfigurations,
+            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.AscensionRewardDefinition> rewards,
+            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.AscensionOfferDefinition> offers,
+            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.MobMutatorDefinition> mutators,
+            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.LootProfileDefinition> lootProfiles,
+            WorldAwakenedDatapackSnapshot source) {
+        WorldAwakenedProfileOverrideSavedData data = WorldAwakenedProfileOverrideSavedData.get(level);
+        return applyAuthoring(level, expectedRevision, stages, triggers, pools, phaseMutationConfigurations, rewards, offers,
+                mutators, lootProfiles, data.configuredEffects(), data.effectGenerationPools(), data.rarities(), source);
     }
 
     /** Compatibility overload for callers which do not edit loot profiles. */
@@ -214,7 +245,10 @@ public final class WorldAwakenedProfileOverrideService {
             WorldAwakenedDatapackSnapshot source) {
         return applyAuthoring(level, expectedRevision, stages, triggers, pools,
                 WorldAwakenedProfileOverrideSavedData.get(level).phaseMutationConfigurations(), rewards, offers, mutators,
-                WorldAwakenedProfileOverrideSavedData.get(level).lootProfiles(), source);
+                WorldAwakenedProfileOverrideSavedData.get(level).lootProfiles(),
+                WorldAwakenedProfileOverrideSavedData.get(level).configuredEffects(),
+                WorldAwakenedProfileOverrideSavedData.get(level).effectGenerationPools(),
+                WorldAwakenedProfileOverrideSavedData.get(level).rarities(), source);
     }
 
     private static List<String> validateLootAuthoring(
@@ -252,6 +286,23 @@ public final class WorldAwakenedProfileOverrideService {
                     errors.add("Loot profile " + profile.id() + " has an invalid item entry.");
                 }
             }
+        }
+        return List.copyOf(errors);
+    }
+
+    private static List<String> validateRarityAuthoring(Map<ResourceLocation, RarityDefinition> rarities,
+            WorldAwakenedDatapackSnapshot source) {
+        Map<ResourceLocation, RarityDefinition> resolved = merged(source.data().rarities(), rarities);
+        Map<Integer, ResourceLocation> thresholds = new LinkedHashMap<>();
+        List<String> errors = new ArrayList<>();
+        for (RarityDefinition rarity : resolved.values()) {
+            if (rarity.minimumPower() < 0) errors.add("Rarity " + rarity.id() + " has a negative minimum power.");
+            WorldAwakenedRarityAppearance.validate(rarity.appearance()).ifPresent(error ->
+                    errors.add("Rarity " + rarity.id() + " appearance is invalid: " + error));
+            if (!rarity.enabled()) continue;
+            ResourceLocation prior = thresholds.putIfAbsent(rarity.minimumPower(), rarity.id());
+            if (prior != null && !prior.equals(rarity.id()))
+                errors.add("Rarity " + rarity.id() + " shares minimum power " + rarity.minimumPower() + " with " + prior + ".");
         }
         return List.copyOf(errors);
     }
@@ -353,7 +404,10 @@ public final class WorldAwakenedProfileOverrideService {
                 WorldAwakenedProfileOverrideSavedData.get(level).ascensionRewards(),
                 WorldAwakenedProfileOverrideSavedData.get(level).ascensionOffers(),
                 WorldAwakenedProfileOverrideSavedData.get(level).mobMutators(),
-                WorldAwakenedProfileOverrideSavedData.get(level).lootProfiles(), source);
+                WorldAwakenedProfileOverrideSavedData.get(level).lootProfiles(),
+                WorldAwakenedProfileOverrideSavedData.get(level).configuredEffects(),
+                WorldAwakenedProfileOverrideSavedData.get(level).effectGenerationPools(),
+                WorldAwakenedProfileOverrideSavedData.get(level).rarities(), source);
     }
 
     public static synchronized ApplyResult replaceProfile(ServerLevel level, long expectedRevision, String kind,
@@ -701,7 +755,8 @@ public final class WorldAwakenedProfileOverrideService {
         return new State(data.revision(), data.profileKind(), data.stages(), data.triggerRules(), data.mutationPools(),
                 data.phaseMutationConfigurations(),
                 data.rules(), data.ascensionRewards(), data.ascensionOffers(), data.mobMutators(),
-                data.lootProfiles(), data.invasionProfiles(), data.integrationProfiles(), data.entityBossFlags());
+                data.lootProfiles(), data.invasionProfiles(), data.integrationProfiles(), data.entityBossFlags(),
+                data.configuredEffects(), data.effectGenerationPools(), data.rarities());
     }
 
     public static boolean isLivingType(ServerLevel level, EntityType<?> type) {
@@ -741,7 +796,10 @@ public final class WorldAwakenedProfileOverrideService {
             Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.LootProfileDefinition> lootProfiles,
             Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.InvasionProfileDefinition> invasionProfiles,
             Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.IntegrationProfileDefinition> integrationProfiles,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.EntityBossFlagMapDefinition> entityBossFlags) {
+            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.EntityBossFlagMapDefinition> entityBossFlags,
+            Map<ResourceLocation, ConfiguredEffectDefinition> configuredEffects,
+            Map<ResourceLocation, EffectGenerationPoolDefinition> effectGenerationPools,
+            Map<ResourceLocation, RarityDefinition> rarities) {
         public State {
             stages = Map.copyOf(stages); triggerRules = Map.copyOf(triggerRules);
             mutationPools = Map.copyOf(mutationPools); phaseMutationConfigurations = Map.copyOf(phaseMutationConfigurations);
@@ -749,13 +807,16 @@ public final class WorldAwakenedProfileOverrideService {
             mobMutators = Map.copyOf(mobMutators); lootProfiles = Map.copyOf(lootProfiles);
             invasionProfiles = Map.copyOf(invasionProfiles); integrationProfiles = Map.copyOf(integrationProfiles);
             entityBossFlags = Map.copyOf(entityBossFlags);
+            configuredEffects = Map.copyOf(configuredEffects); effectGenerationPools = Map.copyOf(effectGenerationPools);
+            rarities = Map.copyOf(rarities);
         }
         public static State empty() { return new State(0L, "standard", Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
-                Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of()); }
+                Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of()); }
         public boolean isEmpty() { return stages.isEmpty() && triggerRules.isEmpty() && mutationPools.isEmpty()
                 && phaseMutationConfigurations.isEmpty() && rules.isEmpty() && ascensionRewards.isEmpty() && ascensionOffers.isEmpty()
                 && mobMutators.isEmpty() && lootProfiles.isEmpty() && invasionProfiles.isEmpty()
-                && integrationProfiles.isEmpty() && entityBossFlags.isEmpty(); }
+                && integrationProfiles.isEmpty() && entityBossFlags.isEmpty() && configuredEffects.isEmpty()
+                && effectGenerationPools.isEmpty() && rarities.isEmpty(); }
     }
     public record ApplyResult(boolean accepted, String message) {}
 }

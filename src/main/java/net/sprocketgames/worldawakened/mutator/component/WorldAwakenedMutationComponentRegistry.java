@@ -101,6 +101,18 @@ public final class WorldAwakenedMutationComponentRegistry {
         };
     }
 
+    /** Cosmetic components are applied by a resolved rarity appearance, never rolled as generated effects. */
+    public static boolean isRarityAppearanceComponent(ResourceLocation componentType) {
+        return componentType != null && switch (componentType.getPath()) {
+            case "glow_style", "effect_particles", "ambient_particles" -> true;
+            default -> false;
+        };
+    }
+
+    public static boolean hasGeneratedRuntimeHandler(ResourceLocation componentType) {
+        return hasLiveRuntimeHandler(componentType) && !isRarityAppearanceComponent(componentType);
+    }
+
     public static RegistrationResult register(WorldAwakenedMutationComponentType componentType) {
         Objects.requireNonNull(componentType, "componentType");
         Objects.requireNonNull(componentType.id(), "componentType.id");
