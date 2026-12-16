@@ -9,7 +9,7 @@ It gives server owners and modpack authors a configurable difficulty campaign bu
 
 - **World Phases** that unlock from milestones and control the current world context.
 - **Mob Mutations**, including authored and generated combinations with calculated rarity.
-- **Ascension** offers: permanent, player-specific reward choices.
+- **Ascension** offers: permanent, player-specific reward choices. Weighted offers draw independently in each new world, even with the same terrain seed.
 - **Evolving Loot** that follows the active progression context.
 - **Pressure Events** that temporarily make ordinary natural spawns more threatening—without scripted wave spawning.
 

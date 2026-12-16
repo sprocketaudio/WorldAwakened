@@ -951,6 +951,8 @@ Recommended v1:
 - `selection_count = 1`
 - `explicit_list` and `weighted_from_pool` only
 
+Weighted pool and tag draws use one server-only random UUID per save, the player UUID and the offer ID. The canonical Overworld world_progression record stores ascension_draw_id. On startup or an earlier weighted draw, a new or missing identity is marked dirty and flushed once before use. Existing hands and reward history remain authoritative. Copying the save copies the identity. Authored candidates keep their order and weighted tag additions use ascending namespaced ID for stable sampling without replacement. Explicit and generated choices retain their own selection rules.
+
 ### 5A.9 Selection and Lockout Rules
 
 Rules:

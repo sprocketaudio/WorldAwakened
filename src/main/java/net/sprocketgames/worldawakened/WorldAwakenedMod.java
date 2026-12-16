@@ -167,6 +167,8 @@ public final class WorldAwakenedMod {
     }
 
     private void onServerStarted(ServerStartedEvent event) {
+        net.sprocketgames.worldawakened.progression.WorldAwakenedWorldProgressionSavedData
+                .ascensionDrawId(event.getServer().overworld());
         net.sprocketgames.worldawakened.debug.RuntimeMetrics.reset();
         WorldAwakenedConfigService.BindResult bindResult = WorldAwakenedConfigService.bind(event.getServer());
         boolean profileOverridesPresent = WorldAwakenedProfileOverrideService.bind(event.getServer());

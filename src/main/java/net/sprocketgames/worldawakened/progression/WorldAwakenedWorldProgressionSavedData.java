@@ -6,6 +6,7 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.Set;
+import java.util.UUID;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
@@ -22,6 +23,32 @@ public final class WorldAwakenedWorldProgressionSavedData extends SavedData
             CompoundTag.CODEC.xmap(WorldAwakenedWorldProgressionSavedData::fromTag, WorldAwakenedWorldProgressionSavedData::toTag));
     private static final Map<ServerLevel, WorldAwakenedWorldProgressionSavedData> TRANSIENT_FALLBACK =
             Collections.synchronizedMap(new WeakHashMap<>());
+
+    static final String KEY_DRAW_ID = "ascension_draw_id";
+    private final UUID drawId;
+    private boolean initialDrawSave;
+
+    public WorldAwakenedWorldProgressionSavedData() {
+        this(UUID.randomUUID());
+        initialDrawSave = true;
+        setDirty();
+    }
+
+    private WorldAwakenedWorldProgressionSavedData(UUID drawId) {
+        this.drawId = drawId;
+    }
+
+    // Server startup normally performs this write. Early grants use the same barrier.
+    public static UUID ascensionDrawId(ServerLevel level) {
+        var overworld = canonicalStorageLevel(level);
+        var data = get(overworld);
+        if (data.initialDrawSave && overworld.getDataStorage() != null) {
+            data.setDirty();
+            overworld.getDataStorage().saveAndJoin();
+            data.initialDrawSave = false;
+        }
+        return data.drawId;
+    }
 
     static final String KEY_UNLOCKED_STAGES = "unlocked_stages";
     static final String KEY_UNLOCK_TIMESTAMPS = "unlock_timestamps";
@@ -125,7 +152,17 @@ public final class WorldAwakenedWorldProgressionSavedData extends SavedData
     }
 
     static WorldAwakenedWorldProgressionSavedData fromTag(CompoundTag tag) {
-        WorldAwakenedWorldProgressionSavedData data = new WorldAwakenedWorldProgressionSavedData();
+        WorldAwakenedWorldProgressionSavedData data = tag.getString(KEY_DRAW_ID)
+                .flatMap(value -> {
+                    try {
+                        return java.util.Optional.of(UUID.fromString(value));
+                    } catch (IllegalArgumentException malformed) {
+                        com.mojang.logging.LogUtils.getLogger().warn("Invalid ascension_draw_id. Creating a new ID for future weighted draws.");
+                        return java.util.Optional.empty();
+                    }
+                })
+                .map(WorldAwakenedWorldProgressionSavedData::new)
+                .orElseGet(WorldAwakenedWorldProgressionSavedData::new);
         data.unlockedStages.addAll(WorldAwakenedProgressionNbt.readIdentifierSet(tag, KEY_UNLOCKED_STAGES));
         data.unlockTimestamps.putAll(WorldAwakenedProgressionNbt.readStageLongMap(tag, KEY_UNLOCK_TIMESTAMPS));
         data.unlockSources.putAll(WorldAwakenedProgressionNbt.readStageStringMap(tag, KEY_UNLOCK_SOURCES));
@@ -174,6 +211,7 @@ public final class WorldAwakenedWorldProgressionSavedData extends SavedData
 
     CompoundTag toTag() {
         CompoundTag tag = new CompoundTag();
+        tag.putString(KEY_DRAW_ID, drawId.toString());
         WorldAwakenedProgressionNbt.writeIdentifierSet(tag, KEY_UNLOCKED_STAGES, unlockedStages);
         WorldAwakenedProgressionNbt.writeStageLongMap(tag, KEY_UNLOCK_TIMESTAMPS, unlockTimestamps);
         WorldAwakenedProgressionNbt.writeStageStringMap(tag, KEY_UNLOCK_SOURCES, unlockSources);

@@ -315,6 +315,10 @@ Open **Mods → World Awakened → Config → Client**. Choose either side of th
 
 The timer at the top left warns you before pressure increases. **Time remaining** means the event is active. Leaving the affected dimension hides the timer. Returning while still eligible restores it. With Jade installed, look at a mutated mob and use Jade's details key for more abilities.
 
+## Checking weighted Ascension offers
+
+Close an offer and reopen it after a restart. The same cards should appear in the same order. A copied world keeps the original draws. Create a fresh world for an independent draw, even if you reuse the terrain seed. Two draws can still match by chance. Existing worlds keep their pending cards and earlier choices after updating.
+
 ## Testing journal pages
 
 Install the [river example](../../example_datapacks/journal) in a test world and run `/reload`. Press J and choose The Story So Far. Choose Full story to read both chapters. Switch to Quick recap and back to check your place. Close the reader and preview `/wa narrative preview fieldguide:lantern` and check that your recap stays the same. Grant it with `/wa narrative grant @s fieldguide:lantern`, open Stories and finish both pages. Open J again to see the later recap.

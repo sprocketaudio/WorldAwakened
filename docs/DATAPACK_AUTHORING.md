@@ -2021,7 +2021,7 @@ Field defaults:
 Recommended v1:
 - `choice_count` of `2` or `3`
 - `selection_count` of `1`
-- `offer_mode` of `explicit_list` or `weighted_from_pool`
+- `offer_mode` of `explicit_list`, `weighted_from_pool` or `weighted_from_tag_group`. Weighted draws depend on the save, player and offer ID. Authored candidates keep their order and additional weighted tag matches use stable ID order. No seed field is needed.
 - one pending offer at a time per player
 
 ---

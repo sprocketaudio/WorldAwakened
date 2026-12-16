@@ -72,6 +72,8 @@ import net.sprocketgames.worldawakened.network.WorldAwakenedNetwork;
 import net.sprocketgames.worldawakened.network.WorldAwakenedOpenAscensionOfferPayload;
 import net.sprocketgames.worldawakened.network.WorldAwakenedOpenAscensionOfferPayload.Choice;
 import net.sprocketgames.worldawakened.progression.WorldAwakenedPlayerProgressionSavedData;
+import net.sprocketgames.worldawakened.progression.WorldAwakenedWorldProgressionSavedData;
+import net.sprocketgames.worldawakened.data.definition.AscensionOfferMode;
 import net.sprocketgames.worldawakened.progression.WorldAwakenedStageRegistry;
 import net.sprocketgames.worldawakened.progression.WorldAwakenedStageService;
 import net.sprocketgames.worldawakened.rules.runtime.WorldAwakenedRuleEngine;
@@ -1116,7 +1118,13 @@ public final class WorldAwakenedAscensionService {
         }
 
         int choiceCount = Math.max(1, offer.choiceCount());
-        List<Identifier> selected = switch (offer.offerMode()) {
+        List<Identifier> selected = drawCandidates(level, player.getUUID(), offer, eligible, choiceCount);
+        return new CandidateSelection(selected, List.of(), "selected_count=" + selected.size());
+    }
+
+    static List<Identifier> drawCandidates(ServerLevel level, java.util.UUID playerId,
+            AscensionOfferDefinition offer, List<AscensionRewardDefinition> eligible, int choiceCount) {
+        return switch (offer.offerMode()) {
             case EXPLICIT_LIST -> eligible.stream()
                     .limit(choiceCount)
                     .map(AscensionRewardDefinition::id)
@@ -1124,9 +1132,8 @@ public final class WorldAwakenedAscensionService {
             case WEIGHTED_FROM_POOL, WEIGHTED_FROM_TAG_GROUP -> weightedSample(
                     eligible,
                     choiceCount,
-                    player.getUUID().toString() + "|" + offer.id());
+                    WorldAwakenedWorldProgressionSavedData.ascensionDrawId(level) + "|" + playerId + "|" + offer.id());
         };
-        return new CandidateSelection(selected, List.of(), "selected_count=" + selected.size());
     }
 
     private Optional<CandidateSelection> selectGeneratedCandidates(
@@ -1520,17 +1527,15 @@ public final class WorldAwakenedAscensionService {
             Set<String> tags = offer.candidateRewardTags().stream()
                     .map(tag -> tag.toLowerCase(Locale.ROOT))
                     .collect(Collectors.toCollection(LinkedHashSet::new));
-            for (AscensionRewardDefinition reward : rewardDefinitions.values()) {
-                if (!reward.enabled()) {
-                    continue;
-                }
-                boolean hasTag = reward.tags().stream()
-                        .map(tag -> tag.toLowerCase(Locale.ROOT))
-                        .anyMatch(tags::contains);
-                if (hasTag) {
-                    pool.put(reward.id(), reward);
-                }
+            // Only tag expansion comes from an unordered registry. Keep authored candidates first.
+            var matches = rewardDefinitions.values().stream()
+                    .filter(AscensionRewardDefinition::enabled)
+                    .filter(reward -> reward.tags().stream()
+                            .anyMatch(tag -> tags.contains(tag.toLowerCase(Locale.ROOT))));
+            if (offer.offerMode() != AscensionOfferMode.EXPLICIT_LIST) {
+                matches = matches.sorted(java.util.Comparator.comparing(reward -> reward.id().toString()));
             }
+            matches.forEachOrdered(reward -> pool.put(reward.id(), reward));
         }
         return List.copyOf(pool.values());
     }
