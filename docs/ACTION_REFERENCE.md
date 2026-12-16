@@ -73,9 +73,9 @@ Actions execute under shared execution safety rules (deterministic ordering, bou
 - Planned/reserved/deprecated actions must never be treated as active runtime behavior.
 
 Current v1 validator/runtime baseline (repository state as of March 12, 2026):
-- `trigger_rules` validator accepts: `unlock_stage`, `lock_stage`, `emit_named_event`, `increment_counter`, `record_unlock_condition`, `send_warning_message`, `grant_ascension_offer`.
-- `rules` validator accepts: `unlock_stage`, `lock_stage`, `grant_ascension_offer`, `apply_mutator_pool`, `apply_stat_profile`, `inject_loot_profile`, `trigger_invasion_profile`, `send_warning_message`, `drop_reward_table`, `mark_rule_consumed`, `set_world_scalar`, `set_temp_invasion_modifier`.
-- `rules` runtime executes now: `unlock_stage`, `lock_stage`, `grant_ascension_offer`, `send_warning_message`, `mark_rule_consumed`, `set_world_scalar`.
+- `trigger_rules` validator accepts: `unlock_stage`, `lock_stage`, `emit_named_event`, `increment_counter`, `record_unlock_condition`, `send_warning_message`, `grant_narrative`, `grant_ascension_offer`.
+- `rules` validator accepts: `unlock_stage`, `lock_stage`, `grant_narrative`, `grant_ascension_offer`, `apply_mutator_pool`, `apply_stat_profile`, `inject_loot_profile`, `trigger_invasion_profile`, `send_warning_message`, `drop_reward_table`, `mark_rule_consumed`, `set_world_scalar`, `set_temp_invasion_modifier`.
+- `rules` runtime executes now: `unlock_stage`, `lock_stage`, `grant_narrative`, `grant_ascension_offer`, `send_warning_message`, `mark_rule_consumed`, `set_world_scalar`.
 - `rules` runtime currently defers/no-ops: `apply_mutator_pool`, `apply_stat_profile`, `inject_loot_profile`, `trigger_invasion_profile`, `drop_reward_table`, `set_temp_invasion_modifier`.
 
 ## 4. Canonical Action Entry Shape
@@ -170,6 +170,8 @@ Scope rules:
 - Canonical scopes `loot`, `invasion`, and `event_context` are framework-level contracts and are promoted into object schemas as phases advance.
 
 ## 8. Idempotency Rules
+
+Trigger one-shots and player-scoped rule consumption and cooldowns use the same progression owner for evaluation and writes. Selecting or granting an Ascension continues to target the individual player. A hidden advancement fires on the grant that first completes its requirements. Additional alternative criteria do not repeat the actions.
 
 Idempotency labels used in this file:
 - `idempotent`: repeated application is safe and does not create additional effect.
@@ -427,6 +429,10 @@ Current action catalog state:
 ```
 
 ### B. Ascension Actions
+
+#### `worldawakened:grant_narrative`
+
+Implemented in player-scoped trigger rules and rules. `{"type":"worldawakened:grant_narrative","parameters":{"narrative":"fieldguide:arrival"}}` queues the [definition](NARRATIVES_AND_JOURNAL.md) for its authored audience. Missing or disabled stories do nothing. Repeated grants respect the personal inbox and repeat policy.
 
 #### `worldawakened:grant_ascension_offer`
 - **Category:** Ascension
@@ -710,6 +716,7 @@ Maintenance expectations:
 | `set_world_scalar` | Progression/state | world, event_context | conditional | yes | implemented |
 | `set_player_scalar` | Progression/state | player, event_context | conditional | yes | planned |
 | `set_temp_invasion_modifier` | Progression/state | invasion, world, event_context | no | schedule/runtime-temp | planned |
+| `grant_narrative` | Journal | player | yes | yes | implemented |
 | `grant_ascension_offer` | Ascension | player, event_context | yes | yes | implemented |
 | `revoke_ascension_reward` | Ascension | player, event_context | yes | yes | planned |
 | `queue_ascension_offer` | Ascension | player, event_context | yes | yes | planned |

@@ -6,7 +6,7 @@ import java.util.Optional;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.codec.WorldAwakenedJsonCodecs;
 
 /**
@@ -14,11 +14,11 @@ import net.sprocketgames.worldawakened.data.codec.WorldAwakenedJsonCodecs;
  * phase mutation configuration. It deliberately has no runtime state of its own.
  */
 public record WorldAwakenedPhaseMutationConfigurationDefinition(
-        ResourceLocation id,
+        Identifier id,
         String displayName,
         String description,
         boolean enabled,
-        List<ResourceLocation> eligibleDimensions,
+        List<Identifier> eligibleDimensions,
         List<Tier> tiers) {
     public static final Codec<WorldAwakenedPhaseMutationConfigurationDefinition> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             WorldAwakenedJsonCodecs.RESOURCE_LOCATION.fieldOf("id").forGetter(WorldAwakenedPhaseMutationConfigurationDefinition::id),
@@ -35,7 +35,7 @@ public record WorldAwakenedPhaseMutationConfigurationDefinition(
         tiers = List.copyOf(tiers);
     }
 
-    public record Tier(ResourceLocation stageId, ResourceLocation poolId, Optional<ResourceLocation> dimension,
+    public record Tier(Identifier stageId, Identifier poolId, Optional<Identifier> dimension,
             String configurationName, boolean defaultConfiguration, boolean active) {
         public static final Codec<Tier> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 WorldAwakenedJsonCodecs.RESOURCE_LOCATION.fieldOf("stage_id").forGetter(Tier::stageId),
@@ -46,7 +46,7 @@ public record WorldAwakenedPhaseMutationConfigurationDefinition(
                 Codec.BOOL.optionalFieldOf("active", true).forGetter(Tier::active))
                 .apply(instance, Tier::new));
 
-        public Tier(ResourceLocation stageId, ResourceLocation poolId) {
+        public Tier(Identifier stageId, Identifier poolId) {
             this(stageId, poolId, Optional.empty(), "Default Mobs", true, true);
         }
     }

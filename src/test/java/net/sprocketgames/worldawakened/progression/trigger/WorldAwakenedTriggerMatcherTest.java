@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.definition.SourceScope;
 import net.sprocketgames.worldawakened.data.definition.StageDefinition;
 import net.sprocketgames.worldawakened.data.definition.StageUnlockPolicy;
@@ -237,7 +237,41 @@ class WorldAwakenedTriggerMatcherTest {
                 List.of(rule), WorldAwakenedStageRegistry.empty(), dayThree).matchedCount());
     }
 
-    private static WorldAwakenedTriggerMatchContext contextWithWorldDay(ResourceLocation triggerType, long worldDay) {
+    @Test
+    void hiddenAdvancementCompletesOnceAcrossMultipleAndAlternativeCriteria() {
+        var requirements = new net.minecraft.advancements.AdvancementRequirements(
+                List.of(List.of("first"), List.of("second", "other")));
+        var progress = new net.minecraft.advancements.AdvancementProgress();
+        progress.update(requirements);
+        progress.grantProgress("first");
+        assertEquals(false, WorldAwakenedTriggerEventHandlers.completedNow(requirements, progress, "first"));
+        progress.grantProgress("second");
+        assertTrue(WorldAwakenedTriggerEventHandlers.completedNow(requirements, progress, "second"));
+        progress.grantProgress("other");
+        assertEquals(false, WorldAwakenedTriggerEventHandlers.completedNow(requirements, progress, "other"));
+    }
+
+    @Test
+    void exactWorkTargetsCannotBeSatisfiedByUnrelatedOrMissingItemsAndBlocks() {
+        for (String event : List.of("item_crafted", "block_placed", "block_broken")) {
+            Identifier type = id("worldawakened:" + event);
+            String field = event.equals("item_crafted") ? "item" : "block";
+            var condition = node("""
+                    {"type":"worldawakened:%s","parameters":{"%s":"testpack:processor"}}
+                    """.formatted(event, field));
+            var rule = triggerRule("testpack:target", 0, type, SourceScope.PLAYER, List.of(condition), Optional.empty(), true);
+            var index = WorldAwakenedTriggerMatcher.compile(List.of(rule));
+            for (var target : List.of(Optional.of(id("testpack:processor")), Optional.of(id("other:processor")), Optional.<Identifier>empty())) {
+                var context = new WorldAwakenedTriggerMatchContext(type, Optional.empty(), true, id("minecraft:overworld"),
+                        Optional.empty(), Optional.empty(), Set.of(), false, Optional.empty(), 0L, Set.of(), Set.of(),
+                        WorldAwakenedTriggerStateSnapshot.empty(), WorldAwakenedTriggerStateSnapshot.empty(), 0L, target);
+                assertEquals(target.filter(id("testpack:processor")::equals).isPresent() ? 1 : 0,
+                        index.match(WorldAwakenedStageRegistry.empty(), context).matchedCount());
+            }
+        }
+    }
+
+    private static WorldAwakenedTriggerMatchContext contextWithWorldDay(Identifier triggerType, long worldDay) {
         return new WorldAwakenedTriggerMatchContext(
                 triggerType,
                 Optional.empty(),
@@ -253,22 +287,22 @@ class WorldAwakenedTriggerMatcherTest {
                 Set.of(),
                 WorldAwakenedTriggerStateSnapshot.empty(),
                 WorldAwakenedTriggerStateSnapshot.empty(),
-                worldDay);
+                worldDay, Optional.empty());
     }
 
     private static WorldAwakenedTriggerMatchContext context(
-            ResourceLocation triggerType,
-            Optional<ResourceLocation> targetRuleId,
+            Identifier triggerType,
+            Optional<Identifier> targetRuleId,
             boolean hasPlayerContext,
-            ResourceLocation dimensionId,
-            Optional<ResourceLocation> advancementId,
-            Optional<ResourceLocation> entityId,
-            Set<ResourceLocation> entityTags,
+            Identifier dimensionId,
+            Optional<Identifier> advancementId,
+            Optional<Identifier> entityId,
+            Set<Identifier> entityTags,
             boolean bossFlagMapMatch,
-            Optional<ResourceLocation> manualTriggerId,
+            Optional<Identifier> manualTriggerId,
             long nowMillis,
-            Set<ResourceLocation> worldStages,
-            Set<ResourceLocation> playerStages,
+            Set<Identifier> worldStages,
+            Set<Identifier> playerStages,
             WorldAwakenedTriggerStateSnapshot worldTriggerState,
             WorldAwakenedTriggerStateSnapshot playerTriggerState) {
         return new WorldAwakenedTriggerMatchContext(
@@ -286,13 +320,13 @@ class WorldAwakenedTriggerMatcherTest {
                 playerStages,
                 worldTriggerState,
                 playerTriggerState,
-                0L);
+                0L, Optional.empty());
     }
 
     private static TriggerRuleDefinition triggerRule(
             String id,
             int priority,
-            ResourceLocation triggerType,
+            Identifier triggerType,
             SourceScope sourceScope,
             List<JsonElement> conditions,
             Optional<JsonElement> cooldown,
@@ -333,8 +367,8 @@ class WorldAwakenedTriggerMatcherTest {
         return JsonParser.parseString(rawJson);
     }
 
-    private static ResourceLocation id(String id) {
+    private static Identifier id(String id) {
         String[] parts = id.split(":", 2);
-        return ResourceLocation.fromNamespaceAndPath(parts[0], parts[1]);
+        return Identifier.fromNamespaceAndPath(parts[0], parts[1]);
     }
 }

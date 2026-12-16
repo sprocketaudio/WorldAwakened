@@ -3,7 +3,7 @@
 Canonical reference for mutation and ascension component IDs, schemas, statuses, and composition rules.
 
 - Document status: Active shared-contract reference
-- Last updated: 2026-10-19
+- Last updated: 2026-12-15
 - Scope: Runtime component contracts and authoring/tooling alignment
 
 ---
@@ -44,15 +44,15 @@ Terminology:
 
 Phase 4 runtime application note:
 - Ascension reward reconciliation now reapplies selected reward effects on login and respawn.
-- Current live player-effect handlers are wired for: `max_health_bonus`, `armor_bonus`, `armor_toughness_bonus`, `attack_damage_bonus`, `movement_speed_bonus`, `knockback_resistance_bonus`, `luck_bonus`, `fire_resistance_passive`, and `night_vision_passive`.
+- All 29 built-in Ascension and 38 built-in mutation components have runtime handlers. Registration alone does not enable extension IDs.
 - Reconciliation is additive-first and only clears World Awakened-owned attribute modifiers keyed under the `worldawakened:ascension/...` namespace/path contract.
 - Refreshable/revocable non-attribute effects must route through WA-owned runtime carriers keyed by stable WA-owned source keys; shared vanilla/modded effect carriers are not normalized or cleared during reconciliation.
 - `fire_resistance_passive` is backed by a WA-owned server runtime carrier; `night_vision_passive` is backed by a WA-owned client visual carrier driven from synced owned-carrier state and the client lightmap path.
-- Other ascension component IDs listed as implemented remain valid/validated authored types, but may still be inert until their dedicated runtime handlers are added in later phases.
+- The two forms requiring an effect ID or damage type are authored in a datapack. Suppression and reconciliation apply to all player effects.
 
 ## 2. Shared Authoring Rules
 - Every authored definition must contain at least one component entry.
-- Component types are referenced by `ResourceLocation` (`namespace:path`).
+- Component types are referenced by `Identifier` (`namespace:path`).
 - Unknown component types fail validation for the authored object.
 - Parameters must match the component schema/validator expectations.
 - Duplicate behavior must be explicit per component type (`duplicate_policy` semantics).
@@ -529,26 +529,16 @@ Applies `reinforcement_chance_bonus` behavior to a named mutation definition in 
 **Category:** `Targeting / pursuit`
 
 **Purpose:**
-Applies `wall_sense` behavior to a named mutation definition in `mob_mutators`.
-
-**Typical Uses:**
-- Combine into named elite archetypes, invasion variants, or boss-adjacent mutation presets.
-- Fits `Targeting / pursuit`-focused preset compositions.
+A hostile mob without a target can acquire an eligible player through walls within follow range, capped at 32 blocks. It still needs a path. Neutral mobs require anger.
 
 **Parameters:**
-- No required parameters in current validators.
+No parameters.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:wall_sense" }
+{"type": "worldawakened:wall_sense"}
 ```
 
 ## `target_range_bonus`
@@ -639,26 +629,16 @@ Applies `pursuit_speed_boost` behavior to a named mutation definition in `mob_mu
 **Category:** `Targeting / pursuit`
 
 **Purpose:**
-Applies `anti_kite_behavior` behavior to a named mutation definition in `mob_mutators`.
-
-**Typical Uses:**
-- Combine into named elite archetypes, invasion variants, or boss-adjacent mutation presets.
-- Fits `Targeting / pursuit`-focused preset compositions.
+Requests faster navigation when the mob fails to close a gap of at least six blocks. Modded brains may replace the navigation request.
 
 **Parameters:**
-- No required parameters in current validators.
+No parameters.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:anti_kite_behavior" }
+{"type": "worldawakened:anti_kite_behavior"}
 ```
 
 ## `aggro_lock_window`
@@ -695,27 +675,16 @@ Applies `aggro_lock_window` behavior to a named mutation definition in `mob_muta
 **Category:** `Defensive`
 
 **Purpose:**
-Applies `debuff_resistance` behavior to a named mutation definition in `mob_mutators`.
-
-**Typical Uses:**
-- Combine into named elite archetypes, invasion variants, or boss-adjacent mutation presets.
-- Fits `Defensive`-focused preset compositions.
+Rolls once per incoming harmful effect to reject it before application.
 
 **Parameters:**
-- `amount` (number).
-- Flat additive scalar unless component-specific behavior states otherwise.
+Chance `amount` above zero through 1.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:debuff_resistance", "parameters": { "amount": 1.0 } }
+{"type": "worldawakened:debuff_resistance", "parameters": {"amount": 0.25}}
 ```
 
 ## `damage_type_resistance`
@@ -723,27 +692,16 @@ Applies `debuff_resistance` behavior to a named mutation definition in `mob_muta
 **Category:** `Defensive`
 
 **Purpose:**
-Applies `damage_type_resistance` behavior to a named mutation definition in `mob_mutators`.
-
-**Typical Uses:**
-- Combine into named elite archetypes, invasion variants, or boss-adjacent mutation presets.
-- Fits `Defensive`-focused preset compositions.
+Reduces matching incoming damage. Damage that bypasses invulnerability is excluded.
 
 **Parameters:**
-- `damage_type` (`namespace:path` string, non-blank).
-- Optional amount/ratio keys are component-specific and must be validator-backed.
+A registered `damage_type` ID or #tag. Optional `amount` above zero through 1, default 0.25.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:damage_type_resistance", "parameters": { "damage_type": "minecraft:fire" } }
+{"type": "worldawakened:damage_type_resistance", "parameters": {"damage_type": "#minecraft:is_fire", "amount": 0.25}}
 ```
 
 ## `temporary_shield`
@@ -877,27 +835,16 @@ Applies `partial_cc_immunity` behavior to a named mutation definition in `mob_mu
 **Category:** `Defensive`
 
 **Purpose:**
-Applies `projectile_resistance` behavior to a named mutation definition in `mob_mutators`.
-
-**Typical Uses:**
-- Combine into named elite archetypes, invasion variants, or boss-adjacent mutation presets.
-- Fits `Defensive`-focused preset compositions.
+Reduces incoming projectile damage. Adds to matching damage-type reductions, capped at 100%.
 
 **Parameters:**
-- `amount` (number).
-- Flat additive scalar unless component-specific behavior states otherwise.
+Fraction `amount` above zero through 1.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:projectile_resistance", "parameters": { "amount": 1.0 } }
+{"type": "worldawakened:projectile_resistance", "parameters": {"amount": 0.25}}
 ```
 
 ## `fall_resistance`
@@ -1221,27 +1168,16 @@ Applies `cooldown_burst_attack` behavior to a named mutation definition in `mob_
 **Category:** `Summon / spawn`
 
 **Purpose:**
-Applies `reinforcement_summon` behavior to a named mutation definition in `mob_mutators`.
-
-**Typical Uses:**
-- Combine into named elite archetypes, invasion variants, or boss-adjacent mutation presets.
-- Fits `Summon / spawn`-focused preset compositions.
+An engaged mob attempts one reinforcement every 12 seconds by default, up to three successful calls over its lifetime.
 
 **Parameters:**
-- At least one of `entity` or `entity_tag`.
-- Additional spawn tuning keys are optional and component-specific.
+Exactly one `entity` ID or `entity_tag`. The resolved mob type persists. Spawn checks include game rules, loaded terrain, lighting and mod vetoes. Bosses and recursive summons are excluded.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:reinforcement_summon", "parameters": { "entity_tag": "minecraft:skeletons" } }
+{"type": "worldawakened:reinforcement_summon", "parameters": {"entity": "minecraft:husk"}}
 ```
 
 ## `summon_cooldown`
@@ -1249,26 +1185,16 @@ Applies `reinforcement_summon` behavior to a named mutation definition in `mob_m
 **Category:** `Summon / spawn`
 
 **Purpose:**
-Applies `summon_cooldown` behavior to a named mutation definition in `mob_mutators`.
-
-**Typical Uses:**
-- Combine into named elite archetypes, invasion variants, or boss-adjacent mutation presets.
-- Fits `Summon / spawn`-focused preset compositions.
+Sets the interval for `reinforcement_summon` in the same named mutation. Failed attempts wait before retrying.
 
 **Parameters:**
-- `seconds` (number, expected `> 0`).
+`seconds` from 1 through 3600.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Requires `reinforcement_summon`; otherwise composition is invalid.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:summon_cooldown", "parameters": { "seconds": 12.0 } }
+{"type": "worldawakened:summon_cooldown", "parameters": {"seconds": 12}}
 ```
 
 ## `summon_cap`
@@ -1276,26 +1202,16 @@ Applies `summon_cooldown` behavior to a named mutation definition in `mob_mutato
 **Category:** `Summon / spawn`
 
 **Purpose:**
-Applies `summon_cap` behavior to a named mutation definition in `mob_mutators`.
-
-**Typical Uses:**
-- Combine into named elite archetypes, invasion variants, or boss-adjacent mutation presets.
-- Fits `Summon / spawn`-focused preset compositions.
+Limits successful reinforcements over the caster's lifetime. Requires `reinforcement_summon` in the same named mutation.
 
 **Parameters:**
-- `max` (integer, expected `>= 1`).
+Integer `max` from 1 through 16.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Requires `reinforcement_summon`; otherwise composition is invalid.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:summon_cap", "parameters": { "max": 3 } }
+{"type": "worldawakened:summon_cap", "parameters": {"max": 3}}
 ```
 
 ## `summon_entity_table`
@@ -1310,7 +1226,7 @@ Applies `summon_entity_table` behavior to a named mutation definition in `mob_mu
 - Fits `Summon / spawn`-focused preset compositions.
 
 **Parameters:**
-- Intended shape: `table` (`ResourceLocation`) and/or weighted summon entries.
+- Intended shape: `table` (`Identifier`) and/or weighted summon entries.
 - **Schema status:** Initial design target; final table schema is not implemented yet.
 
 **Defaults / Notes:**
@@ -1330,27 +1246,16 @@ Applies `summon_entity_table` behavior to a named mutation definition in `mob_mu
 **Category:** `Summon / spawn`
 
 **Purpose:**
-Applies `death_spawn` behavior to a named mutation definition in `mob_mutators`.
-
-**Typical Uses:**
-- Combine into named elite archetypes, invasion variants, or boss-adjacent mutation presets.
-- Fits `Summon / spawn`-focused preset compositions.
+On death, attempts one extra mob independently of the reinforcement cap.
 
 **Parameters:**
-- At least one of `entity` or `entity_tag`.
-- Additional spawn tuning keys are optional and component-specific.
+Exactly one `entity` ID or `entity_tag`. The resolved mob type persists. Spawn checks include game rules, loaded terrain, lighting and mod vetoes. Bosses and recursive summons are excluded.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:death_spawn", "parameters": { "entity_tag": "minecraft:skeletons" } }
+{"type": "worldawakened:death_spawn", "parameters": {"entity": "minecraft:husk"}}
 ```
 
 ## `phase_spawn`
@@ -1387,27 +1292,16 @@ Applies `phase_spawn` behavior to a named mutation definition in `mob_mutators`.
 **Category:** `Mobility`
 
 **Purpose:**
-Applies `burst_movement` behavior to a named mutation definition in `mob_mutators`.
-
-**Typical Uses:**
-- Combine into named elite archetypes, invasion variants, or boss-adjacent mutation presets.
-- Fits `Mobility`-focused preset compositions.
+Pushes a grounded mob horizontally toward a visible target 3 to 12 blocks away, within two blocks vertically. Cooldown is 80 ticks.
 
 **Parameters:**
-- `amount` (number).
-- Flat additive scalar unless component-specific behavior states otherwise.
+Positive `amount` up to 2.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:burst_movement", "parameters": { "amount": 1.0 } }
+{"type": "worldawakened:burst_movement", "parameters": {"amount": 0.6}}
 ```
 
 ## `short_dash`
@@ -1529,27 +1423,16 @@ Applies `water_chase_behavior` behavior to a named mutation definition in `mob_m
 **Category:** `Projectile / ranged`
 
 **Purpose:**
-Applies `projectile_modifier` behavior to a named mutation definition in `mob_mutators`.
-
-**Typical Uses:**
-- Combine into named elite archetypes, invasion variants, or boss-adjacent mutation presets.
-- Fits `Projectile / ranged`-focused preset compositions.
+Increases outgoing damage tagged `#minecraft:is_projectile`. The mob must already have a ranged attack.
 
 **Parameters:**
-- No currently required keys in validator; component uses open parameter object.
-- Use explicit named keys in authored content and validate in future schema revisions.
+Optional positive `amount` up to 2, default 0.25. The only supported `mode` is `default`.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:projectile_modifier", "parameters": { "mode": "default" } }
+{"type": "worldawakened:projectile_modifier", "parameters": {"amount": 0.25}}
 ```
 
 ## `projectile_split`
@@ -1671,26 +1554,16 @@ Applies `projectile_tracking_partial` behavior to a named mutation definition in
 **Category:** `Elemental`
 
 **Purpose:**
-Applies `fire_package` behavior to a named mutation definition in `mob_mutators`.
-
-**Typical Uses:**
-- Combine into named elite archetypes, invasion variants, or boss-adjacent mutation presets.
-- Fits `Elemental`-focused preset compositions.
+Ignites a surviving target for three seconds on a successful hit.
 
 **Parameters:**
-- No required parameters in current validators.
+No parameters.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Incompatible with `frost_package`, `lightning_package`, and `poison_package` in current registry rules.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:fire_package" }
+{"type": "worldawakened:fire_package"}
 ```
 
 ## `frost_package`
@@ -1698,26 +1571,16 @@ Applies `fire_package` behavior to a named mutation definition in `mob_mutators`
 **Category:** `Elemental`
 
 **Purpose:**
-Applies `frost_package` behavior to a named mutation definition in `mob_mutators`.
-
-**Typical Uses:**
-- Combine into named elite archetypes, invasion variants, or boss-adjacent mutation presets.
-- Fits `Elemental`-focused preset compositions.
+Applies Slowness II for three seconds on a successful hit.
 
 **Parameters:**
-- No required parameters in current validators.
+No parameters.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Incompatible with `fire_package`, `lightning_package`, and `poison_package` in current registry rules.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:frost_package" }
+{"type": "worldawakened:frost_package"}
 ```
 
 ## `lightning_package`
@@ -1725,26 +1588,16 @@ Applies `frost_package` behavior to a named mutation definition in `mob_mutators
 **Category:** `Elemental`
 
 **Purpose:**
-Applies `lightning_package` behavior to a named mutation definition in `mob_mutators`.
-
-**Typical Uses:**
-- Combine into named elite archetypes, invasion variants, or boss-adjacent mutation presets.
-- Fits `Elemental`-focused preset compositions.
+Adds two points of damage and electrical sparks. Spawns no lightning entity.
 
 **Parameters:**
-- No required parameters in current validators.
+No parameters.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Incompatible with `fire_package`, `frost_package`, and `poison_package` in current registry rules.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:lightning_package" }
+{"type": "worldawakened:lightning_package"}
 ```
 
 ## `poison_package`
@@ -1752,26 +1605,16 @@ Applies `lightning_package` behavior to a named mutation definition in `mob_muta
 **Category:** `Elemental`
 
 **Purpose:**
-Applies `poison_package` behavior to a named mutation definition in `mob_mutators`.
-
-**Typical Uses:**
-- Combine into named elite archetypes, invasion variants, or boss-adjacent mutation presets.
-- Fits `Elemental`-focused preset compositions.
+Applies Poison I for four seconds on a successful hit.
 
 **Parameters:**
-- No required parameters in current validators.
+No parameters.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Incompatible with `fire_package`, `frost_package`, and `lightning_package` in current registry rules.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:poison_package" }
+{"type": "worldawakened:poison_package"}
 ```
 
 ## `void_package`
@@ -1808,27 +1651,16 @@ Applies `void_package` behavior to a named mutation definition in `mob_mutators`
 **Category:** `Aura / retaliation / death`
 
 **Purpose:**
-Applies `damage_aura` behavior to a named mutation definition in `mob_mutators`.
-
-**Typical Uses:**
-- Combine into named elite archetypes, invasion variants, or boss-adjacent mutation presets.
-- Fits `Aura / retaliation / death`-focused preset compositions.
+Every 40 ticks an aggressive mob warns up to eight visible players within three blocks. After 12 ticks only those still eligible, visible and in range take damage.
 
 **Parameters:**
-- `amount` (number).
-- Flat additive scalar unless component-specific behavior states otherwise.
+Positive `amount` up to 20.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:damage_aura", "parameters": { "amount": 1.0 } }
+{"type": "worldawakened:damage_aura", "parameters": {"amount": 2}}
 ```
 
 ## `slow_aura`
@@ -2005,27 +1837,16 @@ Applies `death_cloud` behavior to a named mutation definition in `mob_mutators`.
 **Category:** `Aura / retaliation / death`
 
 **Purpose:**
-Applies `retaliation_thorns` behavior to a named mutation definition in `mob_mutators`.
-
-**Typical Uses:**
-- Combine into named elite archetypes, invasion variants, or boss-adjacent mutation presets.
-- Fits `Aura / retaliation / death`-focused preset compositions.
+Returns damage to the attacker after a successful direct melee hit. Reactive damage cannot trigger another retaliation.
 
 **Parameters:**
-- `amount` (number).
-- Flat additive scalar unless component-specific behavior states otherwise.
+Positive `amount` up to 20.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:retaliation_thorns", "parameters": { "amount": 1.0 } }
+{"type": "worldawakened:retaliation_thorns", "parameters": {"amount": 2}}
 ```
 
 ## `retaliation_burst`
@@ -2099,8 +1920,8 @@ Applies `nameplate_style` behavior to a named mutation definition in `mob_mutato
 
 **Parameters:**
 - Exactly one of:
-  - `particle` (`ResourceLocation`) for a registered simple particle type such as `minecraft:flame`
-  - `effect` (`ResourceLocation`) for a registered mob effect visual such as `minecraft:strength`
+  - `particle` (`Identifier`) for a registered simple particle type such as `minecraft:flame`
+  - `effect` (`Identifier`) for a registered mob effect visual such as `minecraft:strength`
 - Optional:
   - `count` (integer, `1..32`)
   - `offset_x` (number, `0..4`)
@@ -2184,7 +2005,7 @@ Applies `effect_particles` behavior to a named mutation definition in `mob_mutat
 - Fits `Presentation`-focused preset compositions.
 
 **Parameters:**
-- `effect_type` (`ResourceLocation`, required): registered vanilla mob-effect ID used only for the particle visual.
+- `effect_type` (`Identifier`, required): registered vanilla mob-effect ID used only for the particle visual.
 - `color` (`string`, optional): hex RGB in `#RRGGBB` form. When present, overrides the default effect particle color.
 - `count` (`integer`, optional): particle count per emission tick. Range `1..32`. Default `4`.
 - `interval_ticks` (`integer`, optional): emission cadence in ticks. Range `1..200`. Default `12`.
@@ -2227,7 +2048,7 @@ Applies `ambient_particles` behavior to a named mutation definition in `mob_muta
 - Fits `Presentation`-focused preset compositions.
 
 **Parameters:**
-- `particle` (`ResourceLocation`, required): registered simple particle type ID.
+- `particle` (`Identifier`, required): registered simple particle type ID.
 - `color` (`string`, optional): hex RGB in `#RRGGBB` form; used by particles requiring color data (for example `minecraft:dust`).
 - `size` (`number`, optional): particle scale for particles requiring size data (for example `minecraft:dust`). Range `0.01..4.0`. Default `1.0`.
 - `count` (`integer`, optional): particle count per emission tick. Range `1..32`. Default `4`.
@@ -2279,7 +2100,7 @@ Applies `ambient_sound_loop` behavior to a named mutation definition in `mob_mut
 - Fits `Presentation`-focused preset compositions.
 
 **Parameters:**
-- Intended keys: `sound` (`ResourceLocation`) with optional `volume`/`pitch`.
+- Intended keys: `sound` (`Identifier`) with optional `volume`/`pitch`.
 - **Schema status:** Initial design target.
 
 **Defaults / Notes:**
@@ -2573,27 +2394,16 @@ Applies `fire_resistance_passive` behavior to a named ascension reward definitio
 **Category:** `Survival / mitigation`
 
 **Purpose:**
-Applies `fall_damage_reduction` behavior to a named ascension reward definition in `ascension_rewards`.
-
-**Typical Uses:**
-- Combine into permanent player reward identities selected through ascension offers.
-- Fits `Survival / mitigation`-focused preset compositions.
+Reduces damage tagged `#minecraft:is_fall` after typed resistance.
 
 **Parameters:**
-- `amount` (number).
-- Flat additive scalar unless component-specific behavior states otherwise.
+Fraction `amount` above zero through 1.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:fall_damage_reduction", "parameters": { "amount": 1.0 } }
+{"type": "worldawakened:fall_damage_reduction", "parameters": {"amount": 0.25}}
 ```
 
 ## `debuff_resistance`
@@ -2601,27 +2411,16 @@ Applies `fall_damage_reduction` behavior to a named ascension reward definition 
 **Category:** `Survival / mitigation`
 
 **Purpose:**
-Applies `debuff_resistance` behavior to a named ascension reward definition in `ascension_rewards`.
-
-**Typical Uses:**
-- Combine into permanent player reward identities selected through ascension offers.
-- Fits `Survival / mitigation`-focused preset compositions.
+Rolls once per incoming harmful effect to reject it before application.
 
 **Parameters:**
-- `amount` (number).
-- Flat additive scalar unless component-specific behavior states otherwise.
+Chance `amount` above zero through 1.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:debuff_resistance", "parameters": { "amount": 1.0 } }
+{"type": "worldawakened:debuff_resistance", "parameters": {"amount": 0.25}}
 ```
 
 ## `damage_type_resistance`
@@ -2629,27 +2428,16 @@ Applies `debuff_resistance` behavior to a named ascension reward definition in `
 **Category:** `Survival / mitigation`
 
 **Purpose:**
-Applies `damage_type_resistance` behavior to a named ascension reward definition in `ascension_rewards`.
-
-**Typical Uses:**
-- Combine into permanent player reward identities selected through ascension offers.
-- Fits `Survival / mitigation`-focused preset compositions.
+Reduces matching incoming damage. Damage that bypasses invulnerability is excluded.
 
 **Parameters:**
-- `damage_type` (`namespace:path` string, non-blank).
-- Optional amount/ratio keys are component-specific and must be validator-backed.
+A registered `damage_type` ID or #tag. Optional `amount` above zero through 1, default 0.25.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:damage_type_resistance", "parameters": { "damage_type": "minecraft:fire" } }
+{"type": "worldawakened:damage_type_resistance", "parameters": {"damage_type": "#minecraft:is_fire", "amount": 0.25}}
 ```
 
 ## `healing_efficiency_bonus`
@@ -2657,27 +2445,16 @@ Applies `damage_type_resistance` behavior to a named ascension reward definition
 **Category:** `Survival / mitigation`
 
 **Purpose:**
-Applies `healing_efficiency_bonus` behavior to a named ascension reward definition in `ascension_rewards`.
-
-**Typical Uses:**
-- Combine into permanent player reward identities selected through ascension offers.
-- Fits `Survival / mitigation`-focused preset compositions.
+Increases healing received. A value of 0.25 adds 25%.
 
 **Parameters:**
-- `amount` (number).
-- Flat additive scalar unless component-specific behavior states otherwise.
+Positive `amount` up to 10.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:healing_efficiency_bonus", "parameters": { "amount": 1.0 } }
+{"type": "worldawakened:healing_efficiency_bonus", "parameters": {"amount": 0.25}}
 ```
 
 ## `extra_revival_buffer`
@@ -2685,27 +2462,16 @@ Applies `healing_efficiency_bonus` behavior to a named ascension reward definiti
 **Category:** `Survival / mitigation`
 
 **Purpose:**
-Applies `extra_revival_buffer` behavior to a named ascension reward definition in `ascension_rewards`.
-
-**Typical Uses:**
-- Combine into permanent player reward identities selected through ascension offers.
-- Fits `Survival / mitigation`-focused preset compositions.
+Adds health points to a successful death-protection item revival. A totem is still consumed normally.
 
 **Parameters:**
-- `amount` (number).
-- Flat additive scalar unless component-specific behavior states otherwise.
+Positive `amount` up to 20.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:extra_revival_buffer", "parameters": { "amount": 1.0 } }
+{"type": "worldawakened:extra_revival_buffer", "parameters": {"amount": 4}}
 ```
 
 ## `environmental_resistance`
@@ -2743,27 +2509,16 @@ Applies `environmental_resistance` behavior to a named ascension reward definiti
 **Category:** `Mobility / utility`
 
 **Purpose:**
-Applies `step_height_bonus` behavior to a named ascension reward definition in `ascension_rewards`.
-
-**Typical Uses:**
-- Combine into permanent player reward identities selected through ascension offers.
-- Fits `Mobility / utility`-focused preset compositions.
+Adds blocks to step height.
 
 **Parameters:**
-- `amount` (number).
-- Flat additive scalar unless component-specific behavior states otherwise.
+Positive `amount` up to 4.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:step_height_bonus", "parameters": { "amount": 1.0 } }
+{"type": "worldawakened:step_height_bonus", "parameters": {"amount": 0.5}}
 ```
 
 ## `sprint_efficiency`
@@ -2771,27 +2526,16 @@ Applies `step_height_bonus` behavior to a named ascension reward definition in `
 **Category:** `Mobility / utility`
 
 **Purpose:**
-Applies `sprint_efficiency` behavior to a named ascension reward definition in `ascension_rewards`.
-
-**Typical Uses:**
-- Combine into permanent player reward identities selected through ascension offers.
-- Fits `Mobility / utility`-focused preset compositions.
+Reduces exhaustion from sprint distance and sprint jumps. Other hunger costs stay unchanged.
 
 **Parameters:**
-- `amount` (number).
-- Flat additive scalar unless component-specific behavior states otherwise.
+Fraction `amount` above zero through 1.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:sprint_efficiency", "parameters": { "amount": 1.0 } }
+{"type": "worldawakened:sprint_efficiency", "parameters": {"amount": 0.25}}
 ```
 
 ## `jump_bonus`
@@ -2799,27 +2543,16 @@ Applies `sprint_efficiency` behavior to a named ascension reward definition in `
 **Category:** `Mobility / utility`
 
 **Purpose:**
-Applies `jump_bonus` behavior to a named ascension reward definition in `ascension_rewards`.
-
-**Typical Uses:**
-- Combine into permanent player reward identities selected through ascension offers.
-- Fits `Mobility / utility`-focused preset compositions.
+Adds to the jump strength attribute in native units.
 
 **Parameters:**
-- `amount` (number).
-- Flat additive scalar unless component-specific behavior states otherwise.
+Fraction `amount` above zero through 1.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:jump_bonus", "parameters": { "amount": 1.0 } }
+{"type": "worldawakened:jump_bonus", "parameters": {"amount": 0.1}}
 ```
 
 ## `water_mobility_bonus`
@@ -2827,27 +2560,16 @@ Applies `jump_bonus` behavior to a named ascension reward definition in `ascensi
 **Category:** `Mobility / utility`
 
 **Purpose:**
-Applies `water_mobility_bonus` behavior to a named ascension reward definition in `ascension_rewards`.
-
-**Typical Uses:**
-- Combine into permanent player reward identities selected through ascension offers.
-- Fits `Mobility / utility`-focused preset compositions.
+Adds to water movement efficiency, subject to the native attribute limit.
 
 **Parameters:**
-- `amount` (number).
-- Flat additive scalar unless component-specific behavior states otherwise.
+Fraction `amount` above zero through 1.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:water_mobility_bonus", "parameters": { "amount": 1.0 } }
+{"type": "worldawakened:water_mobility_bonus", "parameters": {"amount": 0.25}}
 ```
 
 ## `night_vision_passive`
@@ -2888,26 +2610,16 @@ Applies `night_vision_passive` behavior to a named ascension reward definition i
 **Category:** `Mobility / utility`
 
 **Purpose:**
-Applies `hostile_wall_sense` behavior to a named ascension reward definition in `ascension_rewards`.
-
-**Typical Uses:**
-- Combine into permanent player reward identities selected through ascension offers.
-- Fits `Mobility / utility`-focused preset compositions.
+Shows nearby non-allied hostile mobs in red through walls. Only the owner sees the outline.
 
 **Parameters:**
-- No required parameters in current validators.
+No parameters.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:hostile_wall_sense" }
+{"type": "worldawakened:hostile_wall_sense"}
 ```
 
 ## `loot_detection`
@@ -2915,26 +2627,16 @@ Applies `hostile_wall_sense` behavior to a named ascension reward definition in 
 **Category:** `Mobility / utility`
 
 **Purpose:**
-Applies `loot_detection` behavior to a named ascension reward definition in `ascension_rewards`.
-
-**Typical Uses:**
-- Combine into permanent player reward identities selected through ascension offers.
-- Fits `Mobility / utility`-focused preset compositions.
+Points to the nearest unopened loot-table container within 12 blocks. Does not reveal contents or roll the loot table.
 
 **Parameters:**
-- No required parameters in current validators.
+No parameters.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:loot_detection" }
+{"type": "worldawakened:loot_detection"}
 ```
 
 ## `structure_detection_hint`
@@ -2972,27 +2674,16 @@ Applies `structure_detection_hint` behavior to a named ascension reward definiti
 **Category:** `Combat`
 
 **Purpose:**
-Applies `crit_bonus` behavior to a named ascension reward definition in `ascension_rewards`.
-
-**Typical Uses:**
-- Combine into permanent player reward identities selected through ascension offers.
-- Fits `Combat`-focused preset compositions.
+Adds to the damage multiplier of a successful melee critical hit. A 0.25 bonus raises 1.5 to 1.75.
 
 **Parameters:**
-- `amount` (number).
-- Flat additive scalar unless component-specific behavior states otherwise.
+Fraction `amount` above zero through 1.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:crit_bonus", "parameters": { "amount": 1.0 } }
+{"type": "worldawakened:crit_bonus", "parameters": {"amount": 0.25}}
 ```
 
 ## `attack_reach_bonus`
@@ -3000,27 +2691,16 @@ Applies `crit_bonus` behavior to a named ascension reward definition in `ascensi
 **Category:** `Combat`
 
 **Purpose:**
-Applies `attack_reach_bonus` behavior to a named ascension reward definition in `ascension_rewards`.
-
-**Typical Uses:**
-- Combine into permanent player reward identities selected through ascension offers.
-- Fits `Combat`-focused preset compositions.
+Adds blocks to normal entity interaction range, including attacks. Explicit item attack ranges may override it.
 
 **Parameters:**
-- `amount` (number).
-- Flat additive scalar unless component-specific behavior states otherwise.
+Positive `amount` up to 6.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:attack_reach_bonus", "parameters": { "amount": 1.0 } }
+{"type": "worldawakened:attack_reach_bonus", "parameters": {"amount": 0.5}}
 ```
 
 ## `on_hit_effect_passive`
@@ -3028,27 +2708,16 @@ Applies `attack_reach_bonus` behavior to a named ascension reward definition in 
 **Category:** `Combat`
 
 **Purpose:**
-Applies `on_hit_effect_passive` behavior to a named ascension reward definition in `ascension_rewards`.
-
-**Typical Uses:**
-- Combine into permanent player reward identities selected through ascension offers.
-- Fits `Combat`-focused preset compositions.
+Applies a registered effect on a melee, mace or projectile hit that takes health.
 
 **Parameters:**
-- `effect` (`namespace:path` string, non-blank).
-- Optional duration/amplifier keys are component-specific.
+Required `effect` ID. Optional `chance` above zero through 1 (default 1), `duration_ticks` 1 to 12000 (default 100), `amplifier` 0 to 255 (default 0, at most 8 for instant effects).
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:on_hit_effect_passive", "parameters": { "effect": "minecraft:slowness" } }
+{"type": "worldawakened:on_hit_effect_passive", "parameters": {"effect": "minecraft:slowness", "duration_ticks": 60, "chance": 0.25}}
 ```
 
 ## `life_steal_minor`
@@ -3056,27 +2725,16 @@ Applies `on_hit_effect_passive` behavior to a named ascension reward definition 
 **Category:** `Combat`
 
 **Purpose:**
-Applies `life_steal_minor` behavior to a named ascension reward definition in `ascension_rewards`.
-
-**Typical Uses:**
-- Combine into permanent player reward identities selected through ascension offers.
-- Fits `Combat`-focused preset compositions.
+Heals a fraction of actual health damage dealt on a melee, mace or projectile hit. Overkill is excluded.
 
 **Parameters:**
-- `amount` (number).
-- Flat additive scalar unless component-specific behavior states otherwise.
+Fraction `amount` above zero through 1.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:life_steal_minor", "parameters": { "amount": 1.0 } }
+{"type": "worldawakened:life_steal_minor", "parameters": {"amount": 0.05}}
 ```
 
 ## `execution_bonus`
@@ -3197,27 +2855,16 @@ Applies `elemental_affinity` behavior to a named ascension reward definition in 
 **Category:** `Progression / rewards`
 
 **Purpose:**
-Applies `xp_gain_bonus` behavior to a named ascension reward definition in `ascension_rewards`.
-
-**Typical Uses:**
-- Combine into permanent player reward identities selected through ascension offers.
-- Fits `Progression / rewards`-focused preset compositions.
+Scales positive experience point grants. Fractional points carry until reward reconciliation.
 
 **Parameters:**
-- `amount` (number).
-- Flat additive scalar unless component-specific behavior states otherwise.
+Positive `amount` up to 10.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:xp_gain_bonus", "parameters": { "amount": 1.0 } }
+{"type": "worldawakened:xp_gain_bonus", "parameters": {"amount": 0.1}}
 ```
 
 ## `loot_quality_bonus`
@@ -3225,27 +2872,16 @@ Applies `xp_gain_bonus` behavior to a named ascension reward definition in `asce
 **Category:** `Progression / rewards`
 
 **Purpose:**
-Applies `loot_quality_bonus` behavior to a named ascension reward definition in `ascension_rewards`.
-
-**Typical Uses:**
-- Combine into permanent player reward identities selected through ascension offers.
-- Fits `Progression / rewards`-focused preset compositions.
+Raises the chance of an additive World Awakened item reward for the killer or chest opener. A bonus of 0.25 changes a 20% chance to 25%.
 
 **Parameters:**
-- `amount` (number).
-- Flat additive scalar unless component-specific behavior states otherwise.
+Fraction `amount` above zero through 1.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:loot_quality_bonus", "parameters": { "amount": 1.0 } }
+{"type": "worldawakened:loot_quality_bonus", "parameters": {"amount": 0.25}}
 ```
 
 ## `invasion_reward_bonus`
@@ -3253,27 +2889,16 @@ Applies `loot_quality_bonus` behavior to a named ascension reward definition in 
 **Category:** `Progression / rewards`
 
 **Purpose:**
-Applies `invasion_reward_bonus` behavior to a named ascension reward definition in `ascension_rewards`.
-
-**Typical Uses:**
-- Combine into permanent player reward identities selected through ascension offers.
-- Fits `Progression / rewards`-focused preset compositions.
+During active pressure, raises the eligible killer's additive item chance and positive kill XP. No timeout or warning payout.
 
 **Parameters:**
-- `amount` (number).
-- Flat additive scalar unless component-specific behavior states otherwise.
+Fraction `amount` above zero through 1.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:invasion_reward_bonus", "parameters": { "amount": 1.0 } }
+{"type": "worldawakened:invasion_reward_bonus", "parameters": {"amount": 0.25}}
 ```
 
 ## `mutation_resistance_bonus`
@@ -3281,27 +2906,16 @@ Applies `invasion_reward_bonus` behavior to a named ascension reward definition 
 **Category:** `Progression / rewards`
 
 **Purpose:**
-Applies `mutation_resistance_bonus` behavior to a named ascension reward definition in `ascension_rewards`.
-
-**Typical Uses:**
-- Combine into permanent player reward identities selected through ascension offers.
-- Fits `Progression / rewards`-focused preset compositions.
+Reduces incoming damage attributed to mutated mobs, including projectiles.
 
 **Parameters:**
-- `amount` (number).
-- Flat additive scalar unless component-specific behavior states otherwise.
+Fraction `amount` above zero through 1.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:mutation_resistance_bonus", "parameters": { "amount": 1.0 } }
+{"type": "worldawakened:mutation_resistance_bonus", "parameters": {"amount": 0.25}}
 ```
 
 ## `boss_reward_bonus`
@@ -3367,26 +2981,16 @@ Applies `invasion_warning_bonus` behavior to a named ascension reward definition
 **Category:** `World/event utility`
 
 **Purpose:**
-Applies `elite_detection` behavior to a named ascension reward definition in `ascension_rewards`.
-
-**Typical Uses:**
-- Combine into permanent player reward identities selected through ascension offers.
-- Fits `World/event utility`-focused preset compositions.
+Outlines nearby mutated mobs in gold. Gold takes priority over the red hostile outline.
 
 **Parameters:**
-- No required parameters in current validators.
+No parameters.
 
-**Defaults / Notes:**
-- **Status:** `implemented`.
-- Component entry defaults: `enabled=true`, `priority=0`, `parameters={}`.
-- Component-level conditions/conflicts use `conditions`, `exclusions`, and `conflicts_with` in current v1 codecs.
-
-**Compatibility Notes:**
-- Duplicates are rejected unless the component type explicitly allows duplicates.
+**Status:** `implemented`
 
 **Example Snippet:**
 ```json
-{ "type": "worldawakened:elite_detection" }
+{"type": "worldawakened:elite_detection"}
 ```
 
 ## `rare_drop_ping`

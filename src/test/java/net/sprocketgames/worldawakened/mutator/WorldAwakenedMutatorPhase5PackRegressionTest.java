@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import com.google.gson.JsonElement;
@@ -26,8 +27,9 @@ import com.mojang.serialization.JsonOps;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
+import net.sprocketgames.worldawakened.VanillaItemTestSupport;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -48,6 +50,11 @@ import net.sprocketgames.worldawakened.progression.WorldAwakenedStageService;
 import net.sprocketgames.worldawakened.spawning.selector.WorldAwakenedDataDrivenBossClassifier;
 
 class WorldAwakenedMutatorPhase5PackRegressionTest extends WorldAwakenedMutatorTestSupport {
+    @BeforeAll
+    static void bindItemComponents() {
+        VanillaItemTestSupport.registries();
+    }
+
     private static final Path PHASE5_PACK_ROOT = resolvePhase5PackRoot();
 
     @Test
@@ -86,9 +93,9 @@ class WorldAwakenedMutatorPhase5PackRegressionTest extends WorldAwakenedMutatorT
         WorldAwakenedMutatorService service = new WorldAwakenedMutatorService(datapackService, stageService);
 
         ServerLevel level = mock(ServerLevel.class);
-        ResourceKey<Level> overworld = ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse("minecraft:overworld"));
+        ResourceKey<Level> overworld = ResourceKey.create(Registries.DIMENSION, Identifier.parse("minecraft:overworld"));
         when(level.dimension()).thenReturn(overworld);
-        when(level.getDayTime()).thenReturn(0L);
+        when(level.getOverworldClockTime()).thenReturn(0L);
         when(level.getGameTime()).thenReturn(1200L);
         Holder<Biome> biomeHolder = mock(Holder.class);
         when(biomeHolder.unwrapKey()).thenReturn(Optional.empty());
@@ -111,8 +118,8 @@ class WorldAwakenedMutatorPhase5PackRegressionTest extends WorldAwakenedMutatorT
                 service.onMobSpawn(level, skeleton, WorldAwakenedMobSpawnOrigin.OTHER);
 
         assertTrue(result.selectedPoolId().isPresent(), "expected skeleton pool to be selected");
-        assertEquals(ResourceLocation.parse("wa_p5_test:skeleton_pool"), result.selectedPoolId().get());
-        assertEquals(List.of(ResourceLocation.parse("wa_p5_test:skeleton_guard")), result.selectedMutatorIds());
+        assertEquals(Identifier.parse("wa_p5_test:skeleton_pool"), result.selectedPoolId().get());
+        assertEquals(List.of(Identifier.parse("wa_p5_test:skeleton_guard")), result.selectedMutatorIds());
         assertTrue(result.liveApplied(), "expected at least one mutation component to apply");
         assertTrue(
                 persistentData.contains(WorldAwakenedMutationProvenance.WA_MUTATION_SOURCE_POOL),

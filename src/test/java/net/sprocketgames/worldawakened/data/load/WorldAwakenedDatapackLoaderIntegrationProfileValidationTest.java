@@ -5,14 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.definition.IntegrationProfileDefinition;
 import net.sprocketgames.worldawakened.data.definition.StageDefinition;
 import net.sprocketgames.worldawakened.data.definition.StageUnlockPolicy;
@@ -120,9 +119,9 @@ class WorldAwakenedDatapackLoaderIntegrationProfileValidationTest {
                 List.of(), Optional.empty(), Optional.empty(), StageUnlockPolicy.CUMULATIVE, false);
     }
 
-    private static ResourceLocation id(String value) {
+    private static Identifier id(String value) {
         String[] parts = value.split(":", 2);
-        return ResourceLocation.fromNamespaceAndPath(parts[0], parts[1]);
+        return Identifier.fromNamespaceAndPath(parts[0], parts[1]);
     }
 
     private static JsonElement node(String json) {

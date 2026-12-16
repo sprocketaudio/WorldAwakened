@@ -8,12 +8,12 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.codec.WorldAwakenedJsonCodecs;
 
 public record AscensionRewardDefinition(
         int schemaVersion,
-        ResourceLocation id,
+        Identifier id,
         boolean enabled,
         List<AscensionComponentDefinition> components,
         RewardPresentation presentation,

@@ -3,7 +3,7 @@
   "id": "worldawakened:defaults/steady_stance",
   "display_name": { "translate": "ascension_reward.worldawakened.defaults.steady_stance" },
   "description": { "translate": "ascension_reward.worldawakened.defaults.steady_stance.desc" },
-  "icon": { "item": "minecraft:shield" },
+  "icon": { "texture": "worldawakened:textures/gui/ascension/default/icons/steady_stance.png" },
   "enabled": true,
   "components": [
     { "type": "worldawakened:knockback_resistance_bonus", "parameters": { "amount": 0.08 } }

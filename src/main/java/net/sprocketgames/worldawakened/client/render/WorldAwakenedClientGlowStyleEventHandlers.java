@@ -1,13 +1,19 @@
 package net.sprocketgames.worldawakened.client.render;
 
+import com.google.common.reflect.TypeToken;
+
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.entity.EntityRenderer;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.world.entity.Entity;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.client.renderstate.RegisterRenderStateModifiersEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 
 public final class WorldAwakenedClientGlowStyleEventHandlers {
-    public void onRenderLevelStage(RenderLevelStageEvent event) {
-        WorldAwakenedClientGlowStyleService.renderGlowStyles(event);
+    public void onRegisterRenderStateModifiers(RegisterRenderStateModifiersEvent event) {
+        event.registerEntityModifier(new TypeToken<EntityRenderer<Entity, EntityRenderState>>() {},
+                WorldAwakenedClientGlowStyleService::applyGlowStyle);
     }
 
     public void onEntityLeaveLevel(EntityLeaveLevelEvent event) {

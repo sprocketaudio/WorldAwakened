@@ -2,13 +2,13 @@ package net.sprocketgames.worldawakened.progression;
 
 import java.util.Optional;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 public record WorldAwakenedStageMutationResult(
         WorldAwakenedStageMutationStatus status,
-        ResourceLocation requestedStageId,
-        Optional<ResourceLocation> resolvedStageId,
-        Optional<ResourceLocation> replacedStageId,
+        Identifier requestedStageId,
+        Optional<Identifier> resolvedStageId,
+        Optional<Identifier> replacedStageId,
         String message) {
     public WorldAwakenedStageMutationResult {
         resolvedStageId = resolvedStageId == null ? Optional.empty() : resolvedStageId;
@@ -17,9 +17,9 @@ public record WorldAwakenedStageMutationResult(
     }
 
     public static WorldAwakenedStageMutationResult unlocked(
-            ResourceLocation requestedStageId,
-            ResourceLocation resolvedStageId,
-            Optional<ResourceLocation> replacedStageId,
+            Identifier requestedStageId,
+            Identifier resolvedStageId,
+            Optional<Identifier> replacedStageId,
             String message) {
         return new WorldAwakenedStageMutationResult(
                 WorldAwakenedStageMutationStatus.UNLOCKED,
@@ -30,8 +30,8 @@ public record WorldAwakenedStageMutationResult(
     }
 
     public static WorldAwakenedStageMutationResult alreadyUnlocked(
-            ResourceLocation requestedStageId,
-            ResourceLocation resolvedStageId,
+            Identifier requestedStageId,
+            Identifier resolvedStageId,
             String message) {
         return new WorldAwakenedStageMutationResult(
                 WorldAwakenedStageMutationStatus.ALREADY_UNLOCKED,
@@ -42,8 +42,8 @@ public record WorldAwakenedStageMutationResult(
     }
 
     public static WorldAwakenedStageMutationResult locked(
-            ResourceLocation requestedStageId,
-            ResourceLocation resolvedStageId,
+            Identifier requestedStageId,
+            Identifier resolvedStageId,
             String message) {
         return new WorldAwakenedStageMutationResult(
                 WorldAwakenedStageMutationStatus.LOCKED,
@@ -54,8 +54,8 @@ public record WorldAwakenedStageMutationResult(
     }
 
     public static WorldAwakenedStageMutationResult alreadyLocked(
-            ResourceLocation requestedStageId,
-            ResourceLocation resolvedStageId,
+            Identifier requestedStageId,
+            Identifier resolvedStageId,
             String message) {
         return new WorldAwakenedStageMutationResult(
                 WorldAwakenedStageMutationStatus.ALREADY_LOCKED,
@@ -66,8 +66,8 @@ public record WorldAwakenedStageMutationResult(
     }
 
     public static WorldAwakenedStageMutationResult blocked(
-            ResourceLocation requestedStageId,
-            Optional<ResourceLocation> resolvedStageId,
+            Identifier requestedStageId,
+            Optional<Identifier> resolvedStageId,
             String message) {
         return new WorldAwakenedStageMutationResult(
                 WorldAwakenedStageMutationStatus.BLOCKED,
@@ -78,7 +78,7 @@ public record WorldAwakenedStageMutationResult(
     }
 
     public static WorldAwakenedStageMutationResult invalid(
-            ResourceLocation requestedStageId,
+            Identifier requestedStageId,
             String message) {
         return new WorldAwakenedStageMutationResult(
                 WorldAwakenedStageMutationStatus.INVALID,

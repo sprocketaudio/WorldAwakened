@@ -27,7 +27,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -138,9 +138,9 @@ class WorldAwakenedMutatorMutationChanceTest extends WorldAwakenedMutatorTestSup
 
     private static ServerLevel mockLevel(long gameTime) {
         ServerLevel level = mock(ServerLevel.class);
-        ResourceKey<Level> overworld = ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse("minecraft:overworld"));
+        ResourceKey<Level> overworld = ResourceKey.create(Registries.DIMENSION, Identifier.parse("minecraft:overworld"));
         when(level.dimension()).thenReturn(overworld);
-        when(level.getDayTime()).thenReturn(0L);
+        when(level.getOverworldClockTime()).thenReturn(0L);
         when(level.getGameTime()).thenReturn(gameTime);
         @SuppressWarnings("unchecked")
         Holder<Biome> biomeHolder = mock(Holder.class);

@@ -15,53 +15,53 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.definition.MobMutatorDefinition;
 import net.sprocketgames.worldawakened.data.definition.MutationPoolDefinition;
 
 class WorldAwakenedMutatorServiceSelectorIndexTest {
     @Test
     void selectorIndexNarrowsPoolsByEntityAndTag() {
-        LinkedHashMap<ResourceLocation, MobMutatorDefinition> mutators = new LinkedHashMap<>();
+        LinkedHashMap<Identifier, MobMutatorDefinition> mutators = new LinkedHashMap<>();
         mutators.put(
-                ResourceLocation.parse("testpack:zombie_mutator"),
+                Identifier.parse("testpack:zombie_mutator"),
                 mutator("testpack:zombie_mutator", List.of("minecraft:zombie"), List.of("#minecraft:undead")));
         mutators.put(
-                ResourceLocation.parse("testpack:raider_mutator"),
+                Identifier.parse("testpack:raider_mutator"),
                 mutator("testpack:raider_mutator", List.of(), List.of("#minecraft:raiders")));
         mutators.put(
-                ResourceLocation.parse("testpack:wildcard_mutator"),
+                Identifier.parse("testpack:wildcard_mutator"),
                 mutator("testpack:wildcard_mutator", List.of(), List.of()));
 
-        LinkedHashMap<ResourceLocation, MutationPoolDefinition> pools = new LinkedHashMap<>();
+        LinkedHashMap<Identifier, MutationPoolDefinition> pools = new LinkedHashMap<>();
         pools.put(
-                ResourceLocation.parse("testpack:zombie_pool"),
+                Identifier.parse("testpack:zombie_pool"),
                 pool("testpack:zombie_pool", List.of("testpack:zombie_mutator")));
         pools.put(
-                ResourceLocation.parse("testpack:raider_pool"),
+                Identifier.parse("testpack:raider_pool"),
                 pool("testpack:raider_pool", List.of("testpack:raider_mutator")));
         pools.put(
-                ResourceLocation.parse("testpack:wildcard_pool"),
+                Identifier.parse("testpack:wildcard_pool"),
                 pool("testpack:wildcard_pool", List.of("testpack:wildcard_mutator")));
 
         WorldAwakenedMutatorService.SelectorIndex index = WorldAwakenedMutatorService.buildSelectorIndex(pools, mutators);
 
-        LinkedHashSet<ResourceLocation> zombieCandidates = index.candidatePoolIds(
-                ResourceLocation.parse("minecraft:zombie"),
-                Set.of(ResourceLocation.parse("minecraft:undead")));
+        LinkedHashSet<Identifier> zombieCandidates = index.candidatePoolIds(
+                Identifier.parse("minecraft:zombie"),
+                Set.of(Identifier.parse("minecraft:undead")));
         assertEquals(
                 new LinkedHashSet<>(List.of(
-                        ResourceLocation.parse("testpack:zombie_pool"),
-                        ResourceLocation.parse("testpack:wildcard_pool"))),
+                        Identifier.parse("testpack:zombie_pool"),
+                        Identifier.parse("testpack:wildcard_pool"))),
                 zombieCandidates);
 
-        LinkedHashSet<ResourceLocation> raiderCandidates = index.candidatePoolIds(
-                ResourceLocation.parse("minecraft:pillager"),
-                Set.of(ResourceLocation.parse("minecraft:raiders")));
+        LinkedHashSet<Identifier> raiderCandidates = index.candidatePoolIds(
+                Identifier.parse("minecraft:pillager"),
+                Set.of(Identifier.parse("minecraft:raiders")));
         assertEquals(
                 new LinkedHashSet<>(List.of(
-                        ResourceLocation.parse("testpack:raider_pool"),
-                        ResourceLocation.parse("testpack:wildcard_pool"))),
+                        Identifier.parse("testpack:raider_pool"),
+                        Identifier.parse("testpack:wildcard_pool"))),
                 raiderCandidates);
 
         assertTrue(zombieCandidates.size() < pools.size());
@@ -74,7 +74,7 @@ class WorldAwakenedMutatorServiceSelectorIndexTest {
             List<String> eligibleTags) {
         return new MobMutatorDefinition(
                 1,
-                ResourceLocation.parse(id),
+                Identifier.parse(id),
                 true,
                 1,
                 List.of(),
@@ -98,7 +98,7 @@ class WorldAwakenedMutatorServiceSelectorIndexTest {
     private static MutationPoolDefinition pool(String id, List<String> mutatorIds) {
         return new MutationPoolDefinition(
                 1,
-                ResourceLocation.parse(id),
+                Identifier.parse(id),
                 true,
                 new MutationPoolDefinition.MutationSelection(1, 1.0D, 1.0D, 2,
                         MutationPoolDefinition.CombinationMode.ANY_COMPATIBLE, List.of()),
@@ -113,7 +113,7 @@ class WorldAwakenedMutatorServiceSelectorIndexTest {
                 mutatorIds.stream().map(idValue -> (JsonElement) new JsonPrimitive(idValue)).toList());
     }
 
-    private static List<ResourceLocation> resourceIds(List<String> raw) {
-        return raw.stream().map(ResourceLocation::parse).toList();
+    private static List<Identifier> resourceIds(List<String> raw) {
+        return raw.stream().map(Identifier::parse).toList();
     }
 }

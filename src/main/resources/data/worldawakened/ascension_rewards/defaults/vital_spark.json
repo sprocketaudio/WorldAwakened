@@ -3,7 +3,7 @@
   "id": "worldawakened:defaults/vital_spark",
   "display_name": { "translate": "ascension_reward.worldawakened.defaults.vital_spark" },
   "description": { "translate": "ascension_reward.worldawakened.defaults.vital_spark.desc" },
-  "icon": { "item": "minecraft:golden_apple" },
+  "icon": { "texture": "worldawakened:textures/gui/ascension/default/icons/vital_spark.png" },
   "enabled": true,
   "components": [
     { "type": "worldawakened:max_health_bonus", "parameters": { "amount": 2.0 } }

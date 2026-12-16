@@ -3,8 +3,8 @@
 Datapack format and content contract for user-created progression/content packs.
 
 - Document status: Draft for implementation
-- Last updated: 2026-10-20
-- Applies to: Minecraft 1.21.1 + NeoForge + World Awakened (`worldawakened`)
+- Last updated: 2026-12-15
+- Applies to: Minecraft 26.1.2 + NeoForge + World Awakened (`worldawakened`)
 
 ---
 
@@ -51,10 +51,10 @@ Shared framework contracts for scopes, conditions, actions, component compositio
 
 ## 2. Compatibility and Assumptions
 
-- Target game version: Minecraft `1.21.1`
+- Target game version: Minecraft `26.1.2`
 - Target mod loader stack: NeoForge + World Awakened
 - Datapacks must be valid JSON (no comments, no trailing commas)
-- IDs are `ResourceLocation` values (`namespace:path`)
+- IDs are `Identifier` values (`namespace:path`)
 - Invalid required fields should fail validation for that object
 
 Unknown field handling:
@@ -68,9 +68,17 @@ Localization fallback behavior:
 - raw strings remain valid without localization
 - datapacks should prefer translation keys for portability across languages
 
-Note on `pack.mcmeta`:
-- Use the data pack format value required by Minecraft `1.21.1`.
-- If the value is wrong, Minecraft will reject the pack before World Awakened data loads.
+Minecraft 26.1.2 uses data pack format 101.1. Put this `pack.mcmeta` beside the pack's `data/` directory. The format numbers describe Minecraft compatibility and are independent of the `schema_version` on World Awakened definitions.
+
+```json
+{
+  "pack": {
+    "description": "My World Awakened campaign",
+    "min_format": [101, 1],
+    "max_format": [101, 1]
+  }
+}
+```
 
 ---
 
@@ -721,6 +729,14 @@ Common `trigger_type` values:
 - `worldawakened:manual_debug`
 - `worldawakened:apotheosis_tier_threshold`
 
+For an exact crafting output, use `trigger_type` of `worldawakened:item_crafted` with `source_scope` of `player` and this condition.
+
+```json
+{ "type": "worldawakened:item_crafted", "parameters": { "item": "minecraft:compass" } }
+```
+
+For a block, use the matching `block_placed` or `block_broken` event and condition with `{"block":"minecraft:beacon"}`. Omit the target condition to accept the entire event type. Exact IDs distinguish namespaces. For one recipe among several producing the same item, gate on a hidden `minecraft:recipe_crafted` advancement with `recipe_id`. For automated machine output, a hidden `minecraft:inventory_changed` advancement records acquisition. World Awakened observes the completing grant even when the advancement has no display.
+
 Common trigger `actions[].type` values currently implemented:
 - `worldawakened:unlock_stage`
 - `worldawakened:lock_stage`
@@ -936,6 +952,8 @@ Authoring model:
 - compat-sensitive components should document required optional runtime surfaces (for example extra slot systems, custom combat hooks, boss-runtime metadata, custom attributes, or visual channels) so operators can gate content per modpack
 - missing mutator definitions referenced by persisted provenance remain inspectable and non-fatal; World Awakened does not auto-substitute another definition
 - use `/wa mob inspect` during testing to verify resolved mutator branches, failed-closed component branches, active visual state (`glow_style` and particle emitters) when present, and missing-definition provenance state
+
+Every built-in mutation component has a runtime handler. See the [component reference](COMPONENT_REFERENCE.md) for accepted settings. Include `summon_cooldown` and `summon_cap` only alongside `reinforcement_summon` in the same named mutation. Choose exactly one `entity` or `entity_tag`. A tag selects a mob type when the mutation is applied. If that type cannot spawn at the destination the attempt fails safely.
 
 Example mutation component type IDs currently registered by core:
 - `worldawakened:max_health_bonus`
@@ -1605,7 +1623,8 @@ Authoring note:
 - invasion profiles are pressure-event definitions, not spawn plans
 - Phase 8 v1 invasions do not support WA-owned wave spawning
 - `random_periodic` profiles are evaluated in an allowed loaded dimension that currently contains a player; a dimension-restricted profile cannot schedule from an empty dimension
-- the scheduler does not currently evaluate `time_of_day_range`; do not describe a periodic profile as night-only unless a later implemented condition supplies that guarantee
+- `{"type":"worldawakened:time_of_day_range","parameters":{"min":13000,"max":23000}}` limits starts to inclusive Overworld clock ticks. Supply one or both integer bounds from 0 to 23999. A lower maximum wraps through dawn.
+- One player must satisfy the entire phase filter in an occupied dimension. A warning displays the name and remaining time. The optional translation `invasion.<namespace>.<path>.description` supplies a short HUD explanation. Replace path slashes with dots. Event-only pools and tags stay off during the warning.
 - omit significant `reward_profile` completion rewards unless a separate bounded participation check makes timeout completion meaningful
 
 Deferred from Phase 8 v1:
@@ -1815,6 +1834,9 @@ Example:
 
 Reward rules:
 - reward object ID is the authored reward identity used by offers and persistence
+- The card uses `display_name` and `description` as authored text. Use translation components for localised names and flavour text. Mechanical lines come from the resolved components separately, including the values stored when a generated choice was granted.
+- Set `icon` to an item such as `{"item":"minecraft:blaze_powder"}` or a resource-pack PNG such as `{"texture":"my_pack:textures/gui/ember.png"}`. The latter is read from `assets/my_pack/textures/gui/ember.png`. An absent, invalid or unavailable icon uses the theme fallback. A malformed reference produces a warning and the reward stays usable.
+- Prefer a namespaced `rarity` ID for a custom tier. The client receives its label and colour and may style that ID through a theme. Changing the presentation never changes reward power or weighting.
 - reward behavior is defined by Java component semantics
 - `components[]` is the authored composition evaluated by the engine
 - rewards are permanent once chosen
@@ -1863,6 +1885,8 @@ Component entry defaults for `ascension_rewards.components[]`:
 - `suppression_policy`: `reward_only`
 - `suppression_group`: absent
 
+All 29 built-in player components are supported. The [catalogue](COMPONENT_REFERENCE.md#4-ascension-components) describes each effect. Use `damage_type` with an ID or a tag such as `#minecraft:is_fire`. Use `effect` with a registered status effect for `on_hit_effect_passive`. Omit parameters on detection flags. Values such as 0.25 on resistance, XP and loot components represent fractions.
+
 Recommended v1 ascension component types:
 - `worldawakened:max_health_bonus`
 - `worldawakened:movement_speed_bonus`
@@ -1910,6 +1934,7 @@ Example:
   "id": "my_pack:nether_ascension_1",
   "display_name": { "translate": "ascension_offer.my_pack.nether_ascension_1" },
   "description": { "translate": "ascension_offer.my_pack.nether_ascension_1.desc" },
+  "theme": "my_pack:embers",
   "enabled": true,
   "trigger_conditions": [
     {
@@ -1942,6 +1967,9 @@ Example:
 ```
 
 Offer rules:
+- The optional top-level `theme` is an explicit namespaced identifier, up to 256 characters. Use lowercase Minecraft identifier syntax, with a nonempty namespace and path. Empty, `.` and `..` path segments are invalid. Omit the field to inherit the global setting. Changing this reference does not change candidates, ownership, conditions or repeat policies.
+- An offer requesting `my_pack:embers` uses `assets/my_pack/ascension/themes/embers.json` on the client. The server checks identifier syntax only. Each client tries the offer theme, the world default and then `worldawakened:default`. See [Ascension themes](ASCENSION_THEMES.md) for resource files, inheritance and fallback behaviour.
+- `[ascension].ascension_theme` in the common TOML seeds new worlds. Use **Global Settings → Ascension Theme** under `/wa config` to change an existing world. An offer override under **Ascension → Theme & Preview** uses the same field and persists with the authored offer. **Use Global** removes the field from the draft.
 - players may choose exactly one reward from a v1 offer
 - unchosen displayed rewards become permanently forfeited for that offer
 - resolved offers do not reopen for a different choice
@@ -1972,6 +2000,7 @@ Field defaults:
 - `id`: required
 - `display_name`: required
 - `description`: absent
+- `theme`: absent, inheriting the world default
 - `enabled`: `true`
 - `trigger_conditions`: `[]`
 - `stage_filters`: absent
@@ -2109,7 +2138,7 @@ On reload, World Awakened should validate and report:
 - `choice_count < 1`
 - `selection_count != 1` in v1
 - no valid candidate rewards after filtering
-- invalid icon references for ascension rewards or offers
+- invalid Ascension theme identifier syntax in offer definitions
 - unsupported entity IDs/tags
 - invasion profiles with invalid or self-contradictory pressure-event configuration
 - Apotheosis-only conditions while integration disabled
@@ -2263,3 +2292,7 @@ Before shipping a pack:
 
 
 - Native editor note: reward choices support up to three distinct live components, and an offer can present up to five choices.
+
+## Stories and journal pages
+
+Use `data/<namespace>/narratives/<path>.json` for a sequence and `data/<namespace>/journal_entries/<path>.json` for a recap or bestiary page. Both use schema 1. Recap bodies accept one text component or a paragraph array. Optional chapters share the recap’s gates and add titles, images and their own paragraphs. Match bestiary IDs to the mutator. The [complete format](NARRATIVES_AND_JOURNAL.md) includes timings, receipt gates, script hooks and examples.

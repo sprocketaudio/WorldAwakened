@@ -36,6 +36,7 @@ The native World Phase view is compiled at publish time into the existing stage-
 
 - World Awakened must scale to large datapacks (including thousands of authored objects) without degrading server TPS.
 - Runtime evaluation must never perform unbounded scans across full rule sets for hot-path events.
+- Journal status updates coalesce changed players at tick end. An idle journal performs no player scan or network polling. The server compares counts before sending updates, with explicit invalidation for resets and ownership changes. Visible progress comes from unlocked IDs and registry lookups. Enabled starting stages are indexed during registry construction. A journal view carries at most 256 current name/description pairs and 512 historical names. Only included unread entries can be acknowledged.
 - Hot-path evaluators must operate on precompiled structures produced during datapack reload.
 - Runtime performance protections must fail closed per object/branch rather than destabilizing unrelated systems.
 - Owned runtime carrier executors for damage, tick, render, or other hot-path surfaces must use keyed WA-owned state and typed handler logic; they must not parse raw JSON on every event.
@@ -185,7 +186,7 @@ Recommended diagnostics:
 - `WA_SPAWN_EXTERNAL_TRANSFORM_DETECTED`
 
 Recommended observability:
-Current `/wa debug mutators` and future `/wa debug perf` outputs should expose:
+Current `/wa debug mutators` and `/wa debug perf` outputs should expose:
 - spawn events skipped due to upstream cancellation
 - external-transform detection count
 - re-entry blocks
@@ -299,8 +300,11 @@ Atomicity rule:
 
 ## 7. Debug Performance Tools
 
-Required future debug command surfaces:
-- `/wa debug perf`
+With debug commands enabled, operators can use `/wa debug perf` for counts, mean and peak microseconds, and cumulative milliseconds since server start or reset. `/wa debug perf reset` clears counters without altering the world. Timings overlap. Spawn time includes attribution. Loot measures profile evaluation. Scheduler samples cover scheduling passes and particle samples cover emitting mobs.
+
+Publishing a snapshot prepares the event-type trigger index, priority-ordered rule buckets, automatic offer list, selector graph, loot targets and pressure profiles. Generic rule buckets select world-only, world plus player, world plus entity or combined candidates before budget limits. Trigger filters and action parameters are compiled once. Loaded mod IDs are immutable. FTB reflection caches method handles while membership stays live. Mob emitters are transient server attachments populated when applying a mutation or reading a saved mob. Mobs without emitters skip particle work. The counters hold no player or event history.
+
+Related inspection surfaces
 - `/wa debug rules`
 - `/wa debug mutators`
 
@@ -332,7 +336,7 @@ This contract aligns to future implementation phases as follows:
 - Each event evaluates an ordinary scope-indexed trigger rule and performs at most three bounded trigger-counter lookups.
 - Completion is stored in existing trigger SavedData; no collection-wide scan, expression tree, or second progression engine is introduced.
 - Login reconciliation replays only inspectable evidence (completed advancements, recorded/current dimensions, and current world day). Historical kills and manual events are never invented.
-- Hardening: ship `/wa debug perf|rules|mutators` observability surfaces and verify editor apply/reload workflows cannot bypass compiled hot-path indexing, budget limits, or deterministic ordering guarantees
+- Hardening includes timing and budget counters. Verify editor apply/reload workflows cannot bypass compiled hot-path indexing, budget limits, or deterministic ordering guarantees
 
 Roadmap sync rule:
 - if phase scope changes affect hot-path limits or budget policy, update this file and `SPECIFICATION.md` in the same change.
@@ -344,3 +348,14 @@ Roadmap sync rule:
 - Keep limits and examples aligned with authoritative rule/mutator runtime contracts.
 - Keep diagnostics mapping synchronized with [VALIDATION_AND_ERROR_CODES.md](VALIDATION_AND_ERROR_CODES.md).
 - Keep debug command expectations synchronized with [DEBUG_AND_INSPECTION.md](DEBUG_AND_INSPECTION.md).
+
+## Passive effects and mutation costs
+
+- Player passive lookup uses a per-player projection rebuilt on reconciliation. Damage events perform no reward enumeration. Multiple on-hit effects cap at eight per player.
+- Only reward owners receive detection samples, staggered every 10 ticks with unchanged active data refreshed every 40 ticks. A local 16-block query retains at most 64 qualifying candidates and reports up to 16 per group. Loot checks inspect up to 128 block entities per already loaded chunk in a 12-block radius. Dense areas can omit targets. The scan never opens a container.
+- AI pulses run every five ticks for affected mobs. Wall targeting and pursuit use a 20-tick interval. Burst cooldown is 80 ticks. Summon tag resolution checks up to 16 members, then each attempt tests at most 24 positions on loaded terrain. Failed calls consume the cooldown. Summoned children cannot recursively trigger the mutation pipeline.
+- Auras check at most eight targets every 40 ticks. A 12-tick warning separates selection from impact. A second eligibility check allows players to leave the radius or take cover. Secondary damage cannot recursively trigger the same combat system.
+
+## Journal
+
+Index stage deliveries and mutator pages on publish. Combat checks only the involved pair and successful provenance, skipping known IDs. No sight polling or discovery packets. Resolve ordered recaps on journal open and request, with up to 32 gates per entry. Limit each library to 512 labels. Fetch individual pages on demand. Narrative payloads contain up to 48,000 JSON characters including the recap and all its chapters. Page turns within a chapter reuse wrapped rows locally.

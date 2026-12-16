@@ -1,6 +1,6 @@
 package net.sprocketgames.worldawakened.progression.event;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.Event;
@@ -9,15 +9,15 @@ import net.sprocketgames.worldawakened.data.definition.SourceScope;
 public final class WorldAwakenedNamedTriggerEvent extends Event {
     private final ServerLevel level;
     private final ServerPlayer player;
-    private final ResourceLocation triggerRuleId;
-    private final ResourceLocation eventId;
+    private final Identifier triggerRuleId;
+    private final Identifier eventId;
     private final SourceScope scope;
 
     public WorldAwakenedNamedTriggerEvent(
             ServerLevel level,
             ServerPlayer player,
-            ResourceLocation triggerRuleId,
-            ResourceLocation eventId,
+            Identifier triggerRuleId,
+            Identifier eventId,
             SourceScope scope) {
         this.level = level;
         this.player = player;
@@ -34,11 +34,11 @@ public final class WorldAwakenedNamedTriggerEvent extends Event {
         return player;
     }
 
-    public ResourceLocation triggerRuleId() {
+    public Identifier triggerRuleId() {
         return triggerRuleId;
     }
 
-    public ResourceLocation eventId() {
+    public Identifier eventId() {
         return eventId;
     }
 

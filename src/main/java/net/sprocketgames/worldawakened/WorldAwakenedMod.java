@@ -10,7 +10,7 @@ import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.AddReloadListenerEvent;
+import net.neoforged.neoforge.event.AddServerReloadListenersEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
@@ -70,6 +70,9 @@ public final class WorldAwakenedMod {
     public WorldAwakenedMod(IEventBus modEventBus, ModContainer modContainer) {
         modContainer.registerConfig(ModConfig.Type.COMMON, WorldAwakenedCommonConfig.SPEC);
         modContainer.registerConfig(ModConfig.Type.CLIENT, WorldAwakenedClientConfig.SPEC);
+        net.sprocketgames.worldawakened.mutator.MobParticles.register();
+        net.sprocketgames.worldawakened.mutator.MobCombatTraits.register();
+        net.sprocketgames.worldawakened.mutator.MobAbilities.register();
         WorldAwakenedOwnedCarrierAttachments.ATTACHMENT_TYPES.register(modEventBus);
         WorldAwakenedLootModifiers.SERIALIZERS.register(modEventBus);
 
@@ -81,30 +84,52 @@ public final class WorldAwakenedMod {
         WorldAwakenedInvasionEventHandlers invasionHandlers = new WorldAwakenedInvasionEventHandlers(INVASION_SERVICE);
         WorldAwakenedCompatibilityEventHandlers compatibilityHandlers =
                 new WorldAwakenedCompatibilityEventHandlers(COMPAT_SERVICE, STAGE_SERVICE);
+        DATAPACK_SERVICE.onPublish(net.sprocketgames.worldawakened.narrative.Narratives::compile);
+        NeoForge.EVENT_BUS.addListener(net.sprocketgames.worldawakened.narrative.Narratives::stageUnlocked);
+        DATAPACK_SERVICE.onPublish(net.sprocketgames.worldawakened.progression.FieldNotes::compile);
+        DATAPACK_SERVICE.onPublish(TRIGGER_SERVICE::compileTriggers);
+        DATAPACK_SERVICE.onPublish(RULE_SERVICE::ruleBucketSizes);
+        DATAPACK_SERVICE.onPublish(ASCENSION_SERVICE::compileOffers);
+        DATAPACK_SERVICE.onPublish(MUTATOR_SERVICE::debugSummary);
+        DATAPACK_SERVICE.onPublish(LOOT_SERVICE::loadedLootProfileIds);
+        DATAPACK_SERVICE.onPublish(INVASION_SERVICE::loadedProfileIds);
         modEventBus.addListener(WorldAwakenedNetwork::registerPayloadHandlers);
         NeoForge.EVENT_BUS.addListener(this::onAddReloadListener);
         NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(this::onServerStarted);
+        NeoForge.EVENT_BUS.addListener(this::onDatapackSync);
         NeoForge.EVENT_BUS.addListener(this::onServerStopping);
         NeoForge.EVENT_BUS.addListener(triggerHandlers::onPlayerChangedDimension);
         NeoForge.EVENT_BUS.addListener(triggerHandlers::onAdvancementCompleted);
+        // Announce restored offers before any login triggers can grant and announce new ones.
+        NeoForge.EVENT_BUS.addListener(ascensionHandlers::remindPendingOnLogin);
         NeoForge.EVENT_BUS.addListener(triggerHandlers::onPlayerLoggedIn);
         NeoForge.EVENT_BUS.addListener(triggerHandlers::onLivingDeath);
         NeoForge.EVENT_BUS.addListener(triggerHandlers::onItemCrafted);
-        NeoForge.EVENT_BUS.addListener(triggerHandlers::onBlockPlaced);
-        NeoForge.EVENT_BUS.addListener(triggerHandlers::onBlockBroken);
+        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST, triggerHandlers::onBlockPlaced);
+        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST, triggerHandlers::onBlockBroken);
         NeoForge.EVENT_BUS.addListener(triggerHandlers::onLevelTickPost);
         NeoForge.EVENT_BUS.addListener(lootHandlers::onLivingDrops);
         NeoForge.EVENT_BUS.addListener(lootHandlers::onLivingExperienceDrop);
+        NeoForge.EVENT_BUS.addListener(new net.sprocketgames.worldawakened.progression.PlayerDetection()::tick);
+        var journey = new net.sprocketgames.worldawakened.progression.PlayerJourney();
+        net.sprocketgames.worldawakened.progression.WorldAwakenedFtbTeamsIntegration.watchMembership();
+        NeoForge.EVENT_BUS.addListener(journey::unlocked);
+        NeoForge.EVENT_BUS.addListener(journey::tick);
+        NeoForge.EVENT_BUS.addListener(journey::loggedIn);
+        NeoForge.EVENT_BUS.addListener(journey::respawned);
+        NeoForge.EVENT_BUS.addListener(journey::changedDimension);
         NeoForge.EVENT_BUS.addListener(ascensionHandlers::onStageUnlocked);
         NeoForge.EVENT_BUS.addListener(ascensionHandlers::onPlayerLoggedIn);
         NeoForge.EVENT_BUS.addListener(ascensionHandlers::onPlayerRespawn);
         NeoForge.EVENT_BUS.addListener(compatibilityHandlers::onPlayerLoggedIn);
         NeoForge.EVENT_BUS.addListener(compatibilityHandlers::onPlayerRespawn);
         NeoForge.EVENT_BUS.addListener(carrierHandlers::onLivingIncomingDamage);
+        net.sprocketgames.worldawakened.ascension.WorldAwakenedAscensionPassives.register(NeoForge.EVENT_BUS);
         NeoForge.EVENT_BUS.addListener(mutatorHandlers::onFinalizeSpawn);
         NeoForge.EVENT_BUS.addListener(mutatorHandlers::onEntityJoinLevel);
         NeoForge.EVENT_BUS.addListener(mutatorHandlers::onEntityTickPost);
+        NeoForge.EVENT_BUS.addListener(mutatorHandlers::onEffectApplicable);
         NeoForge.EVENT_BUS.addListener(mutatorHandlers::onLivingDamagePre);
         NeoForge.EVENT_BUS.addListener(mutatorHandlers::onLivingDamagePost);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, mutatorHandlers::onLivingDeath);
@@ -115,8 +140,8 @@ public final class WorldAwakenedMod {
         WorldAwakenedLog.info(LOGGER, WorldAwakenedLogCategory.CORE, "Initialized {}", WorldAwakenedConstants.MOD_NAME);
     }
 
-    private void onAddReloadListener(AddReloadListenerEvent event) {
-        event.addListener(new WorldAwakenedDataReloadListener(DATAPACK_SERVICE));
+    private void onAddReloadListener(AddServerReloadListenersEvent event) {
+        event.addListener(WorldAwakenedConstants.id("definitions"), new WorldAwakenedDataReloadListener(DATAPACK_SERVICE));
     }
 
     private void onRegisterCommands(RegisterCommandsEvent event) {
@@ -134,7 +159,15 @@ public final class WorldAwakenedMod {
                 COMPAT_SERVICE);
     }
 
+    private void onDatapackSync(net.neoforged.neoforge.event.OnDatapackSyncEvent event) {
+        // Per-player joins have their own reconciliation. A server reload also replaces tag contents.
+        if (event.getPlayer() == null) {
+            ASCENSION_SERVICE.reconcileAllOnlinePlayers(event.getPlayerList().getServer(), "datapack_reload");
+        }
+    }
+
     private void onServerStarted(ServerStartedEvent event) {
+        net.sprocketgames.worldawakened.debug.RuntimeMetrics.reset();
         WorldAwakenedConfigService.BindResult bindResult = WorldAwakenedConfigService.bind(event.getServer());
         boolean profileOverridesPresent = WorldAwakenedProfileOverrideService.bind(event.getServer());
         if (bindResult.requiresDatapackReload() || profileOverridesPresent) {

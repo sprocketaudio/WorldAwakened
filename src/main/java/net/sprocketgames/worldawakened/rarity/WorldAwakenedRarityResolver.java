@@ -5,14 +5,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 /** Pure shared resolver used by every system which produces a powered result. */
 public final class WorldAwakenedRarityResolver {
     private WorldAwakenedRarityResolver() {
     }
 
-    public static Optional<ResourceLocation> resolve(int totalPower, Map<ResourceLocation, RarityDefinition> definitions) {
+    public static Optional<Identifier> resolve(int totalPower, Map<Identifier, RarityDefinition> definitions) {
         if (definitions == null || definitions.isEmpty()) return Optional.empty();
         return definitions.values().stream()
                 .filter(RarityDefinition::enabled)
@@ -22,7 +22,7 @@ public final class WorldAwakenedRarityResolver {
                 .map(RarityDefinition::id);
     }
 
-    public static List<RarityDefinition> ordered(Map<ResourceLocation, RarityDefinition> definitions) {
+    public static List<RarityDefinition> ordered(Map<Identifier, RarityDefinition> definitions) {
         if (definitions == null) return List.of();
         return definitions.values().stream()
                 .sorted(Comparator.comparingInt(RarityDefinition::minimumPower)

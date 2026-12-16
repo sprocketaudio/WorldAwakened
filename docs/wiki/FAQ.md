@@ -3,7 +3,7 @@
 Short answers to the questions people actually ask.
 
 - Document status: Active friendly FAQ
-- Last updated: 2026-10-19
+- Last updated: 2026-12-15
 - Scope: Common operator and author questions
 
 ---
@@ -72,6 +72,10 @@ while progression mode says:
 
 That is a normal pattern.
 
+## Can I compare cards and decide later?
+
+Yes. Selecting a card lets you read its benefits. Only **Confirm Ascension** requests the permanent reward. Open the same pending choice with `/wa ascension open` after closing it. Operators can compare [resource-pack themes](../ASCENSION_THEMES.md) without spending anyone's offer.
+
 ## Why Is Ascension Player-Scoped Even In Global Progression?
 
 Because that is the v1 design.
@@ -102,10 +106,9 @@ Advanced mode still allows full condition editing when you intentionally need br
 
 ## Are All Ascension Reward Components Live Runtime Effects?
 
-Not all registered ascension component IDs currently have a live runtime application surface in v1.
+All 29 built-in player effects have gameplay handlers. The simple choice form covers amounts and toggles. Use a datapack for a specific damage type or an on-hit effect. Check [the examples](DATAPACK_COOKBOOK.md#testing-player-and-mob-effects) for the required fields.
 
-Guided mode should focus on live-supported component types for normal authoring.
-If you load older or advanced content with non-live component IDs, keep them in advanced mode and verify runtime behavior via debug/inspection before shipping.
+A reward acts only when its trigger occurs. For example, Extra Revival Buffer gives more health when a totem saves you. It cannot revive you on its own. Loot Quality raises the chance of a World Awakened bonus item, so a guaranteed item stays guaranteed.
 
 ## Does Suppressing A Reward Let Players Re-Choose Or Undo Ownership?
 
@@ -301,3 +304,7 @@ In this order:
 It is supposed to.
 
 The repository governance now requires the friendly wiki layer to be updated alongside technical docs when behavior, workflows, testing patterns, or common failure modes change.
+
+## Why can my teammate have a different reward or timer?
+
+Party members share phase progress in Per Player mode with FTB Teams. Rewards belong to each player. Opening the journal after joining a party shows the party phases alongside your own choices. Pressure events also depend on where you are. A teammate in another dimension will not see the same timer.

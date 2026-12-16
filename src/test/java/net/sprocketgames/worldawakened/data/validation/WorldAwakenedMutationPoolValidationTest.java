@@ -12,14 +12,14 @@ import org.junit.jupiter.api.Test;
 
 import com.google.gson.JsonObject;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.definition.MobMutatorDefinition;
 import net.sprocketgames.worldawakened.data.definition.MutationPoolDefinition;
 
 class WorldAwakenedMutationPoolValidationTest {
-    private static final ResourceLocation FIRST = ResourceLocation.parse("test:first");
-    private static final ResourceLocation SECOND = ResourceLocation.parse("test:second");
-    private static final ResourceLocation ZOMBIE = ResourceLocation.parse("minecraft:zombie");
+    private static final Identifier FIRST = Identifier.parse("test:first");
+    private static final Identifier SECOND = Identifier.parse("test:second");
+    private static final Identifier ZOMBIE = Identifier.parse("minecraft:zombie");
 
     @Test
     void acceptsACompatibleCombinationRestrictedWithinTheParentPool() {
@@ -34,7 +34,7 @@ class WorldAwakenedMutationPoolValidationTest {
     @Test
     void rejectsDuplicatesAndEntitiesOutsideTheParentPool() {
         var errors = WorldAwakenedMutationPoolValidation.validate(pool(
-                List.of(FIRST, FIRST), List.of(ResourceLocation.parse("minecraft:husk"))),
+                List.of(FIRST, FIRST), List.of(Identifier.parse("minecraft:husk"))),
                 Map.of(FIRST, mutator(FIRST, List.of(), "first"),
                         SECOND, mutator(SECOND, List.of(), "second")));
 
@@ -58,12 +58,12 @@ class WorldAwakenedMutationPoolValidationTest {
     }
 
     private static MutationPoolDefinition pool(
-            List<ResourceLocation> combinationMutators, List<ResourceLocation> combinationEntities) {
+            List<Identifier> combinationMutators, List<Identifier> combinationEntities) {
         JsonObject first = new JsonObject(); first.addProperty("id", FIRST.toString()); first.addProperty("weight", 2);
         JsonObject second = new JsonObject(); second.addProperty("id", SECOND.toString()); second.addProperty("weight", 1);
         var combination = new MutationPoolDefinition.CuratedCombination(
-                ResourceLocation.parse("test:combination"), 1, combinationMutators, combinationEntities);
-        return new MutationPoolDefinition(1, ResourceLocation.parse("test:pool"), true,
+                Identifier.parse("test:combination"), 1, combinationMutators, combinationEntities);
+        return new MutationPoolDefinition(1, Identifier.parse("test:pool"), true,
                 new MutationPoolDefinition.MutationSelection(1, 0.1D, 0.2D, 2,
                         MutationPoolDefinition.CombinationMode.CURATED, List.of(combination)),
                 false, false, List.of(), Optional.empty(), Optional.empty(), List.of(), List.of(),
@@ -71,7 +71,7 @@ class WorldAwakenedMutationPoolValidationTest {
     }
 
     private static MobMutatorDefinition mutator(
-            ResourceLocation id, List<ResourceLocation> exclusive, String stackingGroup) {
+            Identifier id, List<Identifier> exclusive, String stackingGroup) {
         MobMutatorDefinition definition = mock(MobMutatorDefinition.class);
         when(definition.id()).thenReturn(id);
         when(definition.exclusiveWith()).thenReturn(exclusive);

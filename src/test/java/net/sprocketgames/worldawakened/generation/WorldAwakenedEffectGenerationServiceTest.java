@@ -1,7 +1,6 @@
 package net.sprocketgames.worldawakened.generation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -16,18 +15,18 @@ import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import com.mojang.serialization.JsonOps;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.rarity.RarityDefinition;
 
 class WorldAwakenedEffectGenerationServiceTest {
-    private static final ResourceLocation HEALTH = id("health");
-    private static final ResourceLocation ARMOR = id("armor");
+    private static final Identifier HEALTH = id("health");
+    private static final Identifier ARMOR = id("armor");
 
     @Test
     void resolvesConcreteDeterministicCombinationAndRarityFromPowerOnly() {
         WorldAwakenedEffectCandidate health = candidate("health", 2, 100, false);
         WorldAwakenedEffectCandidate armor = candidate("armor", 3, 1, false);
-        Map<ResourceLocation, RarityDefinition> rarities = Map.of(
+        Map<Identifier, RarityDefinition> rarities = Map.of(
                 id("common"), rarity("common", 0), id("rare"), rarity("rare", 5));
         WorldAwakenedGenerationSpec spec = WorldAwakenedGenerationSpec.generated(Map.of(2, 1));
 
@@ -104,5 +103,5 @@ class WorldAwakenedEffectGenerationServiceTest {
     private static RarityDefinition rarity(String name, int minimum) {
         return new RarityDefinition(1, id(name), true, new JsonPrimitive(name), minimum);
     }
-    private static ResourceLocation id(String path) { return ResourceLocation.fromNamespaceAndPath("test", path); }
+    private static Identifier id(String path) { return Identifier.fromNamespaceAndPath("test", path); }
 }

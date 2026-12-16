@@ -319,14 +319,22 @@ Wrapper status:
 { "type": "worldawakened:moon_phase", "parameters": { "phases": ["full_moon", "new_moon"] } }
 ```
 
+#### `item_crafted`, `block_placed` and `block_broken`
+
+Implemented for player-scope trigger rules of the same type. Match the exact registered result `item` for crafting or the affected `block` for placement and breaking. Missing targets fail closed. A target condition is optional. Cancelled block events do not count.
+
+```json
+{ "type": "worldawakened:block_placed", "parameters": { "block": "minecraft:beacon" } }
+```
+
 #### `time_of_day_range`
-- **Category:** `World / time / environment`
-- **Purpose:** Matches world time-of-day within an inclusive range.
-- **Valid scopes:** `world`, `player`, `entity`, `spawn_event`, `loot`, `invasion`, `event_context`
-- **Parameters:** `min` (`0-23999`, optional), `max` (`0-23999`, optional)
-- **Defaults / Notes:** At least one bound should be supplied.
-- **Missing-context behavior:** False when time-of-day context is unavailable.
-- **Compatibility Notes:** Implemented in Phase 7 loot runtime paths; unsupported contexts fail closed.
+- **Category:** World time
+- **Purpose:** Limit pressure-event starts to the Overworld clock, inclusive.
+- **Valid scopes:** `invasion`
+- **Parameters:** `min` and `max` are integers in 0..23999. Supply at least one.
+- **Defaults / Notes:** Missing bounds default to 0 and 23999. If min exceeds max, include the interval across tick zero.
+- **Missing-context behavior:** Reject without a clock.
+- **Compatibility Notes:** Does not stop a running event.
 - **Status:** `implemented`
 - **Example Snippet:**
 ```json
@@ -942,7 +950,10 @@ Authoring recommendation:
 | `current_biome` | World/time/environment | player, entity, spawn_event, loot, event_context | implemented |
 | `world_day_gte` | World/time/environment | world, player, entity, spawn_event, loot, invasion, event_context | implemented |
 | `moon_phase` | World/time/environment | world, player, entity, spawn_event, loot, invasion, event_context | implemented |
-| `time_of_day_range` | World/time/environment | world, player, entity, spawn_event, loot, invasion, event_context | planned |
+| `time_of_day_range` | World/time/environment | invasion | implemented |
+| `item_crafted` | Trigger output | player | implemented |
+| `block_placed` | Trigger block | player | implemented |
+| `block_broken` | Trigger block | player | implemented |
 | `weather_state` | World/time/environment | world, player, entity, spawn_event, loot, invasion, event_context | planned |
 | `structure_context` | World/time/environment | spawn_event, loot, event_context | implemented |
 | `light_level_range` | World/time/environment | entity, spawn_event, event_context | planned |
@@ -991,3 +1002,7 @@ Maintenance expectations:
 - Do not mark planned conditions as implemented without runtime support.
 - Keep scope legality aligned with `docs/SCOPE_MATRIX.md` and `docs/SPECIFICATION.md`.
 - Keep shared condition contracts aligned with `docs/SPECIFICATION.md` and datapack-facing notes in `docs/DATAPACK_AUTHORING.md`.
+
+## Journal eligibility
+
+Recaps implement an AND list of player-context `stage_unlocked` and `ascension_reward_owned` plus journal-only `narrative_viewed`, `narrative_completed` and `player_flag`. See [keys and examples](NARRATIVES_AND_JOURNAL.md#the-story-so-far). Personal gates are unavailable in general rules. A queued story satisfies neither receipt gate.

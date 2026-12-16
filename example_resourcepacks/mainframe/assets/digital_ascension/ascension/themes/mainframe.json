@@ -1,0 +1,340 @@
+{
+  "textures": {
+    "background": {
+      "id": "digital_ascension:textures/gui/ascension/substrate.png"
+    },
+    "overlay": {
+      "id": "digital_ascension:textures/gui/ascension/data_bus.png"
+    },
+    "vignette": {
+      "id": "digital_ascension:textures/gui/ascension/edges.png"
+    },
+    "frame": {
+      "id": "digital_ascension:textures/gui/ascension/frame.png"
+    },
+    "halo": {
+      "id": "digital_ascension:textures/gui/ascension/field.png"
+    },
+    "fallback": {
+      "id": "digital_ascension:textures/gui/ascension/processor.png"
+    },
+    "heading": {
+      "id": "digital_ascension:textures/gui/ascension/heading.png"
+    },
+    "divider": {
+      "id": "digital_ascension:textures/gui/ascension/channel.png"
+    },
+    "marker": {
+      "id": "digital_ascension:textures/gui/ascension/locked.png"
+    },
+    "spark": {
+      "id": "digital_ascension:textures/gui/ascension/packet.png"
+    },
+    "card": {
+      "id": "digital_ascension:textures/gui/ascension/card.png",
+      "width": 148,
+      "height": 200,
+      "slice": 24
+    },
+    "trim": {
+      "id": "digital_ascension:textures/gui/ascension/trim.png",
+      "width": 64,
+      "height": 64,
+      "slice": 24
+    },
+    "border": {
+      "id": "digital_ascension:textures/gui/ascension/border.png",
+      "width": 64,
+      "height": 64,
+      "slice": 24
+    },
+    "focus": {
+      "id": "digital_ascension:textures/gui/ascension/focus.png",
+      "width": 64,
+      "height": 64,
+      "slice": 24
+    },
+    "button": {
+      "id": "digital_ascension:textures/gui/ascension/button.png",
+      "width": 122,
+      "height": 24,
+      "slice": 10
+    }
+  },
+  "colors": {
+    "background": "#07161B",
+    "heading": "#90F5D8",
+    "title": "#ECF0E6",
+    "name": "#EFFDF6",
+    "description": "#BCD1CD",
+    "positive": "#7AF1CA",
+    "negative": "#FFA2A4",
+    "neutral": "#C3D2E6",
+    "accent": "#8BCBBB",
+    "button": "#EBFFF6",
+    "focus": "#9FFFF0",
+    "particle": "#5EE4DA"
+  },
+  "layout": {
+    "width": 148,
+    "height": 200,
+    "gap": 14,
+    "padding": 12,
+    "columns": 5,
+    "footer_gap": 10,
+    "icon": 37,
+    "frame": 72,
+    "icon_offset": 0,
+    "ornament": 96,
+    "button_height": 24
+  },
+  "text": {
+    "font": "minecraft:default",
+    "alignment": "center",
+    "heading_scale": 1.6,
+    "name_scale": 1.13,
+    "body_scale": 1,
+    "shadow": true
+  },
+  "ambient": {
+    "darkness": 0.83,
+    "opacity": 0.84,
+    "vignette": 0.6,
+    "overlay": 0.96,
+    "particles": 29,
+    "burst": 44,
+    "period": 3100,
+    "drift": 0,
+    "bob": 0,
+    "pulse": 0.44,
+    "highlight": 0.96
+  },
+  "states": {
+    "normal": {
+      "light": 0.98,
+      "glow": 0.2
+    },
+    "hovered": {
+      "glow": 0.68,
+      "button_text": "#FFFFFF"
+    },
+    "selected": {
+      "glow": 0.88,
+      "highlight": 1
+    },
+    "confirmed": {
+      "glow": 1,
+      "color": "#96FFE4",
+      "particles": 1.75
+    },
+    "pressed": {
+      "light": 0.68,
+      "button_text": "#8BCBBB"
+    },
+    "disabled": {
+      "light": 0.72,
+      "button_text": "#A0B1AE"
+    }
+  },
+  "rarities": {
+    "worldawakened:defaults/common": {
+      "color": "#A8C1C0",
+      "glow": 0.18
+    },
+    "worldawakened:defaults/uncommon": {
+      "color": "#70DDB1",
+      "glow": 0.25
+    },
+    "worldawakened:defaults/rare": {
+      "color": "#78BDF4",
+      "glow": 0.36
+    },
+    "worldawakened:defaults/epic": {
+      "color": "#BC9CFB",
+      "glow": 0.46,
+      "particles": 1.25,
+      "reveal": {
+        "id": "digital_ascension:ui.reveal",
+        "volume": 0.64,
+        "pitch": 1.122,
+        "variation": 0.012
+      }
+    },
+    "worldawakened:defaults/legendary": {
+      "color": "#F3B66B",
+      "glow": 0.56,
+      "particles": 1.5,
+      "reveal": {
+        "id": "digital_ascension:ui.reveal",
+        "volume": 0.7,
+        "pitch": 1.335,
+        "variation": 0.012
+      }
+    }
+  },
+  "animations": {
+    "background": {
+      "styles": [
+        "fade"
+      ],
+      "duration": 220,
+      "easing": "out"
+    },
+    "heading": {
+      "styles": [
+        "fade",
+        "scale"
+      ],
+      "duration": 248,
+      "easing": "cubic",
+      "delay": 38,
+      "scale": 0.84
+    },
+    "reveal": {
+      "styles": [
+        "wipe",
+        "scanline",
+        "stagger",
+        "illuminate",
+        "fade"
+      ],
+      "duration": 394,
+      "easing": "in_out",
+      "direction": "down",
+      "delay": 126,
+      "stagger": 98,
+      "opacity": 0.49
+    },
+    "controls": {
+      "styles": [
+        "fade",
+        "slide"
+      ],
+      "duration": 200,
+      "easing": "out",
+      "delay": 542,
+      "direction": "up",
+      "distance": 7
+    },
+    "hover": {
+      "styles": [
+        "lift",
+        "scale",
+        "illuminate",
+        "highlight"
+      ],
+      "duration": 128,
+      "easing": "in_out",
+      "distance": 3,
+      "scale": 1.022
+    },
+    "select": {
+      "styles": [
+        "lift",
+        "scale",
+        "illuminate",
+        "highlight",
+        "pulse"
+      ],
+      "duration": 170,
+      "easing": "out",
+      "distance": 5,
+      "scale": 1.03
+    },
+    "depart": {
+      "styles": [
+        "dissolve",
+        "wipe",
+        "scanline"
+      ],
+      "duration": 420,
+      "easing": "in",
+      "direction": "down",
+      "opacity": 0.12
+    },
+    "ascend": {
+      "styles": [
+        "scale",
+        "illuminate"
+      ],
+      "duration": 512,
+      "easing": "in_out",
+      "delay": 126,
+      "scale": 1.095
+    },
+    "completion": {
+      "styles": [
+        "scale",
+        "fade"
+      ],
+      "duration": 380,
+      "easing": "cubic",
+      "delay": 308,
+      "scale": 0.78
+    },
+    "exit": {
+      "styles": [
+        "fade"
+      ],
+      "duration": 270,
+      "easing": "in_out",
+      "delay": 1400
+    }
+  },
+  "sounds": {
+    "open": {
+      "id": "digital_ascension:ui.open",
+      "volume": 0.7,
+      "pitch": 1.0,
+      "variation": 0
+    },
+    "reveal": {
+      "id": "digital_ascension:ui.reveal",
+      "volume": 0.62,
+      "pitch": 1.0,
+      "variation": 0.012
+    },
+    "hover": {
+      "id": "digital_ascension:ui.hover",
+      "volume": 0.55,
+      "pitch": 1.0,
+      "variation": 0.012
+    },
+    "select": {
+      "id": "digital_ascension:ui.select",
+      "volume": 0.72,
+      "pitch": 1.0,
+      "variation": 0
+    },
+    "change": {
+      "id": "digital_ascension:ui.change",
+      "volume": 0.68,
+      "pitch": 1.0,
+      "variation": 0
+    },
+    "confirm": {
+      "id": "digital_ascension:ui.confirm",
+      "volume": 0.7,
+      "pitch": 1.0,
+      "variation": 0
+    },
+    "success": {
+      "id": "digital_ascension:ui.success",
+      "volume": 0.8,
+      "pitch": 1.0,
+      "variation": 0
+    }
+  },
+  "labels": {
+    "available": "digital_ascension.mainframe.available",
+    "queued": "digital_ascension.mainframe.queued",
+    "heading": "digital_ascension.mainframe.heading",
+    "confirm": "digital_ascension.mainframe.confirm",
+    "later": "digital_ascension.mainframe.later",
+    "complete": "digital_ascension.mainframe.complete",
+    "waiting": "digital_ascension.mainframe.waiting",
+    "details": "digital_ascension.mainframe.details",
+    "back": "digital_ascension.mainframe.back",
+    "replay": "digital_ascension.mainframe.replay"
+  }
+}

@@ -9,12 +9,12 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 class WorldAwakenedAscensionComponentRegistryTest {
     @Test
     void supportsAddonRegistrationWithoutReplacingBuiltins() {
-        ResourceLocation id = ResourceLocation.parse("testpack:extension_ascension_" + System.nanoTime());
+        Identifier id = Identifier.parse("testpack:extension_ascension_" + System.nanoTime());
         WorldAwakenedAscensionComponentType extension = new WorldAwakenedAscensionComponentType(
                 id,
                 false,
@@ -33,9 +33,9 @@ class WorldAwakenedAscensionComponentRegistryTest {
     @Test
     void builtinsExposeComponentSuppressionCapabilityMetadata() {
         WorldAwakenedAscensionComponentType movement = WorldAwakenedAscensionComponentRegistry.lookup(
-                ResourceLocation.parse("worldawakened:movement_speed_bonus")).orElseThrow();
+                Identifier.parse("worldawakened:movement_speed_bonus")).orElseThrow();
         WorldAwakenedAscensionComponentType health = WorldAwakenedAscensionComponentRegistry.lookup(
-                ResourceLocation.parse("worldawakened:max_health_bonus")).orElseThrow();
+                Identifier.parse("worldawakened:max_health_bonus")).orElseThrow();
 
         assertTrue(movement.suppressibleIndividually());
         assertFalse(health.suppressibleIndividually());

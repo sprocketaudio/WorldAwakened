@@ -3,7 +3,7 @@
   "id": "worldawakened:defaults/quick_step",
   "display_name": { "translate": "ascension_reward.worldawakened.defaults.quick_step" },
   "description": { "translate": "ascension_reward.worldawakened.defaults.quick_step.desc" },
-  "icon": { "item": "minecraft:rabbit_foot" },
+  "icon": { "texture": "worldawakened:textures/gui/ascension/default/icons/quick_step.png" },
   "enabled": true,
   "components": [
     { "type": "worldawakened:movement_speed_bonus", "parameters": { "amount": 0.01 } }

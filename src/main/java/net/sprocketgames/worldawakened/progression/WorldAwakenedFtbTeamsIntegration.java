@@ -10,37 +10,86 @@ import net.neoforged.fml.ModList;
 public final class WorldAwakenedFtbTeamsIntegration {
     private WorldAwakenedFtbTeamsIntegration() {}
 
+    private static final java.util.concurrent.atomic.AtomicBoolean warned = new java.util.concurrent.atomic.AtomicBoolean();
+
+    private record Binding(Method api, Method manager, Method lookup, Method personal, Method id) {
+        static Binding bind() {
+            try {
+                Class<?> api = Class.forName("dev.ftb.mods.ftbteams.api.FTBTeamsAPI");
+                Method entry = api.getMethod("api");
+                Method manager = entry.getReturnType().getMethod("getManager");
+                Class<?> team = Class.forName("dev.ftb.mods.ftbteams.api.Team");
+                return new Binding(entry, manager, manager.getReturnType().getMethod("getTeamForPlayer", ServerPlayer.class),
+                        team.getMethod("isPlayerTeam"), team.getMethod("getId"));
+            } catch (ReflectiveOperationException | LinkageError ex) {
+                warn(ex);
+                return null;
+            }
+        }
+    }
+
+    private static final class Api {
+        static final Binding BINDING = Binding.bind();
+    }
+
     public static Optional<String> teamId(ServerPlayer player) {
         if (player == null || !ModList.get().isLoaded("ftbteams")) return Optional.empty();
+        Binding binding = Api.BINDING;
+        if (binding == null) return Optional.empty();
         try {
-            Class<?> apiType = Class.forName("dev.ftb.mods.ftbteams.api.FTBTeamsAPI");
-            Object api = apiType.getMethod("api").invoke(null);
-            Object manager = invokeNoArg(api, "getManager");
+            // Cache the interface methods only. Membership and the manager can change without a reload.
+            Object manager = binding.manager.invoke(binding.api.invoke(null));
             if (manager == null) return Optional.empty();
-            Object team = invokeOneArg(manager, "getTeamForPlayer", player.getUUID());
-            if (team == null) team = invokeOneArg(manager, "getTeamForPlayer", player);
-            if (team == null) return Optional.empty();
-            Object id = invokeNoArg(team, "getId");
-            if (id == null) id = invokeNoArg(team, "getTeamId");
-            String value = id == null ? "" : id.toString();
-            return value.isBlank() ? Optional.empty() : Optional.of(value);
-        } catch (ReflectiveOperationException | LinkageError ignored) {
+            Optional<?> result = (Optional<?>) binding.lookup.invoke(manager, player);
+            if (result.isEmpty() || (boolean) binding.personal.invoke(result.get())) return Optional.empty();
+            return Optional.ofNullable(binding.id.invoke(result.get())).map(Object::toString).filter(id -> !id.isBlank());
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException ex) {
+            warn(ex);
             return Optional.empty();
         }
     }
 
-    private static Object invokeNoArg(Object target, String name) throws ReflectiveOperationException {
-        try { return target.getClass().getMethod(name).invoke(target); }
-        catch (NoSuchMethodException ignored) { return null; }
+    public static java.util.Set<java.util.UUID> members(ServerPlayer player) {
+        if (teamId(player).isEmpty()) return java.util.Set.of(player.getUUID());
+        try {
+            Binding b = Api.BINDING;
+            Object manager = b.manager.invoke(b.api.invoke(null));
+            var team = (Optional<?>) b.lookup.invoke(manager,player);
+            var ids = new java.util.HashSet<java.util.UUID>();
+            ids.add(player.getUUID());
+            if (team.isPresent()) {
+                var method = Class.forName("dev.ftb.mods.ftbteams.api.Team").getMethod("getMembers");
+                for (Object id : (java.util.Set<?>)method.invoke(team.get())) if (id instanceof java.util.UUID uuid) ids.add(uuid);
+            }
+            return java.util.Set.copyOf(ids);
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException ex) {
+            warn(ex);
+            return java.util.Set.of(player.getUUID());
+        }
     }
 
-    private static Object invokeOneArg(Object target, String name, Object argument) throws ReflectiveOperationException {
-        for (Method method : target.getClass().getMethods()) {
-            if (method.getName().equals(name) && method.getParameterCount() == 1
-                    && method.getParameterTypes()[0].isAssignableFrom(argument.getClass())) {
-                return method.invoke(target, argument);
-            }
+    public static void watchMembership() {
+        if (!ModList.get().isLoaded("ftbteams")) return;
+        try {
+            var type = Class.forName("dev.ftb.mods.ftbteams.api.neoforge.FTBTeamsEvent$PlayerChangedTeam")
+                    .asSubclass(net.neoforged.bus.api.Event.class);
+            var data = type.getMethod("getEventData");
+            var player = Class.forName("dev.ftb.mods.ftbteams.api.event.PlayerChangedTeamEvent$Data").getMethod("player");
+            net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(type, event -> {
+                try {
+                    if (player.invoke(data.invoke(event)) instanceof ServerPlayer member) PlayerJourney.invalidate(member);
+                } catch (ReflectiveOperationException ex) {
+                    warn(ex);
+                }
+            });
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException ex) {
+            com.mojang.logging.LogUtils.getLogger().warn("FTB Teams change events unavailable. Journal membership refreshes on login or next progress update.", ex);
         }
-        return null;
+    }
+
+    private static void warn(Throwable error) {
+        if (warned.compareAndSet(false, true)) {
+            com.mojang.logging.LogUtils.getLogger().warn("FTB Teams lookup failed. Using solo progression. Check the installed FTB Teams API.", error);
+        }
     }
 }

@@ -8,13 +8,19 @@ import net.sprocketgames.worldawakened.WorldAwakenedConstants;
 
 public record WorldAwakenedSelectAscensionRewardPayload(
         String offerInstanceId,
-        String rewardId) implements CustomPacketPayload {
+        String rewardId,
+        String requestId,
+        long revision) implements CustomPacketPayload {
     public static final Type<WorldAwakenedSelectAscensionRewardPayload> TYPE = new Type<>(WorldAwakenedConstants.id("select_ascension_reward"));
     public static final StreamCodec<RegistryFriendlyByteBuf, WorldAwakenedSelectAscensionRewardPayload> STREAM_CODEC = StreamCodec.composite(
-            ByteBufCodecs.STRING_UTF8,
+            ByteBufCodecs.stringUtf8(128),
             WorldAwakenedSelectAscensionRewardPayload::offerInstanceId,
             ByteBufCodecs.STRING_UTF8,
             WorldAwakenedSelectAscensionRewardPayload::rewardId,
+            ByteBufCodecs.stringUtf8(128),
+            WorldAwakenedSelectAscensionRewardPayload::requestId,
+            ByteBufCodecs.LONG,
+            WorldAwakenedSelectAscensionRewardPayload::revision,
             WorldAwakenedSelectAscensionRewardPayload::new);
 
     @Override

@@ -10,7 +10,7 @@ import java.util.Set;
 
 import com.google.gson.JsonElement;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.definition.MobMutatorDefinition;
 import net.sprocketgames.worldawakened.data.definition.MutationPoolDefinition;
 
@@ -19,7 +19,7 @@ public final class WorldAwakenedMutationPoolValidation {
 
     public static List<String> validate(
             MutationPoolDefinition pool,
-            Map<ResourceLocation, MobMutatorDefinition> knownMutators) {
+            Map<Identifier, MobMutatorDefinition> knownMutators) {
         List<String> errors = new ArrayList<>();
         if (pool.weight() < 1) errors.add("Pool selection weight must be at least 1.");
         validateChance("Mutation chance", pool.mutationChance(), errors);
@@ -27,9 +27,9 @@ public final class WorldAwakenedMutationPoolValidation {
         if (pool.maxMutatorsPerEntity() < 1) errors.add("Maximum mutations per mob must be at least 1.");
         if (pool.mutators().isEmpty()) errors.add("At least one mutator is required.");
 
-        LinkedHashSet<ResourceLocation> poolMutators = new LinkedHashSet<>();
+        LinkedHashSet<Identifier> poolMutators = new LinkedHashSet<>();
         for (JsonElement entry : pool.mutators()) {
-            ResourceLocation id = mutatorId(entry);
+            Identifier id = mutatorId(entry);
             if (id == null || !knownMutators.containsKey(id)) errors.add("Unknown mutator reference: " + entry);
             else if (!poolMutators.add(id)) errors.add("Duplicate mutator reference: " + id + ".");
             if (mutatorWeight(entry) < 1) {
@@ -37,7 +37,7 @@ public final class WorldAwakenedMutationPoolValidation {
             }
         }
 
-        Set<ResourceLocation> combinationIds = new HashSet<>();
+        Set<Identifier> combinationIds = new HashSet<>();
         for (MutationPoolDefinition.CuratedCombination combination : pool.rareCombinations()) {
             String prefix = "Rare combination " + combination.id() + ": ";
             if (!combinationIds.add(combination.id())) errors.add(prefix + "ID is duplicated.");
@@ -46,13 +46,13 @@ public final class WorldAwakenedMutationPoolValidation {
             if (combination.mutators().size() > pool.maxMutatorsPerEntity()) {
                 errors.add(prefix + "contains more mutators than max_mutators_per_entity.");
             }
-            LinkedHashSet<ResourceLocation> distinct = new LinkedHashSet<>(combination.mutators());
+            LinkedHashSet<Identifier> distinct = new LinkedHashSet<>(combination.mutators());
             if (distinct.size() != combination.mutators().size()) errors.add(prefix + "duplicate mutators are not allowed.");
-            for (ResourceLocation mutatorId : distinct) {
+            for (Identifier mutatorId : distinct) {
                 if (!poolMutators.contains(mutatorId)) errors.add(prefix + mutatorId + " is not in the parent pool.");
             }
             if (!pool.eligibleEntities().isEmpty()) {
-                for (ResourceLocation entityId : combination.eligibleEntities()) {
+                for (Identifier entityId : combination.eligibleEntities()) {
                     if (!pool.eligibleEntities().contains(entityId)) {
                         errors.add(prefix + entityId + " is outside the parent pool's eligible entities.");
                     }
@@ -73,11 +73,11 @@ public final class WorldAwakenedMutationPoolValidation {
         }
     }
 
-    private static ResourceLocation mutatorId(JsonElement entry) {
+    private static Identifier mutatorId(JsonElement entry) {
         if (entry == null) return null;
-        if (entry.isJsonPrimitive()) return ResourceLocation.tryParse(entry.getAsString());
+        if (entry.isJsonPrimitive()) return Identifier.tryParse(entry.getAsString());
         if (entry.isJsonObject() && entry.getAsJsonObject().has("id")) {
-            return ResourceLocation.tryParse(entry.getAsJsonObject().get("id").getAsString());
+            return Identifier.tryParse(entry.getAsJsonObject().get("id").getAsString());
         }
         return null;
     }
@@ -89,14 +89,14 @@ public final class WorldAwakenedMutationPoolValidation {
 
     private static void validateCompatibility(
             String prefix,
-            Set<ResourceLocation> mutatorIds,
-            Map<ResourceLocation, MobMutatorDefinition> knownMutators,
+            Set<Identifier> mutatorIds,
+            Map<Identifier, MobMutatorDefinition> knownMutators,
             List<String> errors) {
         List<MobMutatorDefinition> definitions = mutatorIds.stream().map(knownMutators::get).filter(java.util.Objects::nonNull).toList();
         Map<String, Integer> groupCounts = new HashMap<>();
         Map<String, Integer> groupLimits = new HashMap<>();
         for (MobMutatorDefinition definition : definitions) {
-            for (ResourceLocation other : mutatorIds) {
+            for (Identifier other : mutatorIds) {
                 if (!other.equals(definition.id()) && definition.exclusiveWith().contains(other)) {
                     errors.add(prefix + definition.id() + " is exclusive with " + other + ".");
                 }

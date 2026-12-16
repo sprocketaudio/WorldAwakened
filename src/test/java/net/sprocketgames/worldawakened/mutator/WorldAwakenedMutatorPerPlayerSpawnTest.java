@@ -17,7 +17,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -52,7 +52,7 @@ class WorldAwakenedMutatorPerPlayerSpawnTest {
             ServerLevel level = mock(ServerLevel.class);
             ResourceKey<Level> overworld = ResourceKey.create(
                     Registries.DIMENSION,
-                    ResourceLocation.withDefaultNamespace("overworld"));
+                    Identifier.withDefaultNamespace("overworld"));
             when(level.dimension()).thenReturn(overworld);
             when(level.players()).thenReturn(List.of());
 

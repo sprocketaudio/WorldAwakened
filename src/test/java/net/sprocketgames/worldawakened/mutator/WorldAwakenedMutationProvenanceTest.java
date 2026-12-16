@@ -12,19 +12,37 @@ import com.google.gson.JsonObject;
 import org.junit.jupiter.api.Test;
 
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.nbt.IntTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.resources.Identifier;
 
 class WorldAwakenedMutationProvenanceTest {
+    @Test
+    void mixedNbtListsCannotInventMutationProvenance() {
+        CompoundTag tag = new CompoundTag();
+        ListTag invalidIds = new ListTag();
+        invalidIds.add(IntTag.valueOf(7));
+        invalidIds.add(StringTag.valueOf(""));
+        tag.put(WorldAwakenedMutationProvenance.WA_MUTATION_IDS, invalidIds);
+        tag.put(WorldAwakenedMutationProvenance.WA_MUTATION_FAILED_COMPONENTS, invalidIds.copy());
+
+        var read = WorldAwakenedMutationProvenance.read(tag);
+        assertFalse(read.hasProvenance());
+        assertTrue(read.mutationIds().isEmpty());
+        assertTrue(read.failedComponents().isEmpty());
+    }
+
     @Test
     void writesAndReadsRequiredProvenanceFields() {
         CompoundTag tag = new CompoundTag();
         WorldAwakenedMutationProvenance.MutationProvenancePayload payload =
                 new WorldAwakenedMutationProvenance.MutationProvenancePayload(
-                        Optional.of(ResourceLocation.parse("testpack:night_pool")),
-                        List.of(ResourceLocation.parse("testpack:night_rule")),
-                        List.of(ResourceLocation.parse("testpack:berserker"), ResourceLocation.parse("testpack:bulwark")),
-                        List.of(ResourceLocation.parse("worldawakened:max_health_bonus")),
-                        List.of(ResourceLocation.parse("testpack:stage_two")),
+                        Optional.of(Identifier.parse("testpack:night_pool")),
+                        List.of(Identifier.parse("testpack:night_rule")),
+                        List.of(Identifier.parse("testpack:berserker"), Identifier.parse("testpack:bulwark")),
+                        List.of(Identifier.parse("worldawakened:max_health_bonus")),
+                        List.of(Identifier.parse("testpack:stage_two")),
                         "WA-T123",
                         0,
                         WorldAwakenedMutationProvenance.ORIGIN_SPAWN_PIPELINE,
@@ -34,10 +52,10 @@ class WorldAwakenedMutationProvenanceTest {
         WorldAwakenedMutationProvenance.MutationProvenanceView read = WorldAwakenedMutationProvenance.read(tag);
 
         assertTrue(read.hasProvenance());
-        assertEquals(Optional.of(ResourceLocation.parse("testpack:night_pool")), read.sourcePoolId());
-        assertEquals(List.of(ResourceLocation.parse("testpack:berserker"), ResourceLocation.parse("testpack:bulwark")), read.mutationIds());
-        assertEquals(List.of(ResourceLocation.parse("worldawakened:max_health_bonus")), read.componentIds());
-        assertEquals(List.of(ResourceLocation.parse("testpack:stage_two")), read.stageContext());
+        assertEquals(Optional.of(Identifier.parse("testpack:night_pool")), read.sourcePoolId());
+        assertEquals(List.of(Identifier.parse("testpack:berserker"), Identifier.parse("testpack:bulwark")), read.mutationIds());
+        assertEquals(List.of(Identifier.parse("worldawakened:max_health_bonus")), read.componentIds());
+        assertEquals(List.of(Identifier.parse("testpack:stage_two")), read.stageContext());
         assertEquals("WA-T123", read.traceId());
     }
 
@@ -61,8 +79,8 @@ class WorldAwakenedMutationProvenanceTest {
         parameters.addProperty("cooldown_ticks", 300);
         WorldAwakenedMutationProvenance.ResolvedMutationComponent component =
                 new WorldAwakenedMutationProvenance.ResolvedMutationComponent(
-                        ResourceLocation.parse("testpack:lightning_strike"),
-                        ResourceLocation.parse("worldawakened:lightning_package"), parameters, 11);
+                        Identifier.parse("testpack:lightning_strike"),
+                        Identifier.parse("worldawakened:lightning_package"), parameters, 11);
         parameters.addProperty("damage", 99);
 
         WorldAwakenedMutationProvenance.writeProvenance(tag,
@@ -70,7 +88,7 @@ class WorldAwakenedMutationProvenanceTest {
                         Optional.empty(), List.of(), List.of(component.sourceEffectId()), List.of(component.componentType()),
                         List.of(component), List.of(), "WA-T124", 0,
                         WorldAwakenedMutationProvenance.ORIGIN_SPAWN_PIPELINE, List.of(), "instance", 11,
-                        Optional.of(ResourceLocation.parse("worldawakened:rare")), "generated"));
+                        Optional.of(Identifier.parse("worldawakened:rare")), "generated"));
 
         WorldAwakenedMutationProvenance.MutationProvenanceView read = WorldAwakenedMutationProvenance.read(tag);
         assertEquals(1, read.resolvedComponents().size());
@@ -82,10 +100,10 @@ class WorldAwakenedMutationProvenanceTest {
 
     @Test
     void generatedEffectIdsAreNeverClassifiedAsMissingAuthoredMutators() {
-        ResourceLocation effectId = ResourceLocation.parse("testpack:generated_health");
+        Identifier effectId = Identifier.parse("testpack:generated_health");
         WorldAwakenedMutationProvenance.ResolvedMutationComponent component =
                 new WorldAwakenedMutationProvenance.ResolvedMutationComponent(
-                        effectId, ResourceLocation.parse("worldawakened:max_health_bonus"),
+                        effectId, Identifier.parse("worldawakened:max_health_bonus"),
                         new JsonObject(), 5);
         CompoundTag tag = new CompoundTag();
         WorldAwakenedMutationProvenance.writeProvenance(tag,
@@ -108,7 +126,7 @@ class WorldAwakenedMutationProvenanceTest {
 
     @Test
     void genuinelyMissingCuratedMutatorsRemainReportedAsMissing() {
-        ResourceLocation missing = ResourceLocation.parse("testpack:retired_mutator");
+        Identifier missing = Identifier.parse("testpack:retired_mutator");
         CompoundTag tag = new CompoundTag();
         WorldAwakenedMutationProvenance.writeProvenance(tag,
                 new WorldAwakenedMutationProvenance.MutationProvenancePayload(

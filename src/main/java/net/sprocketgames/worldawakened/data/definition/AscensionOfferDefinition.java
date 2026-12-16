@@ -9,12 +9,13 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
+import net.sprocketgames.worldawakened.ascension.AscensionThemeId;
 import net.sprocketgames.worldawakened.data.codec.WorldAwakenedJsonCodecs;
 
 public record AscensionOfferDefinition(
         int schemaVersion,
-        ResourceLocation id,
+        Identifier id,
         boolean enabled,
         OfferPresentation presentation,
         OfferFilters filters,
@@ -22,7 +23,8 @@ public record AscensionOfferDefinition(
         OfferPolicy policy) implements WorldAwakenedDataDefinition {
     private static final MapCodec<OfferPresentation> PRESENTATION_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             WorldAwakenedJsonCodecs.JSON_ELEMENT.fieldOf("display_name").forGetter(OfferPresentation::displayName),
-            WorldAwakenedJsonCodecs.JSON_ELEMENT.optionalFieldOf("description").forGetter(OfferPresentation::description))
+            WorldAwakenedJsonCodecs.JSON_ELEMENT.optionalFieldOf("description").forGetter(OfferPresentation::description),
+            AscensionThemeId.CODEC.optionalFieldOf("theme").forGetter(OfferPresentation::theme))
             .apply(instance, OfferPresentation::new));
 
     private static final MapCodec<OfferFilters> FILTERS_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
@@ -77,6 +79,10 @@ public record AscensionOfferDefinition(
         return presentation.description();
     }
 
+    public Optional<Identifier> theme() {
+        return presentation.theme();
+    }
+
     public List<JsonElement> triggerConditions() {
         return filters.triggerConditions();
     }
@@ -117,7 +123,7 @@ public record AscensionOfferDefinition(
         return policy.offerRepeatPolicy();
     }
 
-    public List<ResourceLocation> candidateRewards() {
+    public List<Identifier> candidateRewards() {
         return candidates.candidateRewards();
     }
 
@@ -133,13 +139,17 @@ public record AscensionOfferDefinition(
         return candidates.weightingRules();
     }
 
-    public Optional<ResourceLocation> effectGenerationPool() {
+    public Optional<Identifier> effectGenerationPool() {
         return candidates.effectGenerationPool();
     }
 
     public record OfferPresentation(
             JsonElement displayName,
-            Optional<JsonElement> description) {
+            Optional<JsonElement> description,
+            Optional<Identifier> theme) {
+        public OfferPresentation(JsonElement displayName, Optional<JsonElement> description) {
+            this(displayName, description, Optional.empty());
+        }
     }
 
     public record OfferFilters(
@@ -150,13 +160,13 @@ public record AscensionOfferDefinition(
     }
 
     public record OfferCandidates(
-            List<ResourceLocation> candidateRewards,
+            List<Identifier> candidateRewards,
             List<String> candidateRewardTags,
             AscensionOfferMode offerMode,
             JsonObject weightingRules,
-            Optional<ResourceLocation> effectGenerationPool) {
+            Optional<Identifier> effectGenerationPool) {
         public OfferCandidates(
-                List<ResourceLocation> candidateRewards,
+                List<Identifier> candidateRewards,
                 List<String> candidateRewardTags,
                 AscensionOfferMode offerMode,
                 JsonObject weightingRules) {

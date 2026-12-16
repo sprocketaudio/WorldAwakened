@@ -5,14 +5,13 @@ import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.SplittableRandom;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.definition.ExecutionScope;
 import net.sprocketgames.worldawakened.data.definition.RuleDefinition;
 import net.sprocketgames.worldawakened.progression.WorldAwakenedStageRegistry;
@@ -50,6 +49,7 @@ public final class WorldAwakenedRuleEngine {
     private static final Set<String> SUPPORTED_ACTION_PATHS = Set.of(
             "unlock_stage",
             "lock_stage",
+            "grant_narrative",
             "grant_ascension_offer",
             "apply_mutator_pool",
             "apply_stat_profile",
@@ -84,6 +84,11 @@ public final class WorldAwakenedRuleEngine {
                 .filter(rule -> context.targetedRuleId().map(id -> id.equals(rule.id())).orElse(true))
                 .sorted(PRIORITY_ORDER)
                 .toList();
+        return evaluateOrdered(ordered, stageRegistry, context, applyChance);
+    }
+
+    public static WorldAwakenedRuleEvaluation evaluateOrdered(List<CompiledRule> ordered, WorldAwakenedStageRegistry stageRegistry,
+            WorldAwakenedRuleMatchContext context, boolean applyChance) {
         List<WorldAwakenedRuleDecision> decisions = new ArrayList<>(ordered.size());
         List<WorldAwakenedMatchedRule> matched = new ArrayList<>();
         for (CompiledRule rule : ordered) {
@@ -188,7 +193,7 @@ public final class WorldAwakenedRuleEngine {
                 List.copyOf(definition.tags()));
     }
     private static Optional<CompiledCondition> compileCondition(JsonObject node) {
-        Optional<ResourceLocation> typeOpt = readResourceLocation(node, "type");
+        Optional<Identifier> typeOpt = readIdentifier(node, "type");
         if (typeOpt.isEmpty()) {
             return Optional.empty();
         }
@@ -218,15 +223,15 @@ public final class WorldAwakenedRuleEngine {
             case "invasion_tag" -> ConditionKind.INVASION_TAG;
             default -> ConditionKind.UNSUPPORTED;
         };
-        Optional<ResourceLocation> resourceRef = switch (kind) {
-            case STAGE_UNLOCKED, STAGE_LOCKED -> readResourceLocation(parameters, "stage");
-            case CURRENT_DIMENSION -> readResourceLocation(parameters, "dimension");
-            case CURRENT_BIOME -> readResourceLocation(parameters, "biome");
-            case ENTITY_TYPE -> readResourceLocation(parameters, "entity");
+        Optional<Identifier> resourceRef = switch (kind) {
+            case STAGE_UNLOCKED, STAGE_LOCKED -> readIdentifier(parameters, "stage");
+            case CURRENT_DIMENSION -> readIdentifier(parameters, "dimension");
+            case CURRENT_BIOME -> readIdentifier(parameters, "biome");
+            case ENTITY_TYPE -> readIdentifier(parameters, "entity");
             case ENTITY_TAG -> readTag(parameters, "tag");
-            case ASCENSION_REWARD_OWNED -> readResourceLocation(parameters, "reward");
-            case ASCENSION_OFFER_PENDING -> readResourceLocation(parameters, "offer");
-            case INVASION_ACTIVE -> readResourceLocation(parameters, "profile_id", "profile");
+            case ASCENSION_REWARD_OWNED -> readIdentifier(parameters, "reward");
+            case ASCENSION_OFFER_PENDING -> readIdentifier(parameters, "offer");
+            case INVASION_ACTIVE -> readIdentifier(parameters, "profile_id", "profile");
             default -> Optional.empty();
         };
         Optional<String> text = switch (kind) {
@@ -270,7 +275,7 @@ public final class WorldAwakenedRuleEngine {
                 ints));
     }
     private static Optional<CompiledAction> compileAction(JsonObject node, int authoredIndex) {
-        Optional<ResourceLocation> typeOpt = readResourceLocation(node, "type");
+        Optional<Identifier> typeOpt = readIdentifier(node, "type");
         if (typeOpt.isEmpty()) {
             return Optional.empty();
         }
@@ -279,6 +284,7 @@ public final class WorldAwakenedRuleEngine {
         WorldAwakenedRuleActionKind kind = switch (path) {
             case "unlock_stage" -> WorldAwakenedRuleActionKind.UNLOCK_STAGE;
             case "lock_stage" -> WorldAwakenedRuleActionKind.LOCK_STAGE;
+            case "grant_narrative" -> WorldAwakenedRuleActionKind.GRANT_NARRATIVE;
             case "grant_ascension_offer" -> WorldAwakenedRuleActionKind.GRANT_ASCENSION_OFFER;
             case "apply_mutator_pool" -> WorldAwakenedRuleActionKind.APPLY_MUTATOR_POOL;
             case "apply_stat_profile" -> WorldAwakenedRuleActionKind.APPLY_STAT_PROFILE;
@@ -291,11 +297,12 @@ public final class WorldAwakenedRuleEngine {
             case "set_temp_invasion_modifier" -> WorldAwakenedRuleActionKind.SET_TEMP_INVASION_MODIFIER;
             default -> WorldAwakenedRuleActionKind.UNSUPPORTED;
         };
-        Optional<ResourceLocation> resourceRef = switch (kind) {
-            case UNLOCK_STAGE, LOCK_STAGE -> readResourceLocation(parameters, "stage");
-            case GRANT_ASCENSION_OFFER -> readResourceLocation(parameters, "offer");
+        Optional<Identifier> resourceRef = switch (kind) {
+            case UNLOCK_STAGE, LOCK_STAGE -> readIdentifier(parameters, "stage");
+            case GRANT_NARRATIVE -> readIdentifier(parameters, "narrative");
+            case GRANT_ASCENSION_OFFER -> readIdentifier(parameters, "offer");
             case APPLY_MUTATOR_POOL, APPLY_STAT_PROFILE, INJECT_LOOT_PROFILE, TRIGGER_INVASION_PROFILE, DROP_REWARD_TABLE, SET_TEMP_INVASION_MODIFIER ->
-                readResourceLocation(parameters, "pool", "profile", "table");
+                readIdentifier(parameters, "pool", "profile", "table");
             default -> Optional.empty();
         };
         Optional<String> text = switch (kind) {
@@ -693,11 +700,11 @@ public final class WorldAwakenedRuleEngine {
                 "apotheosis_world_tier_compare_failed tier=" + tier + " op=" + op));
     }
 
-    private static boolean hasStage(
-            Set<ResourceLocation> activeStages,
+    public static boolean hasStage(
+            Set<Identifier> activeStages,
             WorldAwakenedStageRegistry stageRegistry,
-            ResourceLocation requestedId) {
-        Optional<ResourceLocation> canonical = stageRegistry.resolveCanonicalId(requestedId);
+            Identifier requestedId) {
+        Optional<Identifier> canonical = stageRegistry.resolveCanonicalId(requestedId);
         if (canonical.isPresent()) {
             return activeStages.contains(canonical.get());
         }
@@ -705,7 +712,7 @@ public final class WorldAwakenedRuleEngine {
     }
     private static double deterministicRoll(
             WorldAwakenedRuleMatchContext context,
-            ResourceLocation ruleId,
+            Identifier ruleId,
             String channel,
             int extraIndex) {
         long seed = 0x9E3779B97F4A7C15L;
@@ -734,19 +741,19 @@ public final class WorldAwakenedRuleEngine {
         result ^= (result >>> 33);
         return result;
     }
-    private static Optional<ResourceLocation> readResourceLocation(JsonObject object, String... keys) {
+    private static Optional<Identifier> readIdentifier(JsonObject object, String... keys) {
         for (String key : keys) {
             if (!object.has(key) || !object.get(key).isJsonPrimitive()) {
                 continue;
             }
-            ResourceLocation parsed = parseResourceLocation(object.get(key).getAsString());
+            Identifier parsed = parseIdentifier(object.get(key).getAsString());
             if (parsed != null) {
                 return Optional.of(parsed);
             }
         }
         return Optional.empty();
     }
-    private static Optional<ResourceLocation> readTag(JsonObject object, String... keys) {
+    private static Optional<Identifier> readTag(JsonObject object, String... keys) {
         for (String key : keys) {
             if (!object.has(key) || !object.get(key).isJsonPrimitive()) {
                 continue;
@@ -755,7 +762,7 @@ public final class WorldAwakenedRuleEngine {
             if (value.startsWith("#")) {
                 value = value.substring(1);
             }
-            ResourceLocation parsed = parseResourceLocation(value);
+            Identifier parsed = parseIdentifier(value);
             if (parsed != null) {
                 return Optional.of(parsed);
             }
@@ -888,16 +895,16 @@ public final class WorldAwakenedRuleEngine {
         }
         return Optional.empty();
     }
-    private static ResourceLocation parseResourceLocation(String raw) {
+    private static Identifier parseIdentifier(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
-        ResourceLocation parsed = ResourceLocation.tryParse(raw);
+        Identifier parsed = Identifier.tryParse(raw);
         if (parsed != null) {
             return parsed;
         }
         if (!raw.contains(":")) {
-            return ResourceLocation.tryParse("worldawakened:" + raw);
+            return Identifier.tryParse("worldawakened:" + raw);
         }
         return null;
     }
@@ -963,7 +970,7 @@ public final class WorldAwakenedRuleEngine {
         UNSUPPORTED
     }
     public record CompiledRule(
-            ResourceLocation id,
+            Identifier id,
             int priority,
             ExecutionScope executionScope,
             double chance,
@@ -973,9 +980,9 @@ public final class WorldAwakenedRuleEngine {
             List<String> tags) implements WorldAwakenedConflictResolution.Prioritized {
     }
     public record CompiledCondition(
-            ResourceLocation typeId,
+            Identifier typeId,
             ConditionKind kind,
-            Optional<ResourceLocation> resourceRef,
+            Optional<Identifier> resourceRef,
             Optional<String> text,
             OptionalDouble value,
             OptionalDouble min,
@@ -983,9 +990,9 @@ public final class WorldAwakenedRuleEngine {
             Set<Integer> intValues) {
     }
     public record CompiledAction(
-            ResourceLocation typeId,
+            Identifier typeId,
             WorldAwakenedRuleActionKind kind,
-            Optional<ResourceLocation> resourceRef,
+            Optional<Identifier> resourceRef,
             Optional<String> text,
             Optional<String> operator,
             OptionalDouble value,
@@ -999,7 +1006,7 @@ public final class WorldAwakenedRuleEngine {
     private record ScopeResolution(
             boolean valid,
             ExecutionScope scope,
-            Set<ResourceLocation> stageSnapshot,
+            Set<Identifier> stageSnapshot,
             WorldAwakenedRuleStateSnapshot stateSnapshot,
             String stateKey,
             WorldAwakenedRejectionReason rejectionReason,

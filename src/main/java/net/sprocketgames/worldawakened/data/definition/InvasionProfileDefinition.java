@@ -7,25 +7,25 @@ import com.google.gson.JsonElement;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.codec.WorldAwakenedJsonCodecs;
 
 public record InvasionProfileDefinition(
         int schemaVersion,
-        ResourceLocation id,
+        Identifier id,
         JsonElement displayName,
         boolean enabled,
         InvasionTriggerMode triggerMode,
         List<JsonElement> conditions,
         Optional<JsonElement> stageFilters,
-        List<ResourceLocation> dimensions,
-        List<ResourceLocation> biomeFilters,
+        List<Identifier> dimensions,
+        List<Identifier> biomeFilters,
         int minPlayers,
         Optional<Integer> cooldownSeconds,
         Optional<Integer> warningSeconds,
         int durationSeconds,
         double pressureModifier,
-        Optional<ResourceLocation> rewardProfile,
+        Optional<Identifier> rewardProfile,
         List<String> tags) implements WorldAwakenedDataDefinition {
 
     public static final Codec<InvasionProfileDefinition> CODEC = RecordCodecBuilder.create(instance -> instance.group(

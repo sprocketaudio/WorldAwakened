@@ -144,3 +144,7 @@ valid, but a generated roll from that source yields no generated mutation; the
 runtime never supplies demonstration or fallback effects.
 
 For authoring checks, test at least one curated, generated, and mixed pool; test each size weight and repeat rule; and verify a mutated entity after a reload. Test loot filters with a lower tier, the threshold tier, and a higher tier.
+
+### Runtime requirements
+
+Generated effects use the same runtime handlers as named definitions. A summon interval and cap require an explicit reinforcement source in a named mutation, so neither helper is a standalone generated effect. Rarity appearance retains ownership of generated visuals. The active server mutator cap bounds generated combinations.

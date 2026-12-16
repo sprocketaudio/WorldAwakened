@@ -14,8 +14,10 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.data.registries.VanillaRegistries;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.attributes.DefaultAttributes;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.sprocketgames.worldawakened.mutator.WorldAwakenedGlowStyleState;
@@ -23,7 +25,7 @@ import net.sprocketgames.worldawakened.mutator.WorldAwakenedMutationCombatState;
 import net.sprocketgames.worldawakened.mutator.WorldAwakenedVisualParticleEmitters;
 
 public final class WorldAwakenedMutationComponentRegistry {
-    private static final Map<ResourceLocation, WorldAwakenedMutationComponentType> TYPES = new LinkedHashMap<>();
+    private static final Map<Identifier, WorldAwakenedMutationComponentType> TYPES = new LinkedHashMap<>();
     private static final net.minecraft.core.HolderLookup.Provider VANILLA_LOOKUP = VanillaRegistries.createLookup();
 
     static {
@@ -38,30 +40,30 @@ public final class WorldAwakenedMutationComponentRegistry {
         register(type("movement_speed_multiplier", WorldAwakenedMutationComponentRegistry::requireMultiplier));
         register(type("follow_range_bonus", WorldAwakenedMutationComponentRegistry::requireAmount));
         register(type("knockback_resistance_bonus", WorldAwakenedMutationComponentRegistry::requireAmount));
-        register(type("wall_sense"));
+        register(type("wall_sense", WorldAwakenedMutationComponentRegistry::noParameters));
         register(type("target_range_bonus", WorldAwakenedMutationComponentRegistry::requireAmount));
         register(type("pursuit_speed_boost", WorldAwakenedMutationComponentRegistry::requireAmount));
-        register(type("anti_kite_behavior"));
-        register(type("debuff_resistance", WorldAwakenedMutationComponentRegistry::requireAmount));
+        register(type("anti_kite_behavior", WorldAwakenedMutationComponentRegistry::noParameters));
+        register(type("debuff_resistance", parameters -> boundedAmount(parameters, 1)));
         register(type("damage_type_resistance", WorldAwakenedMutationComponentRegistry::requireDamageType));
         register(type("temporary_shield", WorldAwakenedMutationComponentRegistry::requireAmount));
         register(type("equip_item", true, WorldAwakenedMutationComponentRegistry::requireEquipItem));
-        register(type("projectile_resistance", WorldAwakenedMutationComponentRegistry::requireAmount));
+        register(type("projectile_resistance", parameters -> boundedAmount(parameters, 1)));
         register(type("on_hit_effect", WorldAwakenedMutationComponentRegistry::requireOnHitEffect));
         register(type("life_steal", WorldAwakenedMutationComponentRegistry::requireLifeSteal));
         register(type("reinforcement_summon", WorldAwakenedMutationComponentRegistry::requireSummonTarget));
         register(type("summon_cooldown", WorldAwakenedMutationComponentRegistry::requireCooldownSeconds));
         register(type("summon_cap", WorldAwakenedMutationComponentRegistry::requireSummonCap));
         register(type("death_spawn", WorldAwakenedMutationComponentRegistry::requireSummonTarget));
-        register(type("burst_movement", WorldAwakenedMutationComponentRegistry::requireAmount));
-        register(type("projectile_modifier"));
+        register(type("burst_movement", parameters -> boundedAmount(parameters, 2)));
+        register(type("projectile_modifier", WorldAwakenedMutationComponentRegistry::requireProjectileModifier));
         register(type("fire_package", Set.of(id("frost_package"), id("lightning_package"), id("poison_package"))));
         register(type("frost_package", Set.of(id("fire_package"), id("lightning_package"), id("poison_package"))));
         register(type("lightning_package", Set.of(id("fire_package"), id("frost_package"), id("poison_package"))));
         register(type("poison_package", Set.of(id("fire_package"), id("frost_package"), id("lightning_package"))));
-        register(type("damage_aura", WorldAwakenedMutationComponentRegistry::requireAmount));
+        register(type("damage_aura", parameters -> boundedAmount(parameters, 20)));
         register(type("death_explosion", WorldAwakenedMutationComponentRegistry::requireDeathExplosion));
-        register(type("retaliation_thorns", WorldAwakenedMutationComponentRegistry::requireAmount));
+        register(type("retaliation_thorns", parameters -> boundedAmount(parameters, 20)));
         register(type("glow_style", WorldAwakenedGlowStyleState::validateParameters));
         register(type("effect_particles", true, WorldAwakenedVisualParticleEmitters::validateEffectParticles));
         register(type("ambient_particles", true, WorldAwakenedVisualParticleEmitters::validateAmbientParticles));
@@ -70,13 +72,13 @@ public final class WorldAwakenedMutationComponentRegistry {
     private WorldAwakenedMutationComponentRegistry() {
     }
 
-    public static Optional<WorldAwakenedMutationComponentType> lookup(ResourceLocation id) {
+    public static Optional<WorldAwakenedMutationComponentType> lookup(Identifier id) {
         synchronized (TYPES) {
             return Optional.ofNullable(TYPES.get(id));
         }
     }
 
-    public static Set<ResourceLocation> registeredIds() {
+    public static Set<Identifier> registeredIds() {
         synchronized (TYPES) {
             return Set.copyOf(TYPES.keySet());
         }
@@ -86,8 +88,8 @@ public final class WorldAwakenedMutationComponentRegistry {
      * Registry membership describes schema support; generated gameplay also requires a real live
      * application path. Keep this server-side answer shared by reload validation and generators.
      */
-    public static boolean hasLiveRuntimeHandler(ResourceLocation componentType) {
-        if (componentType == null) {
+    public static boolean hasLiveRuntimeHandler(Identifier componentType) {
+        if (componentType == null || !componentType.getNamespace().equals("worldawakened")) {
             return false;
         }
         return switch (componentType.getPath()) {
@@ -96,21 +98,27 @@ public final class WorldAwakenedMutationComponentRegistry {
                     "movement_speed_multiplier", "follow_range_bonus", "target_range_bonus",
                     "knockback_resistance_bonus", "pursuit_speed_boost", "temporary_shield", "equip_item",
                     "on_hit_effect", "life_steal", "death_explosion", "glow_style", "effect_particles",
-                    "ambient_particles" -> true;
+                    "ambient_particles", "wall_sense", "anti_kite_behavior", "debuff_resistance",
+                    "damage_type_resistance", "projectile_resistance", "reinforcement_summon", "summon_cooldown",
+                    "summon_cap", "death_spawn", "burst_movement", "projectile_modifier", "fire_package",
+                    "frost_package", "lightning_package", "poison_package", "damage_aura", "retaliation_thorns" -> true;
             default -> false;
         };
     }
 
     /** Cosmetic components are applied by a resolved rarity appearance, never rolled as generated effects. */
-    public static boolean isRarityAppearanceComponent(ResourceLocation componentType) {
+    public static boolean isRarityAppearanceComponent(Identifier componentType) {
         return componentType != null && switch (componentType.getPath()) {
             case "glow_style", "effect_particles", "ambient_particles" -> true;
             default -> false;
         };
     }
 
-    public static boolean hasGeneratedRuntimeHandler(ResourceLocation componentType) {
-        return hasLiveRuntimeHandler(componentType) && !isRarityAppearanceComponent(componentType);
+    public static boolean hasGeneratedRuntimeHandler(Identifier componentType) {
+        // A summon helper depends on reinforcement_summon within the same authored mutator.
+        return hasLiveRuntimeHandler(componentType) && !isRarityAppearanceComponent(componentType)
+                && !componentType.getPath().equals("summon_cap")
+                && !componentType.getPath().equals("summon_cooldown");
     }
 
     public static RegistrationResult register(WorldAwakenedMutationComponentType componentType) {
@@ -134,8 +142,8 @@ public final class WorldAwakenedMutationComponentRegistry {
         return type(path, allowDuplicates, Set.of(), parameters -> Optional.empty());
     }
 
-    private static WorldAwakenedMutationComponentType type(String path, Set<ResourceLocation> incompatibleWith) {
-        return type(path, false, incompatibleWith, parameters -> Optional.empty());
+    private static WorldAwakenedMutationComponentType type(String path, Set<Identifier> incompatibleWith) {
+        return type(path, false, incompatibleWith, WorldAwakenedMutationComponentRegistry::noParameters);
     }
 
     private static WorldAwakenedMutationComponentType type(
@@ -154,7 +162,7 @@ public final class WorldAwakenedMutationComponentRegistry {
     private static WorldAwakenedMutationComponentType type(
             String path,
             boolean allowDuplicates,
-            Set<ResourceLocation> incompatibleWith,
+            Set<Identifier> incompatibleWith,
             WorldAwakenedMutationComponentType.ParameterValidator validator) {
         return new WorldAwakenedMutationComponentType(
                 id(path),
@@ -163,8 +171,8 @@ public final class WorldAwakenedMutationComponentRegistry {
                 validator);
     }
 
-    private static ResourceLocation id(String path) {
-        return ResourceLocation.fromNamespaceAndPath("worldawakened", path);
+    private static Identifier id(String path) {
+        return Identifier.fromNamespaceAndPath("worldawakened", path);
     }
 
     private static Optional<String> requireAmount(JsonObject parameters) {
@@ -182,12 +190,50 @@ public final class WorldAwakenedMutationComponentRegistry {
         return Optional.empty();
     }
 
-    private static Optional<String> requireDamageType(JsonObject parameters) {
-        if (!parameters.has("damage_type") || !parameters.get("damage_type").isJsonPrimitive()) {
-            return Optional.of("parameters.damage_type is required");
+    private static Optional<String> noParameters(JsonObject parameters) {
+        return parameters.size() == 0 ? Optional.empty() : Optional.of("this component takes no parameters");
+    }
+
+    private static Optional<String> boundedAmount(JsonObject parameters, int limit) {
+        if (parameters.size() != 1) return Optional.of("expected only parameters.amount");
+        return positiveNumber(parameters, "amount", limit);
+    }
+
+    private static Optional<String> positiveNumber(JsonObject parameters, String key, int limit) {
+        Optional<String> error = requireNumber(parameters, key);
+        if (error.isPresent()) return error;
+        double value = parameters.get(key).getAsDouble();
+        return (float) value > 0 && value <= limit ? Optional.empty()
+                : Optional.of("parameters." + key + " must be > 0 and <= " + limit);
+    }
+
+    private static Optional<String> requireProjectileModifier(JsonObject parameters) {
+        if (!Set.of("mode", "amount").containsAll(parameters.keySet())) {
+            return Optional.of("expected only parameters.mode and parameters.amount");
         }
-        String value = parameters.getAsJsonPrimitive("damage_type").getAsString();
-        return value.isBlank() ? Optional.of("parameters.damage_type must not be blank") : Optional.empty();
+        if (parameters.has("mode") && (!parameters.get("mode").isJsonPrimitive()
+                || !"default".equals(parameters.get("mode").getAsString()))) {
+            return Optional.of("parameters.mode must be default");
+        }
+        return parameters.has("amount") ? positiveNumber(parameters, "amount", 2) : Optional.empty();
+    }
+
+    private static Optional<String> requireDamageType(JsonObject parameters) {
+        if (!Set.of("damage_type", "amount").containsAll(parameters.keySet())) {
+            return Optional.of("expected only parameters.damage_type and parameters.amount");
+        }
+        if (!validId(parameters, "damage_type", true)) {
+            return Optional.of("parameters.damage_type must be a namespaced damage type ID or #tag");
+        }
+        return parameters.has("amount") ? positiveNumber(parameters, "amount", 1) : Optional.empty();
+    }
+
+    private static boolean validId(JsonObject parameters, String key, boolean allowTag) {
+        if (!parameters.has(key) || !parameters.get(key).isJsonPrimitive()
+                || !parameters.getAsJsonPrimitive(key).isString()) return false;
+        String value = parameters.get(key).getAsString();
+        if (allowTag && value.startsWith("#")) value = value.substring(1);
+        return value.indexOf(':') > 0 && !value.endsWith(":") && Identifier.tryParse(value) != null;
     }
 
     private static Optional<String> requireEffect(JsonObject parameters) {
@@ -203,7 +249,7 @@ public final class WorldAwakenedMutationComponentRegistry {
         if (effectError.isPresent()) {
             return effectError;
         }
-        ResourceLocation effectId = ResourceLocation.tryParse(parameters.getAsJsonPrimitive("effect").getAsString());
+        Identifier effectId = Identifier.tryParse(parameters.getAsJsonPrimitive("effect").getAsString());
         if (effectId == null || BuiltInRegistries.MOB_EFFECT.getOptional(effectId).isEmpty()) {
             return Optional.of("parameters.effect must reference a registered mob effect");
         }
@@ -240,35 +286,37 @@ public final class WorldAwakenedMutationComponentRegistry {
     }
 
     private static Optional<String> requireSummonTarget(JsonObject parameters) {
-        boolean hasEntity = parameters.has("entity") && parameters.get("entity").isJsonPrimitive()
-                && !parameters.getAsJsonPrimitive("entity").getAsString().isBlank();
-        boolean hasTag = parameters.has("entity_tag") && parameters.get("entity_tag").isJsonPrimitive()
-                && !parameters.getAsJsonPrimitive("entity_tag").getAsString().isBlank();
-        return hasEntity || hasTag
-                ? Optional.empty()
-                : Optional.of("parameters.entity or parameters.entity_tag is required");
+        if (parameters.size() != 1) return Optional.of("expected exactly one of parameters.entity and parameters.entity_tag");
+        if (validId(parameters, "entity_tag", true)) return Optional.empty();
+        if (!validId(parameters, "entity", false)) {
+            return Optional.of("parameters.entity or parameters.entity_tag must be a namespaced ID");
+        }
+        var id = Identifier.parse(parameters.get("entity").getAsString());
+        var entity = BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElse(null);
+        return validSummonType(entity)
+                ? Optional.empty() : Optional.of("parameters.entity must reference a summonable non-boss mob");
+    }
+
+    /** Static checks shared with tag resolution. Live boss tags are additionally checked on the server. */
+    public static boolean validSummonType(EntityType<?> type) {
+        return type != null && type.canSummon() && type != EntityType.PLAYER && type != EntityType.ARMOR_STAND
+                && type != EntityType.MANNEQUIN && type != EntityType.ENDER_DRAGON && type != EntityType.WITHER
+                && DefaultAttributes.hasSupplier(type);
     }
 
     private static Optional<String> requireCooldownSeconds(JsonObject parameters) {
-        Optional<String> error = requireNumber(parameters, "seconds");
-        if (error.isPresent()) {
-            return error;
-        }
-        if (parameters.get("seconds").getAsDouble() <= 0.0D) {
-            return Optional.of("parameters.seconds must be > 0");
-        }
-        return Optional.empty();
+        Optional<String> error = positiveNumber(parameters, "seconds", 3600);
+        if (error.isPresent()) return error;
+        return parameters.size() == 1 && parameters.get("seconds").getAsDouble() >= 1
+                ? Optional.empty() : Optional.of("expected only parameters.seconds in [1, 3600]");
     }
 
     private static Optional<String> requireSummonCap(JsonObject parameters) {
-        Optional<String> error = requireNumber(parameters, "max");
-        if (error.isPresent()) {
-            return error;
-        }
-        if (parameters.get("max").getAsInt() < 1) {
-            return Optional.of("parameters.max must be >= 1");
-        }
-        return Optional.empty();
+        Optional<String> error = positiveNumber(parameters, "max", 16);
+        if (error.isPresent()) return error;
+        double value = parameters.get("max").getAsDouble();
+        return parameters.size() == 1 && value == Math.rint(value)
+                ? Optional.empty() : Optional.of("expected only integer parameters.max in [1, 16]");
     }
 
     private static Optional<String> requireEquipItem(JsonObject parameters) {
@@ -279,7 +327,7 @@ public final class WorldAwakenedMutationComponentRegistry {
         if (rawItemId.isBlank()) {
             return Optional.of("parameters.item must not be blank");
         }
-        ResourceLocation itemId = ResourceLocation.tryParse(rawItemId);
+        Identifier itemId = Identifier.tryParse(rawItemId);
         if (itemId == null) {
             return Optional.of("parameters.item must be a valid resource location");
         }
@@ -333,7 +381,7 @@ public final class WorldAwakenedMutationComponentRegistry {
             if (rawEnchantmentId.isBlank()) {
                 return Optional.of("parameters.enchantments[" + index + "].id must not be blank");
             }
-            ResourceLocation enchantmentId = ResourceLocation.tryParse(rawEnchantmentId);
+            Identifier enchantmentId = Identifier.tryParse(rawEnchantmentId);
             if (enchantmentId == null) {
                 return Optional.of("parameters.enchantments[" + index + "].id must be a valid resource location");
             }

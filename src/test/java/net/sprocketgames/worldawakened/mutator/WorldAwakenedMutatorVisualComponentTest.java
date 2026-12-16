@@ -32,7 +32,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -92,7 +92,7 @@ class WorldAwakenedMutatorVisualComponentTest extends WorldAwakenedMutatorTestSu
 
         assertTrue(result.liveApplied(), "expected movement_speed_multiplier to apply");
         assertEquals(
-                List.of(ResourceLocation.parse("worldawakened:movement_speed_multiplier")),
+                List.of(Identifier.parse("worldawakened:movement_speed_multiplier")),
                 result.appliedMutations().getFirst().appliedComponentTypes());
 
         ArgumentCaptor<AttributeModifier> modifierCaptor = ArgumentCaptor.forClass(AttributeModifier.class);
@@ -245,7 +245,7 @@ class WorldAwakenedMutatorVisualComponentTest extends WorldAwakenedMutatorTestSu
         assertEquals(1, inspect.particleVisualEmitters().size());
         WorldAwakenedVisualParticleEmitters.EmitterDefinition emitter = inspect.particleVisualEmitters().getFirst();
         assertEquals(WorldAwakenedVisualParticleEmitters.EmitterKind.EFFECT_VISUAL, emitter.kind());
-        assertEquals(ResourceLocation.parse("minecraft:strength"), emitter.registryId());
+        assertEquals(Identifier.parse("minecraft:strength"), emitter.registryId());
         assertEquals(3, emitter.count());
         assertEquals(5, emitter.intervalTicks());
         assertTrue(emitter.colorOverrideRgb().isEmpty(), "expected no color override by default");
@@ -266,7 +266,7 @@ class WorldAwakenedMutatorVisualComponentTest extends WorldAwakenedMutatorTestSu
                 eq(0.25D),
                 eq(0.01D));
         assertEquals(
-                ResourceLocation.parse("minecraft:entity_effect"),
+                Identifier.parse("minecraft:entity_effect"),
                 BuiltInRegistries.PARTICLE_TYPE.getKey(particleCaptor.getValue().getType()));
         assertTrue(
                 particleCaptor.getValue() instanceof ColorParticleOption,
@@ -460,7 +460,7 @@ class WorldAwakenedMutatorVisualComponentTest extends WorldAwakenedMutatorTestSu
         assertEquals(1, inspect.particleVisualEmitters().size());
         WorldAwakenedVisualParticleEmitters.EmitterDefinition emitter = inspect.particleVisualEmitters().getFirst();
         assertEquals(WorldAwakenedVisualParticleEmitters.EmitterKind.PARTICLE, emitter.kind());
-        assertEquals(ResourceLocation.parse("minecraft:flame"), emitter.registryId());
+        assertEquals(Identifier.parse("minecraft:flame"), emitter.registryId());
         assertEquals(2, emitter.count());
         assertEquals(8, emitter.intervalTicks());
         assertTrue(emitter.colorOverrideRgb().isEmpty());
@@ -482,7 +482,7 @@ class WorldAwakenedMutatorVisualComponentTest extends WorldAwakenedMutatorTestSu
                 eq(0.2D),
                 eq(0.01D));
         assertEquals(
-                ResourceLocation.parse("minecraft:flame"),
+                Identifier.parse("minecraft:flame"),
                 BuiltInRegistries.PARTICLE_TYPE.getKey(particleCaptor.getValue().getType()));
     }
 
@@ -539,7 +539,7 @@ class WorldAwakenedMutatorVisualComponentTest extends WorldAwakenedMutatorTestSu
         assertEquals(1, inspect.particleVisualEmitters().size());
         WorldAwakenedVisualParticleEmitters.EmitterDefinition emitter = inspect.particleVisualEmitters().getFirst();
         assertEquals(WorldAwakenedVisualParticleEmitters.EmitterKind.PARTICLE, emitter.kind());
-        assertEquals(ResourceLocation.parse("minecraft:dust"), emitter.registryId());
+        assertEquals(Identifier.parse("minecraft:dust"), emitter.registryId());
         assertEquals(Optional.of(0x33FF66), emitter.colorOverrideRgb());
         assertEquals(Optional.of(0.8F), emitter.sizeOverride());
 
@@ -600,9 +600,9 @@ class WorldAwakenedMutatorVisualComponentTest extends WorldAwakenedMutatorTestSu
 
     private static ServerLevel mockLevel(long gameTime) {
         ServerLevel level = mock(ServerLevel.class);
-        ResourceKey<Level> overworld = ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse("minecraft:overworld"));
+        ResourceKey<Level> overworld = ResourceKey.create(Registries.DIMENSION, Identifier.parse("minecraft:overworld"));
         when(level.dimension()).thenReturn(overworld);
-        when(level.getDayTime()).thenReturn(0L);
+        when(level.getOverworldClockTime()).thenReturn(0L);
         when(level.getGameTime()).thenReturn(gameTime);
         @SuppressWarnings("unchecked")
         Holder<Biome> biomeHolder = mock(Holder.class);
@@ -619,6 +619,11 @@ class WorldAwakenedMutatorVisualComponentTest extends WorldAwakenedMutatorTestSu
         doReturn(typedEntity).when(mob).getType();
         when(mob.blockPosition()).thenReturn(BlockPos.ZERO);
         when(mob.getPersistentData()).thenReturn(persistentData);
+        var cache = new java.util.concurrent.atomic.AtomicReference<MobParticles>();
+        when(mob.hasData(MobParticles.TYPE)).thenAnswer(call -> cache.get() != null);
+        when(mob.getData(MobParticles.TYPE)).thenAnswer(call -> cache.get());
+        org.mockito.Mockito.doAnswer(call -> cache.getAndSet(call.getArgument(1))).when(mob)
+                .setData(org.mockito.ArgumentMatchers.eq(MobParticles.TYPE), org.mockito.ArgumentMatchers.any(MobParticles.class));
         return mob;
     }
 

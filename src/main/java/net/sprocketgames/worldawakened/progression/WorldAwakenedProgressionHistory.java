@@ -2,7 +2,7 @@ package net.sprocketgames.worldawakened.progression;
 
 import java.util.Set;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 /** Distinguishes automatic starting-state initialisation from meaningful progression. */
 public final class WorldAwakenedProgressionHistory {
@@ -16,11 +16,11 @@ public final class WorldAwakenedProgressionHistory {
      */
     public static boolean hasMeaningfulHistory(
             WorldAwakenedProgressionState state,
-            Set<ResourceLocation> defaultStageIds) {
+            Set<Identifier> defaultStageIds) {
         if (state == null) {
             return false;
         }
-        Set<ResourceLocation> defaults = defaultStageIds == null ? Set.of() : defaultStageIds;
+        Set<Identifier> defaults = defaultStageIds == null ? Set.of() : defaultStageIds;
         return state.unlockedStages().stream().anyMatch(stageId -> !defaults.contains(stageId))
                 || state.activeGroupStages().values().stream().anyMatch(stageId -> !defaults.contains(stageId))
                 || !state.triggerCooldowns().isEmpty()

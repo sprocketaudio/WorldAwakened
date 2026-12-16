@@ -10,12 +10,12 @@ import org.junit.jupiter.api.Test;
 
 import com.google.gson.JsonObject;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 class WorldAwakenedMutationComponentRegistryTest {
     @Test
     void supportsAddonRegistrationWithoutReplacingBuiltins() {
-        ResourceLocation id = ResourceLocation.parse("testpack:extension_mutation_" + System.nanoTime());
+        Identifier id = Identifier.parse("testpack:extension_mutation_" + System.nanoTime());
         WorldAwakenedMutationComponentType extension = new WorldAwakenedMutationComponentType(
                 id,
                 false,
@@ -40,9 +40,52 @@ class WorldAwakenedMutationComponentRegistryTest {
         assertTrue(validate("death_explosion", amount(9.0D)).isPresent());
     }
 
+    @Test
+    void rejectsInvalidCombatAndSummoningParametersBeforeRuntime() {
+        for (String key : java.util.List.of("debuff_resistance", "projectile_resistance", "burst_movement",
+                "damage_aura", "retaliation_thorns", "projectile_modifier")) {
+            assertTrue(validate(key, amount(0.75)).isEmpty(), key);
+            assertTrue(validate(key, amount(0)).isPresent(), key);
+            assertTrue(validate(key, amount(Double.NaN)).isPresent(), key);
+            assertTrue(validate(key, amount(21)).isPresent(), key);
+        }
+        assertTrue(validate("debuff_resistance", amount(1.01)).isPresent());
+        assertTrue(validate("projectile_modifier", amount(2.01)).isPresent());
+        assertTrue(validate("burst_movement", amount(2.01)).isPresent());
+        for (String key : java.util.List.of("fire_package", "frost_package", "poison_package", "lightning_package",
+                "wall_sense", "anti_kite_behavior")) {
+            assertTrue(validate(key, new JsonObject()).isEmpty(), key);
+            assertTrue(validate(key, amount(1)).isPresent(), key);
+        }
+        var damage = new JsonObject();
+        damage.addProperty("damage_type", "#minecraft:is_fire");
+        assertTrue(validate("damage_type_resistance", damage).isEmpty());
+        damage.addProperty("damage_type", "fire");
+        assertTrue(validate("damage_type_resistance", damage).isPresent());
+        var target = new JsonObject();
+        target.addProperty("entity", "minecraft:player");
+        assertTrue(validate("reinforcement_summon", target).isPresent());
+        target.addProperty("entity", "minecraft:zombie");
+        assertTrue(validate("reinforcement_summon", target).isEmpty());
+        target.addProperty("entity_tag", "#minecraft:raiders");
+        assertTrue(validate("death_spawn", target).isPresent());
+        target.remove("entity");
+        assertTrue(validate("death_spawn", target).isEmpty());
+        var cap = new JsonObject();
+        cap.addProperty("max", 1.01);
+        assertTrue(validate("summon_cap", cap).isPresent());
+        cap.addProperty("max", 16);
+        assertTrue(validate("summon_cap", cap).isEmpty());
+        var cooldown = new JsonObject();
+        cooldown.addProperty("seconds", 0.9);
+        assertTrue(validate("summon_cooldown", cooldown).isPresent());
+        cooldown.addProperty("seconds", 5);
+        assertTrue(validate("summon_cooldown", cooldown).isEmpty());
+    }
+
     private static Optional<String> validate(String path, JsonObject parameters) {
         return WorldAwakenedMutationComponentRegistry.lookup(
-                        ResourceLocation.fromNamespaceAndPath("worldawakened", path))
+                        Identifier.fromNamespaceAndPath("worldawakened", path))
                 .orElseThrow()
                 .parameterValidator()
                 .validate(parameters);

@@ -17,15 +17,16 @@ import net.minecraft.core.particles.ParticleType;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.DoubleTag;
+import net.minecraft.nbt.IntTag;
+import net.minecraft.nbt.NumericTag;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.FastColor;
-import net.minecraft.world.phys.Vec3;
+import net.minecraft.resources.Identifier;
+import net.sprocketgames.worldawakened.data.WorldAwakenedNbt;
+import net.minecraft.util.ARGB;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
-import org.joml.Vector3f;
 
 public final class WorldAwakenedVisualParticleEmitters {
     public static final String WA_VISUAL_PARTICLE_EMITTERS = "WA_VISUAL_PARTICLE_EMITTERS";
@@ -46,7 +47,7 @@ public final class WorldAwakenedVisualParticleEmitters {
     private static final int MIN_INTERVAL_TICKS = 1;
     private static final int MAX_INTERVAL_TICKS = 200;
     private static final int EFFECT_PARTICLE_ALPHA = 255;
-    private static final ResourceLocation DUST_PARTICLE_ID = ResourceLocation.fromNamespaceAndPath("minecraft", "dust");
+    private static final Identifier DUST_PARTICLE_ID = Identifier.fromNamespaceAndPath("minecraft", "dust");
     private static final int DEFAULT_DUST_COLOR_RGB = 0xFF0000;
     private static final float DEFAULT_DUST_SIZE = 1.0F;
     private static final float MIN_DUST_SIZE = 0.01F;
@@ -75,8 +76,8 @@ public final class WorldAwakenedVisualParticleEmitters {
     }
 
     public static void appendEmitter(CompoundTag tag, EmitterDefinition emitter) {
-        ListTag emitters = tag.contains(WA_VISUAL_PARTICLE_EMITTERS, Tag.TAG_LIST)
-                ? tag.getList(WA_VISUAL_PARTICLE_EMITTERS, Tag.TAG_COMPOUND)
+        ListTag emitters = tag.get(WA_VISUAL_PARTICLE_EMITTERS) instanceof ListTag
+                ? tag.getListOrEmpty(WA_VISUAL_PARTICLE_EMITTERS)
                 : new ListTag();
         CompoundTag entry = new CompoundTag();
         entry.putString("kind", emitter.kind().serializedName());
@@ -94,15 +95,15 @@ public final class WorldAwakenedVisualParticleEmitters {
     }
 
     public static List<EmitterDefinition> readEmitters(CompoundTag tag) {
-        if (!tag.contains(WA_VISUAL_PARTICLE_EMITTERS, Tag.TAG_LIST)) {
+        if (!(tag.get(WA_VISUAL_PARTICLE_EMITTERS) instanceof ListTag)) {
             return List.of();
         }
-        ListTag emitters = tag.getList(WA_VISUAL_PARTICLE_EMITTERS, Tag.TAG_COMPOUND);
+        ListTag emitters = tag.getListOrEmpty(WA_VISUAL_PARTICLE_EMITTERS);
         List<EmitterDefinition> resolved = new ArrayList<>(emitters.size());
         for (int index = 0; index < emitters.size(); index++) {
-            CompoundTag entry = emitters.getCompound(index);
-            Optional<EmitterKind> kind = EmitterKind.fromSerializedName(entry.getString("kind"));
-            ResourceLocation registryId = ResourceLocation.tryParse(entry.getString("id"));
+            if (!(emitters.get(index) instanceof CompoundTag entry)) continue;
+            Optional<EmitterKind> kind = EmitterKind.fromSerializedName(entry.getStringOr("kind", ""));
+            Identifier registryId = WorldAwakenedNbt.readIdentifier(entry.get("id")).orElse(null);
             if (kind.isEmpty() || registryId == null) {
                 continue;
             }
@@ -115,11 +116,11 @@ public final class WorldAwakenedVisualParticleEmitters {
                     clampDouble(readDouble(entry, "offset_z", DEFAULT_OFFSET_Z), MIN_OFFSET, MAX_OFFSET),
                     clampDouble(readDouble(entry, "speed", DEFAULT_SPEED), MIN_SPEED, MAX_SPEED),
                     clampInt(readInt(entry, "interval_ticks", DEFAULT_INTERVAL_TICKS), MIN_INTERVAL_TICKS, MAX_INTERVAL_TICKS),
-                    entry.contains("color_rgb", Tag.TAG_ANY_NUMERIC)
-                            ? Optional.of(sanitizeColor(entry.getInt("color_rgb")))
+                    entry.get("color_rgb") instanceof NumericTag
+                            ? Optional.of(sanitizeColor(entry.getIntOr("color_rgb", 0)))
                             : Optional.empty(),
-                    entry.contains("size", Tag.TAG_ANY_NUMERIC)
-                            ? Optional.of(clampFloat(entry.getFloat("size"), MIN_DUST_SIZE, MAX_DUST_SIZE))
+                    entry.get("size") instanceof NumericTag
+                            ? Optional.of(clampFloat(entry.getFloatOr("size", 0.0F), MIN_DUST_SIZE, MAX_DUST_SIZE))
                             : Optional.empty()));
         }
         return List.copyOf(resolved);
@@ -250,7 +251,7 @@ public final class WorldAwakenedVisualParticleEmitters {
     }
 
     private static Optional<EmitterDefinition> parseParticleEmitter(JsonObject parameters) {
-        Optional<ResourceLocation> particleId = readResourceLocation(parameters, "particle");
+        Optional<Identifier> particleId = readIdentifier(parameters, "particle");
         if (particleId.isEmpty()) {
             return Optional.empty();
         }
@@ -274,7 +275,7 @@ public final class WorldAwakenedVisualParticleEmitters {
     }
 
     private static Optional<EmitterDefinition> parseEffectEmitter(JsonObject parameters) {
-        Optional<ResourceLocation> effectId = readResourceLocation(parameters, "effect_type");
+        Optional<Identifier> effectId = readIdentifier(parameters, "effect_type");
         if (effectId.isEmpty()) {
             return Optional.empty();
         }
@@ -295,7 +296,7 @@ public final class WorldAwakenedVisualParticleEmitters {
                 Optional.empty()));
     }
 
-    private static Optional<ResourceLocation> readResourceLocation(JsonObject parameters, String key) {
+    private static Optional<Identifier> readIdentifier(JsonObject parameters, String key) {
         if (!parameters.has(key)) {
             return Optional.empty();
         }
@@ -307,7 +308,7 @@ public final class WorldAwakenedVisualParticleEmitters {
         if (value.isBlank()) {
             return Optional.empty();
         }
-        return Optional.ofNullable(ResourceLocation.tryParse(value));
+        return Optional.ofNullable(Identifier.tryParse(value));
     }
 
     private static Optional<String> firstPresent(JsonObject parameters, String... keys) {
@@ -380,11 +381,11 @@ public final class WorldAwakenedVisualParticleEmitters {
     }
 
     private static int readInt(CompoundTag tag, String key, int fallback) {
-        return tag.contains(key, Tag.TAG_INT) ? tag.getInt(key) : fallback;
+        return tag.get(key) instanceof IntTag ? tag.getIntOr(key, 0) : fallback;
     }
 
     private static double readDouble(CompoundTag tag, String key, double fallback) {
-        return tag.contains(key, Tag.TAG_DOUBLE) ? tag.getDouble(key) : fallback;
+        return tag.get(key) instanceof DoubleTag ? tag.getDoubleOr(key, 0.0D) : fallback;
     }
 
     private static int clampInt(int value, int min, int max) {
@@ -429,7 +430,7 @@ public final class WorldAwakenedVisualParticleEmitters {
 
     public record EmitterDefinition(
             EmitterKind kind,
-            ResourceLocation registryId,
+            Identifier registryId,
             int count,
             double offsetX,
             double offsetY,
@@ -444,8 +445,7 @@ public final class WorldAwakenedVisualParticleEmitters {
                     if (registryId.equals(DUST_PARTICLE_ID)) {
                         int color = sanitizeColor(colorOverrideRgb.orElse(DEFAULT_DUST_COLOR_RGB));
                         float size = clampFloat(sizeOverride.orElse(DEFAULT_DUST_SIZE), MIN_DUST_SIZE, MAX_DUST_SIZE);
-                        Vector3f dustColor = Vec3.fromRGB24(color).toVector3f();
-                        yield Optional.of(new DustParticleOptions(dustColor, size));
+                        yield Optional.of(new DustParticleOptions(color, size));
                     }
                     ParticleType<?> particleType = BuiltInRegistries.PARTICLE_TYPE.getOptional(registryId).orElse(null);
                     yield particleType instanceof SimpleParticleType simpleParticleType
@@ -456,7 +456,7 @@ public final class WorldAwakenedVisualParticleEmitters {
                     if (colorOverrideRgb.isPresent()) {
                         yield Optional.of(ColorParticleOption.create(
                                 ParticleTypes.ENTITY_EFFECT,
-                                FastColor.ARGB32.color(EFFECT_PARTICLE_ALPHA, sanitizeColor(colorOverrideRgb.get()))));
+                                ARGB.color(EFFECT_PARTICLE_ALPHA, sanitizeColor(colorOverrideRgb.get()))));
                     }
                     MobEffect effect = BuiltInRegistries.MOB_EFFECT.getOptional(registryId).orElse(null);
                     if (effect == null) {

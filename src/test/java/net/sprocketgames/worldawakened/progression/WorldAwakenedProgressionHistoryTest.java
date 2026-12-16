@@ -10,11 +10,11 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 class WorldAwakenedProgressionHistoryTest {
-    private static final ResourceLocation DORMANT = ResourceLocation.fromNamespaceAndPath("test", "dormant");
-    private static final ResourceLocation STIRRING = ResourceLocation.fromNamespaceAndPath("test", "stirring");
+    private static final Identifier DORMANT = Identifier.fromNamespaceAndPath("test", "dormant");
+    private static final Identifier STIRRING = Identifier.fromNamespaceAndPath("test", "stirring");
 
     @Test
     void automaticDefaultPhaseAloneDoesNotBlockModeMigration() {
@@ -39,20 +39,20 @@ class WorldAwakenedProgressionHistoryTest {
     }
 
     private static final class InMemoryState implements WorldAwakenedProgressionState {
-        private final Set<ResourceLocation> unlocked = new LinkedHashSet<>();
-        private final Map<ResourceLocation, Long> timestamps = new LinkedHashMap<>();
-        private final Map<ResourceLocation, String> sources = new LinkedHashMap<>();
-        private final Map<String, ResourceLocation> active = new LinkedHashMap<>();
+        private final Set<Identifier> unlocked = new LinkedHashSet<>();
+        private final Map<Identifier, Long> timestamps = new LinkedHashMap<>();
+        private final Map<Identifier, String> sources = new LinkedHashMap<>();
+        private final Map<String, Identifier> active = new LinkedHashMap<>();
         private final Map<String, Long> triggerCooldowns = new LinkedHashMap<>();
         private final Set<String> consumedTriggers = new LinkedHashSet<>();
         private final Map<String, Integer> counters = new LinkedHashMap<>();
         private final Map<String, Long> ruleCooldowns = new LinkedHashMap<>();
         private final Set<String> consumedRules = new LinkedHashSet<>();
 
-        @Override public Set<ResourceLocation> unlockedStages() { return unlocked; }
-        @Override public Map<ResourceLocation, Long> unlockTimestamps() { return timestamps; }
-        @Override public Map<ResourceLocation, String> unlockSources() { return sources; }
-        @Override public Map<String, ResourceLocation> activeGroupStages() { return active; }
+        @Override public Set<Identifier> unlockedStages() { return unlocked; }
+        @Override public Map<Identifier, Long> unlockTimestamps() { return timestamps; }
+        @Override public Map<Identifier, String> unlockSources() { return sources; }
+        @Override public Map<String, Identifier> activeGroupStages() { return active; }
         @Override public Map<String, Long> triggerCooldowns() { return triggerCooldowns; }
         @Override public Set<String> consumedOneShotTriggers() { return consumedTriggers; }
         @Override public Map<String, Integer> triggerCounters() { return counters; }

@@ -3,16 +3,16 @@ package net.sprocketgames.worldawakened.progression;
 import java.util.Map;
 import java.util.Set;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 public interface WorldAwakenedMutableStageState {
-    Set<ResourceLocation> unlockedStages();
+    Set<Identifier> unlockedStages();
 
-    Map<ResourceLocation, Long> unlockTimestamps();
+    Map<Identifier, Long> unlockTimestamps();
 
-    Map<ResourceLocation, String> unlockSources();
+    Map<Identifier, String> unlockSources();
 
-    Map<String, ResourceLocation> activeGroupStages();
+    Map<String, Identifier> activeGroupStages();
 
     void markDirty();
 }

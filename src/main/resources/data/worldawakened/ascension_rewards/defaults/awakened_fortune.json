@@ -3,7 +3,7 @@
   "id": "worldawakened:defaults/awakened_fortune",
   "display_name": { "translate": "ascension_reward.worldawakened.defaults.awakened_fortune" },
   "description": { "translate": "ascension_reward.worldawakened.defaults.awakened_fortune.desc" },
-  "icon": { "item": "minecraft:amethyst_shard" },
+  "icon": { "texture": "worldawakened:textures/gui/ascension/default/icons/awakened_fortune.png" },
   "enabled": true,
   "components": [
     { "type": "worldawakened:luck_bonus", "parameters": { "amount": 1.0 } }

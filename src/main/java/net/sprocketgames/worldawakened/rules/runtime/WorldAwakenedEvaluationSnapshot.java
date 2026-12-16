@@ -4,21 +4,21 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 public record WorldAwakenedEvaluationSnapshot(
         UUID passToken,
         WorldAwakenedRuntimeLayer layer,
         String eventType,
-        ResourceLocation dimensionId,
-        Set<ResourceLocation> activeStages,
+        Identifier dimensionId,
+        Set<Identifier> activeStages,
         Map<String, Double> activeScalars,
         Map<String, String> integrationStates) {
     public static WorldAwakenedEvaluationSnapshot create(
             WorldAwakenedRuntimeLayer layer,
             String eventType,
-            ResourceLocation dimensionId,
-            Set<ResourceLocation> activeStages,
+            Identifier dimensionId,
+            Set<Identifier> activeStages,
             Map<String, Double> activeScalars,
             Map<String, String> integrationStates) {
         return new WorldAwakenedEvaluationSnapshot(

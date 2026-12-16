@@ -3,7 +3,7 @@
 Practical checks for when World Awakened does not behave the way you expected.
 
 - Document status: Active friendly troubleshooting guide
-- Last updated: 2026-10-18
+- Last updated: 2026-12-15
 - Scope: Validation, command behavior, targeting mistakes, and common runtime surprises
 
 ---
@@ -196,6 +196,10 @@ Why it happened:
 - `global` described the stage persistence bucket
 
 Read [CONCEPTS.md](CONCEPTS.md) if this distinction is the confusing part.
+
+## A choice looks different or the server rejected it
+
+Use `/wa ascension open` after a server data reload to review the latest offer. If a request timed out, check whether the reward was granted before trying again. A missing card image or an unexpected theme usually means a client resource pack is missing or disabled. Verify the exact namespaced ID in **Theme & Preview**, enable the pack and press **F3+T**. Look for the skipped theme or missing file in the client log. A fallback appearance cannot change your permanent reward. See [the theme guide](../ASCENSION_THEMES.md).
 
 ## Problem: The Ascension Offer Did Not Appear
 

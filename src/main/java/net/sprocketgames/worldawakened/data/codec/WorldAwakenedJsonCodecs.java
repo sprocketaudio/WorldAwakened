@@ -11,7 +11,7 @@ import com.mojang.serialization.DataResult;
 import com.mojang.serialization.Dynamic;
 import com.mojang.serialization.JsonOps;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 public final class WorldAwakenedJsonCodecs {
     private WorldAwakenedJsonCodecs() {
@@ -29,8 +29,8 @@ public final class WorldAwakenedJsonCodecs {
                     : DataResult.error(() -> "Expected JSON object"),
             DataResult::success);
 
-    public static final Codec<ResourceLocation> RESOURCE_LOCATION = ResourceLocation.CODEC;
-    public static final Codec<List<ResourceLocation>> RESOURCE_LOCATION_LIST = RESOURCE_LOCATION.listOf()
+    public static final Codec<Identifier> RESOURCE_LOCATION = Identifier.CODEC;
+    public static final Codec<List<Identifier>> RESOURCE_LOCATION_LIST = RESOURCE_LOCATION.listOf()
             .xmap(List::copyOf, List::copyOf);
     public static final Codec<List<String>> STRING_LIST = Codec.STRING.listOf()
             .xmap(list -> Collections.unmodifiableList(list.stream().map(String::trim).toList()), List::copyOf);

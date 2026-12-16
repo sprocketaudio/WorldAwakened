@@ -10,7 +10,7 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.progression.WorldAwakenedPlayerProgressionSavedData;
 
 class WorldAwakenedAscensionStateEditorTest {
@@ -46,7 +46,7 @@ class WorldAwakenedAscensionStateEditorTest {
     void revokeRewardReopensAllMatchingResolvedOffers() {
         WorldAwakenedPlayerProgressionSavedData.PlayerStageState state = new WorldAwakenedPlayerProgressionSavedData()
                 .getOrCreate(UUID.randomUUID());
-        ResourceLocation reward = id("testpack:reward_a");
+        Identifier reward = id("testpack:reward_a");
         String firstInstanceId = "wao_000000b1";
         String secondInstanceId = "wao_000000b2";
         WorldAwakenedAscensionOfferRuntime first = WorldAwakenedAscensionOfferRuntime.pending(
@@ -84,7 +84,7 @@ class WorldAwakenedAscensionStateEditorTest {
     void resetAllClearsAscensionPersistenceBuckets() {
         WorldAwakenedPlayerProgressionSavedData.PlayerStageState state = new WorldAwakenedPlayerProgressionSavedData()
                 .getOrCreate(UUID.randomUUID());
-        ResourceLocation reward = id("testpack:reward_a");
+        Identifier reward = id("testpack:reward_a");
         String pendingInstanceId = "wao_000000c1";
         String resolvedInstanceId = "wao_000000c2";
         WorldAwakenedAscensionOfferRuntime pending = WorldAwakenedAscensionOfferRuntime.pending(
@@ -121,8 +121,8 @@ class WorldAwakenedAscensionStateEditorTest {
         assertTrue(state.ascensionComponentSuppressionTimestamps().isEmpty());
     }
 
-    private static ResourceLocation id(String value) {
+    private static Identifier id(String value) {
         String[] parts = value.split(":", 2);
-        return ResourceLocation.fromNamespaceAndPath(parts[0], parts[1]);
+        return Identifier.fromNamespaceAndPath(parts[0], parts[1]);
     }
 }

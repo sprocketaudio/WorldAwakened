@@ -6,17 +6,17 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 class WorldAwakenedComponentDebugFormatterTest {
     @Test
     void formatsMutationWithComponentList() {
         String output = WorldAwakenedComponentDebugFormatter.formatAppliedMutation(
-                ResourceLocation.fromNamespaceAndPath("testpack", "summoner_juggernaut"),
+                Identifier.fromNamespaceAndPath("testpack", "summoner_juggernaut"),
                 List.of(
-                        ResourceLocation.fromNamespaceAndPath("worldawakened", "reinforcement_summon"),
-                        ResourceLocation.fromNamespaceAndPath("worldawakened", "max_health_multiplier"),
-                        ResourceLocation.fromNamespaceAndPath("worldawakened", "armor_bonus")));
+                        Identifier.fromNamespaceAndPath("worldawakened", "reinforcement_summon"),
+                        Identifier.fromNamespaceAndPath("worldawakened", "max_health_multiplier"),
+                        Identifier.fromNamespaceAndPath("worldawakened", "armor_bonus")));
 
         assertTrue(output.contains("Applied Mutation: testpack:summoner_juggernaut"));
         assertTrue(output.contains("Components: worldawakened:reinforcement_summon, worldawakened:max_health_multiplier, worldawakened:armor_bonus"));
@@ -25,11 +25,11 @@ class WorldAwakenedComponentDebugFormatterTest {
     @Test
     void formatsAscensionRewardWithComponentList() {
         String output = WorldAwakenedComponentDebugFormatter.formatChosenAscensionReward(
-                ResourceLocation.fromNamespaceAndPath("testpack", "unyielding_hunter"),
+                Identifier.fromNamespaceAndPath("testpack", "unyielding_hunter"),
                 List.of(
-                        ResourceLocation.fromNamespaceAndPath("worldawakened", "hostile_wall_sense"),
-                        ResourceLocation.fromNamespaceAndPath("worldawakened", "debuff_resistance"),
-                        ResourceLocation.fromNamespaceAndPath("worldawakened", "attack_damage_bonus")));
+                        Identifier.fromNamespaceAndPath("worldawakened", "hostile_wall_sense"),
+                        Identifier.fromNamespaceAndPath("worldawakened", "debuff_resistance"),
+                        Identifier.fromNamespaceAndPath("worldawakened", "attack_damage_bonus")));
 
         assertTrue(output.contains("Chosen Ascension Reward: testpack:unyielding_hunter"));
         assertTrue(output.contains("Components: worldawakened:hostile_wall_sense, worldawakened:debuff_resistance, worldawakened:attack_damage_bonus"));

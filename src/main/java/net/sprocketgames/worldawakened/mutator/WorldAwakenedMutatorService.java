@@ -33,7 +33,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -42,20 +42,22 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
-import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.item.Equipable;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.equipment.Equippable;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.level.biome.Biome;
-import net.neoforged.fml.ModList;
+import net.sprocketgames.worldawakened.util.LoadedMods;
+import net.sprocketgames.worldawakened.debug.RuntimeMetrics;
 import net.neoforged.neoforge.event.EventHooks;
 import net.sprocketgames.worldawakened.WorldAwakenedConstants;
 import net.sprocketgames.worldawakened.compat.WorldAwakenedCompatibilityService;
@@ -94,6 +96,9 @@ public final class WorldAwakenedMutatorService {
     private static final int MAX_MUTATORS_PER_SPAWN_BUDGET = 8;
     private static final int MAX_COMPONENTS_PER_MUTATOR_BUDGET = 10;
     private static final int MAX_PRESSURE_SNAPSHOTS = 96;
+    private static final Identifier REINFORCEMENT = WorldAwakenedConstants.id("reinforcement_summon");
+    private static final Identifier SUMMON_CAP = WorldAwakenedConstants.id("summon_cap");
+    private static final Identifier SUMMON_COOLDOWN = WorldAwakenedConstants.id("summon_cooldown");
     private static final double PLAYER_SPAWN_ATTRIBUTION_RADIUS = 128.0D;
     private static final Set<String> SUPPORTED_APPLICATION_CONTEXTS = Set.of("on_spawn");
     private static final Set<Holder<Attribute>> MANAGED_ATTRIBUTES = Set.of(
@@ -175,7 +180,18 @@ public final class WorldAwakenedMutatorService {
                 false,
                 Optional.empty(),
                 Optional.empty());
-        return evaluateInternal(request);
+        long start = System.nanoTime();
+        try {
+            MutatorRunResult result = evaluateInternal(request);
+            if (result.requestedMutatorCap() > result.enforcedMutatorCap()) RuntimeMetrics.cappedMutators.increment();
+            for (var applied : result.appliedMutations()) {
+                RuntimeMetrics.mutations.increment();
+                RuntimeMetrics.components.add(applied.appliedComponentTypes().size());
+            }
+            return result;
+        } finally {
+            RuntimeMetrics.SPAWN.record(start);
+        }
     }
 
     public MutatorRunResult debugEvaluate(ServerLevel level, EntityType<?> entityType, BlockPos pos) {
@@ -196,7 +212,7 @@ public final class WorldAwakenedMutatorService {
             ServerLevel level,
             EntityType<?> entityType,
             BlockPos pos,
-            ResourceLocation forcedPoolId) {
+            Identifier forcedPoolId) {
         EvaluationRequest request = new EvaluationRequest(
                 MutationRunMode.FORCE_POOL,
                 level,
@@ -214,7 +230,7 @@ public final class WorldAwakenedMutatorService {
             ServerLevel level,
             EntityType<?> entityType,
             BlockPos pos,
-            ResourceLocation forcedMutatorId) {
+            Identifier forcedMutatorId) {
         EvaluationRequest request = new EvaluationRequest(
                 MutationRunMode.FORCE_MUTATOR,
                 level,
@@ -232,7 +248,7 @@ public final class WorldAwakenedMutatorService {
             ServerLevel level,
             EntityType<?> entityType,
             BlockPos pos) {
-        Entity created = entityType.create(level);
+        Entity created = entityType.create(level, EntitySpawnReason.COMMAND);
         if (!(created instanceof Mob mob)) {
             return MutatorRunResult.skipped(
                     nextTraceId(),
@@ -241,14 +257,14 @@ public final class WorldAwakenedMutatorService {
                     WorldAwakenedDiagnosticCodes.DEBUG_MUTATOR_TARGET_INVALID,
                     "spawn test requires an entity type that creates a Mob",
                     BuiltInRegistries.ENTITY_TYPE.getKey(entityType),
-                    level.dimension().location(),
+                    level.dimension().identifier(),
                     pos);
         }
-        mob.moveTo(
+        mob.snapTo(
                 pos.getX() + 0.5D,
                 pos.getY(),
                 pos.getZ() + 0.5D,
-                level.random.nextFloat() * 360.0F,
+                level.getRandom().nextFloat() * 360.0F,
                 0.0F);
         finalizeDebugSpawn(level, mob);
         if (mob.isSpawnCancelled()) {
@@ -260,7 +276,7 @@ public final class WorldAwakenedMutatorService {
                     WorldAwakenedDiagnosticCodes.DEBUG_MUTATOR_TARGET_INVALID,
                     "vanilla command-spawn finalization was cancelled",
                     BuiltInRegistries.ENTITY_TYPE.getKey(entityType),
-                    level.dimension().location(),
+                    level.dimension().identifier(),
                     pos);
         }
         MutatorRunResult result = evaluateInternal(new EvaluationRequest(
@@ -282,7 +298,7 @@ public final class WorldAwakenedMutatorService {
                 mob,
                 level,
                 level.getCurrentDifficultyAt(mob.blockPosition()),
-                MobSpawnType.COMMAND,
+                EntitySpawnReason.COMMAND,
                 null);
     }
 
@@ -318,11 +334,9 @@ public final class WorldAwakenedMutatorService {
     }
 
     public void onMobTick(ServerLevel level, Mob mob) {
-        List<WorldAwakenedVisualParticleEmitters.EmitterDefinition> emitters =
-                WorldAwakenedVisualParticleEmitters.readEmitters(mob.getPersistentData());
-        if (emitters.isEmpty()) {
-            return;
-        }
+        if (!mob.hasData(MobParticles.TYPE)) return;
+        long start = System.nanoTime();
+        List<WorldAwakenedVisualParticleEmitters.EmitterDefinition> emitters = mob.getData(MobParticles.TYPE).emitters();
         long gameTime = level.getGameTime();
         for (WorldAwakenedVisualParticleEmitters.EmitterDefinition emitter : emitters) {
             int interval = Math.max(1, emitter.intervalTicks());
@@ -346,13 +360,14 @@ public final class WorldAwakenedMutatorService {
                     offsets.z(),
                     emitter.speed());
         }
+        RuntimeMetrics.PARTICLES.record(start);
     }
 
     public CombatHitResult onMobDamageDealt(Mob attacker, LivingEntity target, float damageDealt) {
         if (damageDealt <= 0.0F || attacker == target || !attacker.isAlive()) {
             return CombatHitResult.NONE;
         }
-        List<ResourceLocation> appliedEffects = new ArrayList<>();
+        List<Identifier> appliedEffects = new ArrayList<>();
         for (WorldAwakenedMutationCombatState.OnHitEffect effect
                 : WorldAwakenedMutationCombatState.onHitEffects(attacker.getPersistentData())) {
             if (effect.chance() < 1.0D && attacker.getRandom().nextDouble() >= effect.chance()) {
@@ -401,7 +416,7 @@ public final class WorldAwakenedMutatorService {
             }
             return;
         }
-        List<ResourceLocation> mutatorIds = provenance.mutationIds();
+        List<Identifier> mutatorIds = provenance.mutationIds();
         if (mutatorIds.isEmpty()) {
             return;
         }
@@ -409,7 +424,7 @@ public final class WorldAwakenedMutatorService {
         CompiledGraph graph = compiledGraph(datapackService.pinSnapshot(snapshot, "mutator.reconcile_name"));
         MutableComponent name = Component.empty();
         int resolvedNames = 0;
-        for (ResourceLocation mutatorId : mutatorIds) {
+        for (Identifier mutatorId : mutatorIds) {
             CompiledMutator mutator = graph.mutatorsById().get(mutatorId);
             if (mutator == null) {
                 continue;
@@ -450,7 +465,7 @@ public final class WorldAwakenedMutatorService {
     }
 
     public MutationInspectView inspectEntity(Entity entity) {
-        ResourceLocation entityTypeId = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
+        Identifier entityTypeId = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
         WorldAwakenedMutationProvenance.MutationProvenanceView provenance = WorldAwakenedMutationProvenance.read(entity.getPersistentData());
         Optional<WorldAwakenedGlowStyleState.GlowStyleDefinition> glowStyle =
                 WorldAwakenedGlowStyleState.read(entity.getPersistentData());
@@ -495,16 +510,16 @@ public final class WorldAwakenedMutatorService {
      */
     static MutationReferenceInspection classifyMutationReferences(
             WorldAwakenedMutationProvenance.MutationProvenanceView provenance,
-            Set<ResourceLocation> loadedMutatorIds) {
-        List<ResourceLocation> ids = new ArrayList<>(provenance.mutationIds());
-        ids.sort(Comparator.comparing(ResourceLocation::toString));
+            Set<Identifier> loadedMutatorIds) {
+        List<Identifier> ids = new ArrayList<>(provenance.mutationIds());
+        ids.sort(Comparator.comparing(Identifier::toString));
         if ("generated".equals(provenance.generationSource())) {
             return new MutationReferenceInspection(
                     List.of(), List.of(), List.copyOf(ids), provenance.resolvedComponents());
         }
-        List<ResourceLocation> resolved = new ArrayList<>();
-        List<ResourceLocation> missing = new ArrayList<>();
-        for (ResourceLocation id : ids) {
+        List<Identifier> resolved = new ArrayList<>();
+        List<Identifier> missing = new ArrayList<>();
+        for (Identifier id : ids) {
             if (loadedMutatorIds.contains(id)) resolved.add(id);
             else missing.add(id);
         }
@@ -525,8 +540,8 @@ public final class WorldAwakenedMutatorService {
     }
 
     private MutatorRunResult evaluateInternal(EvaluationRequest request) {
-        ResourceLocation entityTypeId = BuiltInRegistries.ENTITY_TYPE.getKey(request.entityType());
-        ResourceLocation dimensionId = request.level().dimension().location();
+        Identifier entityTypeId = BuiltInRegistries.ENTITY_TYPE.getKey(request.entityType());
+        Identifier dimensionId = request.level().dimension().identifier();
         String traceId = nextTraceId();
         if (!WorldAwakenedFeatureGates.modEnabled() || !WorldAwakenedFeatureGates.mutatorsEnabled()) {
             return MutatorRunResult.skipped(
@@ -578,12 +593,7 @@ public final class WorldAwakenedMutatorService {
                     false,
                     Optional.empty());
         }
-        Set<ResourceLocation> stageSnapshot = stageResolution.stageSnapshot();
-        WorldAwakenedStageRegistry stageRegistry = stageService.stageRegistry();
-        Optional<ResourceLocation> biomeId = resolveBiome(request.level(), request.pos());
-        Set<ResourceLocation> entityTags = collectEntityTypeTags(request.entityType());
-        String mobCategory = mobCategory(request.entityType());
-        boolean entityIsBoss = pinnedSnapshot.data().bossClassifier().isBoss(new EntityContext(entityTypeId, entityTags, mobCategory));
+        Set<Identifier> stageSnapshot = stageResolution.stageSnapshot();
         boolean entityAlreadyMutated = false;
         int mutationDepth = 0;
 
@@ -617,12 +627,28 @@ public final class WorldAwakenedMutatorService {
             mutationDepth = existingProvenance.mutationDepth();
         }
 
+        Set<Identifier> entityTags = collectEntityTypeTags(request.entityType());
+        LinkedHashSet<Identifier> indexedCandidatePoolIds = graph.selectorIndex().candidatePoolIds(entityTypeId, entityTags);
+        if (request.mode() == MutationRunMode.LIVE_SPAWN && indexedCandidatePoolIds.isEmpty()) {
+            // Keep the normal processed marker. Untargeted species need no biome, tier, pressure or scaling lookup.
+            markProcessedIfLive(request.liveEntity());
+            return new MutatorRunResult(traceId, request.mode(), false, false, false, "", "", entityTypeId,
+                    dimensionId, request.pos(), request.spawnOrigin().serializedName(), stageResolution.progressionMode(),
+                    stageResolution.attributedPlayer().map(WorldAwakenedMutatorService::toAttributedPlayerView),
+                    sortedIdentifiers(stageSnapshot), graph.poolsById().size(), 0, List.of(), List.of(), List.of(),
+                    Optional.empty(), Optional.empty(), 0, 0, List.of(), List.of(), List.of(), List.of(), List.of(),
+                    false, Optional.empty());
+        }
+        WorldAwakenedStageRegistry stageRegistry = stageService.stageRegistry();
+        Optional<Identifier> biomeId = resolveBiome(request.level(), request.pos());
+        String mobCategory = mobCategory(request.entityType());
+        boolean entityIsBoss = pinnedSnapshot.data().bossClassifier().isBoss(new EntityContext(entityTypeId, entityTags, mobCategory));
         Mob previewMob = request.liveEntity();
         if (previewMob == null) {
-            Entity previewEntity = request.entityType().create(request.level());
+            Entity previewEntity = request.entityType().create(request.level(), EntitySpawnReason.COMMAND);
             if (previewEntity instanceof Mob mob) {
                 previewMob = mob;
-                previewMob.moveTo(
+                previewMob.snapTo(
                         request.pos().getX() + 0.5D,
                         request.pos().getY(),
                         request.pos().getZ() + 0.5D,
@@ -631,7 +657,7 @@ public final class WorldAwakenedMutatorService {
             }
         }
 
-        WorldAwakenedInvasionService.InvasionContextSnapshot invasionContext = invasionService.contextSnapshot(request.level());
+        WorldAwakenedInvasionService.InvasionContextSnapshot invasionContext = invasionService.gameplayContext(request.level(), stageResolution.attributedPlayer().orElse(null));
         WorldAwakenedCompatibilityService.ApotheosisTierResolution apotheosisTier =
                 compatibilityService.resolveApotheosisWorldTier(
                         request.level(),
@@ -651,9 +677,9 @@ public final class WorldAwakenedMutatorService {
                 request.spawnOrigin(),
                 stageSnapshot,
                 stageRegistry,
-                OptionalLongValue.of(Math.max(0L, request.level().getDayTime() / 24000L)),
+                OptionalLongValue.of(Math.max(0L, request.level().getOverworldClockTime() / 24000L)),
                 request.level().getGameTime(),
-                loadedMods(),
+                LoadedMods.IDS,
                 configToggles(),
                 apotheosisTier.tierValue(),
                 apotheosisTier.scalarContribution(),
@@ -669,11 +695,9 @@ public final class WorldAwakenedMutatorService {
                 previewMob,
                 mutationDepth);
 
-        LinkedHashSet<ResourceLocation> indexedCandidatePoolIds = graph.selectorIndex()
-                .candidatePoolIds(context.entityTypeId(), context.entityTags());
-        List<ResourceLocation> eligiblePoolIds = new ArrayList<>();
+        List<Identifier> eligiblePoolIds = new ArrayList<>();
         List<RejectedObject> rejectedPools = new ArrayList<>();
-        for (ResourceLocation poolId : indexedCandidatePoolIds) {
+        for (Identifier poolId : indexedCandidatePoolIds) {
             CompiledPool pool = graph.poolsById().get(poolId);
             if (pool == null) {
                 continue;
@@ -686,7 +710,7 @@ public final class WorldAwakenedMutatorService {
             eligiblePoolIds.add(pool.id());
         }
 
-        Optional<ResourceLocation> selectedPoolId = selectPool(
+        Optional<Identifier> selectedPoolId = selectPool(
                 request.forcedPoolId(),
                 indexedCandidatePoolIds,
                 eligiblePoolIds,
@@ -710,7 +734,7 @@ public final class WorldAwakenedMutatorService {
                     context.spawnOrigin().serializedName(),
                     stageResolution.progressionMode(),
                     stageResolution.attributedPlayer().map(WorldAwakenedMutatorService::toAttributedPlayerView),
-                    sortedResourceLocations(context.stageSnapshot()),
+                    sortedIdentifiers(context.stageSnapshot()),
                     graph.poolsById().size(),
                     indexedCandidatePoolIds.size(),
                     List.copyOf(indexedCandidatePoolIds),
@@ -771,7 +795,7 @@ public final class WorldAwakenedMutatorService {
                     context.spawnOrigin().serializedName(),
                     stageResolution.progressionMode(),
                     stageResolution.attributedPlayer().map(WorldAwakenedMutatorService::toAttributedPlayerView),
-                    sortedResourceLocations(context.stageSnapshot()),
+                    sortedIdentifiers(context.stageSnapshot()),
                     graph.poolsById().size(),
                     indexedCandidatePoolIds.size(),
                     List.copyOf(indexedCandidatePoolIds),
@@ -835,10 +859,10 @@ public final class WorldAwakenedMutatorService {
                 pinnedSnapshot.data().rarities());
         List<EligibleMutatorCandidate> selectedMutators = selection.candidates();
 
-        List<ResourceLocation> eligibleMutatorIds = eligibleMutators.stream()
+        List<Identifier> eligibleMutatorIds = eligibleMutators.stream()
                 .map(candidate -> candidate.mutator().id())
                 .toList();
-        List<ResourceLocation> selectedMutatorIds = selectedMutators.stream()
+        List<Identifier> selectedMutatorIds = selectedMutators.stream()
                 .map(candidate -> candidate.mutator().id())
                 .toList();
 
@@ -846,7 +870,7 @@ public final class WorldAwakenedMutatorService {
         List<WorldAwakenedMutationProvenance.ComponentFailureEntry> componentFailures = new ArrayList<>();
         for (EligibleMutatorCandidate selected : selectedMutators) {
             componentFailures.addAll(selected.preview().failures());
-            List<ResourceLocation> appliedComponents = applyComponents(
+            List<Identifier> appliedComponents = applyComponents(
                     selected.mutator(),
                     selected.preview().supportedComponents(),
                     context.liveMob(),
@@ -899,7 +923,7 @@ public final class WorldAwakenedMutatorService {
                 context.spawnOrigin().serializedName(),
                 stageResolution.progressionMode(),
                 stageResolution.attributedPlayer().map(WorldAwakenedMutatorService::toAttributedPlayerView),
-                sortedResourceLocations(context.stageSnapshot()),
+                sortedIdentifiers(context.stageSnapshot()),
                 graph.poolsById().size(),
                 indexedCandidatePoolIds.size(),
                 List.copyOf(indexedCandidatePoolIds),
@@ -1042,6 +1066,7 @@ public final class WorldAwakenedMutatorService {
                     "boss entity rejected by applies_to_bosses=false"));
         }
         if (mutator.enabledComponentCount() > MAX_COMPONENTS_PER_MUTATOR_BUDGET) {
+            RuntimeMetrics.cappedComponents.increment();
             return Optional.of(new RejectedObject(
                     mutator.id(),
                     WorldAwakenedDiagnosticCodes.PERF_MUTATOR_COMPONENT_COUNT_EXCEEDED,
@@ -1064,16 +1089,16 @@ public final class WorldAwakenedMutatorService {
         return Optional.empty();
     }
 
-    private static Optional<ResourceLocation> selectPool(
-            Optional<ResourceLocation> forcedPoolId,
-            LinkedHashSet<ResourceLocation> indexedCandidatePoolIds,
-            List<ResourceLocation> eligiblePoolIds,
+    private static Optional<Identifier> selectPool(
+            Optional<Identifier> forcedPoolId,
+            LinkedHashSet<Identifier> indexedCandidatePoolIds,
+            List<Identifier> eligiblePoolIds,
             List<RejectedObject> rejectedPools,
-            Map<ResourceLocation, CompiledPool> poolsById,
+            Map<Identifier, CompiledPool> poolsById,
             String traceId,
             EvaluationContext context) {
         if (forcedPoolId.isPresent()) {
-            ResourceLocation forcedId = forcedPoolId.get();
+            Identifier forcedId = forcedPoolId.get();
             if (!poolsById.containsKey(forcedId)) {
                 rejectedPools.add(new RejectedObject(
                         forcedId,
@@ -1096,8 +1121,8 @@ public final class WorldAwakenedMutatorService {
         if (eligiblePoolIds.isEmpty()) {
             return Optional.empty();
         }
-        List<WeightedCandidate<ResourceLocation>> weighted = new ArrayList<>();
-        for (ResourceLocation poolId : eligiblePoolIds) {
+        List<WeightedCandidate<Identifier>> weighted = new ArrayList<>();
+        for (Identifier poolId : eligiblePoolIds) {
             CompiledPool pool = poolsById.get(poolId);
             if (pool == null) {
                 continue;
@@ -1181,7 +1206,7 @@ public final class WorldAwakenedMutatorService {
     private void recordPressureSnapshot(
             EvaluationContext context,
             WorldAwakenedProgressionMode progressionMode,
-            ResourceLocation selectedPoolId,
+            Identifier selectedPoolId,
             MutationRunMode mode,
             MutationChanceResult chanceResult,
             String traceId) {
@@ -1205,7 +1230,7 @@ public final class WorldAwakenedMutatorService {
                 context.spawnOrigin().serializedName(),
                 progressionMode.serializedName(),
                 context.attributedPlayer().map(WorldAwakenedMutatorService::toAttributedPlayerView),
-                sortedResourceLocations(context.stageSnapshot()),
+                sortedIdentifiers(context.stageSnapshot()),
                 selectedPoolId,
                 chanceResult.baseMutationChance(),
                 chanceResult.mutationChance(),
@@ -1226,24 +1251,24 @@ public final class WorldAwakenedMutatorService {
     }
 
     private static MutationSelection selectMutators(
-            Optional<ResourceLocation> forcedMutatorId,
+            Optional<Identifier> forcedMutatorId,
             CompiledPool selectedPool,
             List<EligibleMutatorCandidate> eligibleMutators,
             List<RejectedObject> rejectedMutators,
             int enforcedCap,
             EvaluationContext context,
             String traceId,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.rarity.RarityDefinition> rarities) {
+            Map<Identifier, net.sprocketgames.worldawakened.rarity.RarityDefinition> rarities) {
         if (enforcedCap <= 0) {
             return MutationSelection.curated(List.of());
         }
-        Map<ResourceLocation, EligibleMutatorCandidate> byId = new LinkedHashMap<>();
+        Map<Identifier, EligibleMutatorCandidate> byId = new LinkedHashMap<>();
         for (EligibleMutatorCandidate candidate : eligibleMutators) {
             byId.put(candidate.mutator().id(), candidate);
         }
 
         if (forcedMutatorId.isPresent()) {
-            ResourceLocation forcedId = forcedMutatorId.get();
+            Identifier forcedId = forcedMutatorId.get();
             EligibleMutatorCandidate forced = byId.get(forcedId);
             if (forced == null) {
                 rejectedMutators.add(new RejectedObject(
@@ -1270,7 +1295,7 @@ public final class WorldAwakenedMutatorService {
             };
             if (generated) {
                 List<EligibleMutatorCandidate> generatedSelection = selectGeneratedCombination(
-                        selectedPool, generationPool, byId, context, traceId, rarities);
+                        generationPool, byId, context, traceId, rarities, enforcedCap);
                 if (!generatedSelection.isEmpty()) {
                     return MutationSelection.generated(generatedSelection);
                 }
@@ -1294,12 +1319,12 @@ public final class WorldAwakenedMutatorService {
     }
 
     private static List<EligibleMutatorCandidate> selectGeneratedCombination(
-            CompiledPool selectedPool,
             CompiledEffectGenerationPool generationPool,
-            Map<ResourceLocation, EligibleMutatorCandidate> eligibleById,
+            Map<Identifier, EligibleMutatorCandidate> eligibleById,
             EvaluationContext context,
             String traceId,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.rarity.RarityDefinition> rarities) {
+            Map<Identifier, net.sprocketgames.worldawakened.rarity.RarityDefinition> rarities,
+            int enforcedCap) {
         if (!generationPool.stageFilter().matches(context.stageSnapshot(), context.stageRegistry())) {
             return List.of();
         }
@@ -1310,7 +1335,7 @@ public final class WorldAwakenedMutatorService {
                 WorldAwakenedEffectGenerationService.generate(
                         traceId + ":" + generationPool.id(),
                         candidates,
-                        WorldAwakenedGenerationSpec.generated(generationPool.sizeWeights()),
+                        WorldAwakenedGenerationSpec.generated(generationPool.boundedSizes(enforcedCap)),
                         rarities,
                         deterministicSeed(context, traceId, "generated_effect_selection", 0));
         if (generated.isEmpty()) {
@@ -1361,11 +1386,11 @@ public final class WorldAwakenedMutatorService {
             if (slot > 0 && !additionalMutationRollPassed(selectedPool, context, traceId, slot - 1)) {
                 break;
             }
-            List<WeightedCandidate<ResourceLocation>> weighted = remaining.stream()
+            List<WeightedCandidate<Identifier>> weighted = remaining.stream()
                     .map(candidate -> new WeightedCandidate<>(candidate.mutator().id(), candidate.weight()))
                     .toList();
             long seed = deterministicSeed(context, traceId, "mutator_selection", slot);
-            Optional<ResourceLocation> pickedId = weightedPick(weighted, seed);
+            Optional<Identifier> pickedId = weightedPick(weighted, seed);
             if (pickedId.isEmpty()) {
                 break;
             }
@@ -1386,7 +1411,7 @@ public final class WorldAwakenedMutatorService {
                 stackingLimits.merge(group, limit, Math::min);
                 stackingCounts.merge(group, 1, Integer::sum);
             }
-            ResourceLocation pickedMutatorId = picked.mutator().id();
+            Identifier pickedMutatorId = picked.mutator().id();
             remaining.removeIf(candidate -> candidate.mutator().id().equals(pickedMutatorId));
             slot++;
         }
@@ -1395,7 +1420,7 @@ public final class WorldAwakenedMutatorService {
 
     private static List<EligibleMutatorCandidate> selectCuratedCombination(
             CompiledPool selectedPool,
-            Map<ResourceLocation, EligibleMutatorCandidate> eligibleById,
+            Map<Identifier, EligibleMutatorCandidate> eligibleById,
             List<RejectedObject> rejectedMutators,
             int enforcedCap,
             EvaluationContext context,
@@ -1418,7 +1443,7 @@ public final class WorldAwakenedMutatorService {
             Map<String, Integer> stackingCounts = new HashMap<>();
             Map<String, Integer> stackingLimits = new HashMap<>();
             boolean valid = true;
-            for (ResourceLocation mutatorId : combination.mutatorIds()) {
+            for (Identifier mutatorId : combination.mutatorIds()) {
                 EligibleMutatorCandidate candidate = eligibleById.get(mutatorId);
                 if (candidate == null || compatibilityRejection(candidate, resolved, stackingCounts, stackingLimits).isPresent()) {
                     valid = false;
@@ -1442,10 +1467,10 @@ public final class WorldAwakenedMutatorService {
             return selectAnyCompatible(selectedPool,
                     new ArrayList<>(eligibleById.values()), rejectedMutators, 1, context, traceId);
         }
-        List<WeightedCandidate<ResourceLocation>> weighted = sameSize.stream()
+        List<WeightedCandidate<Identifier>> weighted = sameSize.stream()
                 .map(value -> new WeightedCandidate<>(value.definition().id(), value.definition().weight()))
                 .toList();
-        Optional<ResourceLocation> selectedId = weightedPick(weighted,
+        Optional<Identifier> selectedId = weightedPick(weighted,
                 deterministicSeed(context, traceId, "curated_combination_selection", selectedSize));
         if (selectedId.isEmpty()) return List.of();
         return sameSize.stream()
@@ -1475,12 +1500,25 @@ public final class WorldAwakenedMutatorService {
         stackingCounts.merge(group, 1, Integer::sum);
     }
 
+    private static String exclusiveSlot(Identifier type) {
+        return switch (type.getPath()) {
+            case "fire_package", "frost_package", "lightning_package", "poison_package" -> "elemental package";
+            case "reinforcement_summon", "death_spawn", "wall_sense", "anti_kite_behavior" -> type.getPath();
+            default -> null;
+        };
+    }
+
     private static Optional<String> compatibilityRejection(
             EligibleMutatorCandidate candidate,
             List<EligibleMutatorCandidate> selected,
             Map<String, Integer> stackingCounts,
             Map<String, Integer> stackingLimits) {
         for (EligibleMutatorCandidate existing : selected) {
+            for (String slot : candidate.preview().exclusiveSlots()) {
+                if (existing.preview().exclusiveSlots().contains(slot)) {
+                    return Optional.of(slot + " already supplied by " + existing.mutator().id());
+                }
+            }
             if (candidate.mutator().exclusiveWith().contains(existing.mutator().id())
                     || existing.mutator().exclusiveWith().contains(candidate.mutator().id())) {
                 return Optional.of("exclusive_with conflict against selected mutator " + existing.mutator().id());
@@ -1505,7 +1543,7 @@ public final class WorldAwakenedMutatorService {
             EvaluationContext context) {
         List<CompiledComponent> supported = new ArrayList<>();
         List<WorldAwakenedMutationProvenance.ComponentFailureEntry> failures = new ArrayList<>();
-        LinkedHashSet<ResourceLocation> activeTypes = new LinkedHashSet<>();
+        LinkedHashSet<Identifier> activeTypes = new LinkedHashSet<>();
 
         for (CompiledComponent component : mutator.components()) {
             if (!component.definition().enabled()) {
@@ -1533,7 +1571,7 @@ public final class WorldAwakenedMutatorService {
                     continue;
                 }
                 boolean incompatible = false;
-                for (ResourceLocation active : activeTypes) {
+                for (Identifier active : activeTypes) {
                     if (type.incompatibleWith().contains(active)) {
                         incompatible = true;
                         break;
@@ -1567,7 +1605,27 @@ public final class WorldAwakenedMutatorService {
             supported.add(component);
             activeTypes.add(component.definition().type());
         }
-        return new ComponentPreview(List.copyOf(supported), List.copyOf(failures));
+        // Conditions and unavailable summon targets can leave helpers with no action to control.
+        if (!activeTypes.contains(REINFORCEMENT) && (activeTypes.contains(SUMMON_CAP) || activeTypes.contains(SUMMON_COOLDOWN))) {
+            supported.removeIf(component -> {
+                String path = component.definition().type().getPath();
+                if (!path.equals("summon_cap") && !path.equals("summon_cooldown")) return false;
+                failures.add(new WorldAwakenedMutationProvenance.ComponentFailureEntry(
+                        Optional.of(mutator.id()), component.definition().type(),
+                        WorldAwakenedDiagnosticCodes.MUTATOR_COMPONENT_SKIPPED_UNAVAILABLE_SURFACE,
+                        "reinforcement_summon was not active for this mob"));
+                return true;
+            });
+        }
+        Set<String> slots = null;
+        for (var id : activeTypes) {
+            String slot = exclusiveSlot(id);
+            if (slot == null) continue;
+            if (slots == null) slots = new LinkedHashSet<>();
+            slots.add(slot);
+        }
+        return new ComponentPreview(List.copyOf(supported), List.copyOf(failures),
+                slots == null ? Set.of() : Set.copyOf(slots));
     }
 
     private static Optional<String> componentSupportFailure(CompiledComponent component, Mob target) {
@@ -1575,7 +1633,14 @@ public final class WorldAwakenedMutatorService {
         if (target == null) {
             return Optional.of("no runtime entity surface available for component evaluation");
         }
+        if (!WorldAwakenedMutationComponentRegistry.hasLiveRuntimeHandler(component.definition().type())) {
+            return Optional.of("no live handler for " + component.definition().type());
+        }
+        if (component.combatTraits() != MobCombatTraits.NONE) return component.combatTraits().support(target);
         return switch (path) {
+            case "wall_sense", "anti_kite_behavior", "burst_movement", "reinforcement_summon",
+                    "death_spawn", "summon_cooldown", "summon_cap" ->
+                    MobAbilities.support(target, path, component.ability());
             case "max_health_bonus",
                     "max_health_multiplier" -> missingAttribute(target, Attributes.MAX_HEALTH);
             case "attack_damage_bonus",
@@ -1603,11 +1668,11 @@ public final class WorldAwakenedMutatorService {
 
     private static Optional<String> missingAttribute(Mob target, Holder<Attribute> attribute) {
         return target.getAttribute(attribute) == null
-                ? Optional.of("attribute surface is unavailable: " + attribute.unwrapKey().map(key -> key.location().toString()).orElse("<unknown>"))
+                ? Optional.of("attribute surface is unavailable: " + attribute.unwrapKey().map(key -> key.identifier().toString()).orElse("<unknown>"))
                 : Optional.empty();
     }
 
-    private static List<ResourceLocation> applyComponents(
+    private static List<Identifier> applyComponents(
             CompiledMutator mutator,
             List<CompiledComponent> components,
             Mob liveMob,
@@ -1619,7 +1684,7 @@ public final class WorldAwakenedMutatorService {
         if (target == null) {
             return List.of();
         }
-        List<ResourceLocation> applied = new ArrayList<>();
+        List<Identifier> applied = new ArrayList<>();
         for (CompiledComponent component : components) {
             Optional<String> failure = applyComponent(mutator, component, target, traceId);
             if (failure.isPresent()) {
@@ -1644,8 +1709,12 @@ public final class WorldAwakenedMutatorService {
             Mob target,
             String traceId) {
         String path = component.definition().type().getPath().toLowerCase(Locale.ROOT);
-        ResourceLocation modifierId = stableModifierId(mutator.id(), component.authoredIndex());
+        if (component.combatTraits() != MobCombatTraits.NONE) return component.combatTraits().apply(target);
+        Identifier modifierId = stableModifierId(mutator.id(), component.authoredIndex());
         return switch (path) {
+            case "wall_sense", "anti_kite_behavior", "burst_movement", "reinforcement_summon",
+                    "death_spawn", "summon_cooldown", "summon_cap" ->
+                    MobAbilities.apply(target, path, component.ability());
             case "max_health_bonus" -> applyAttributeAdd(
                     target,
                     Attributes.MAX_HEALTH,
@@ -1732,7 +1801,7 @@ public final class WorldAwakenedMutatorService {
     private static Optional<String> applyAttributeAdd(
             Mob target,
             Holder<Attribute> attribute,
-            ResourceLocation modifierId,
+            Identifier modifierId,
             JsonObject parameters,
             String amountKey) {
         if (!parameters.has(amountKey)
@@ -1742,7 +1811,7 @@ public final class WorldAwakenedMutatorService {
         }
         AttributeInstance instance = target.getAttribute(attribute);
         if (instance == null) {
-            return Optional.of("attribute is unavailable: " + attribute.unwrapKey().map(key -> key.location().toString()).orElse("<unknown>"));
+            return Optional.of("attribute is unavailable: " + attribute.unwrapKey().map(key -> key.identifier().toString()).orElse("<unknown>"));
         }
         double amount = parameters.get(amountKey).getAsDouble();
         instance.removeModifier(modifierId);
@@ -1753,7 +1822,7 @@ public final class WorldAwakenedMutatorService {
     private static Optional<String> applyAttributeMultiply(
             Mob target,
             Holder<Attribute> attribute,
-            ResourceLocation modifierId,
+            Identifier modifierId,
             JsonObject parameters,
             String multiplierKey) {
         if (!parameters.has(multiplierKey)
@@ -1767,7 +1836,7 @@ public final class WorldAwakenedMutatorService {
         }
         AttributeInstance instance = target.getAttribute(attribute);
         if (instance == null) {
-            return Optional.of("attribute is unavailable: " + attribute.unwrapKey().map(key -> key.location().toString()).orElse("<unknown>"));
+            return Optional.of("attribute is unavailable: " + attribute.unwrapKey().map(key -> key.identifier().toString()).orElse("<unknown>"));
         }
         instance.removeModifier(modifierId);
         instance.addPermanentModifier(new AttributeModifier(
@@ -1874,7 +1943,7 @@ public final class WorldAwakenedMutatorService {
         if (!parameters.has("item") || !parameters.get("item").isJsonPrimitive()) {
             return ItemStack.EMPTY;
         }
-        ResourceLocation itemId = ResourceLocation.tryParse(parameters.getAsJsonPrimitive("item").getAsString());
+        Identifier itemId = Identifier.tryParse(parameters.getAsJsonPrimitive("item").getAsString());
         if (itemId == null) {
             return ItemStack.EMPTY;
         }
@@ -1893,9 +1962,9 @@ public final class WorldAwakenedMutatorService {
                 return parseEquipmentSlot(rawSlot);
             }
         }
-        Equipable equipable = Equipable.get(stack);
-        if (equipable != null) {
-            return Optional.of(equipable.getEquipmentSlot());
+        Equippable equippable = stack.get(DataComponents.EQUIPPABLE);
+        if (equippable != null) {
+            return Optional.of(equippable.slot());
         }
         return Optional.of(EquipmentSlot.MAINHAND);
     }
@@ -1936,7 +2005,7 @@ public final class WorldAwakenedMutatorService {
             if (!entry.has("id") || !entry.get("id").isJsonPrimitive()) {
                 return Optional.of("parameters.enchantments[" + index + "].id is required");
             }
-            ResourceLocation enchantmentId = ResourceLocation.tryParse(entry.getAsJsonPrimitive("id").getAsString());
+            Identifier enchantmentId = Identifier.tryParse(entry.getAsJsonPrimitive("id").getAsString());
             if (enchantmentId == null) {
                 return Optional.of("parameters.enchantments[" + index + "].id must be a valid resource location");
             }
@@ -1961,8 +2030,8 @@ public final class WorldAwakenedMutatorService {
         return Optional.empty();
     }
 
-    private static ResourceLocation stableModifierId(ResourceLocation mutatorId, int componentIndex) {
-        return ResourceLocation.fromNamespaceAndPath(
+    private static Identifier stableModifierId(Identifier mutatorId, int componentIndex) {
+        return Identifier.fromNamespaceAndPath(
                 WorldAwakenedConstants.MOD_ID,
                 "mutator/" + mutatorId.getNamespace() + "/" + mutatorId.getPath() + "/" + componentIndex);
     }
@@ -1980,7 +2049,9 @@ public final class WorldAwakenedMutatorService {
             return new SpawnStageResolution(stageService.getActiveStages(level), progressionMode, Optional.empty(), false);
         }
 
+        long start = System.nanoTime();
         Optional<ServerPlayer> attributedPlayer = resolveSpawnAttributedPlayer(level, pos);
+        RuntimeMetrics.ATTRIBUTION.record(start);
         if (attributedPlayer.isEmpty()) {
             return new SpawnStageResolution(Set.of(), progressionMode, Optional.empty(), true);
         }
@@ -2018,7 +2089,7 @@ public final class WorldAwakenedMutatorService {
     }
 
     private static AttributedPlayerView toAttributedPlayerView(ServerPlayer player) {
-        return new AttributedPlayerView(player.getGameProfile().getName(), player.getStringUUID());
+        return new AttributedPlayerView(player.getGameProfile().name(), player.getStringUUID());
     }
 
     static Optional<String> spawnOriginRejection(
@@ -2038,25 +2109,25 @@ public final class WorldAwakenedMutatorService {
 
     private static void writeProvenance(
             Mob liveMob,
-            ResourceLocation sourcePoolId,
+            Identifier sourcePoolId,
             List<AppliedMutation> appliedMutations,
             List<EligibleMutatorCandidate> selectedMutators,
-            Set<ResourceLocation> stageSnapshot,
+            Set<Identifier> stageSnapshot,
             String traceId,
             int existingDepth,
             List<WorldAwakenedMutationProvenance.ComponentFailureEntry> failures,
             int totalPower,
-            Optional<ResourceLocation> rarityId,
+            Optional<Identifier> rarityId,
             String generationSource,
-            Map<ResourceLocation, RarityDefinition> rarities) {
-        List<ResourceLocation> mutationIds = appliedMutations.stream()
+            Map<Identifier, RarityDefinition> rarities) {
+        List<Identifier> mutationIds = appliedMutations.stream()
                 .map(AppliedMutation::mutatorId)
                 .toList();
-        LinkedHashSet<ResourceLocation> componentIds = new LinkedHashSet<>();
+        LinkedHashSet<Identifier> componentIds = new LinkedHashSet<>();
         for (AppliedMutation mutation : appliedMutations) {
             componentIds.addAll(mutation.appliedComponentTypes());
         }
-        Map<ResourceLocation, AppliedMutation> appliedByMutator = new LinkedHashMap<>();
+        Map<Identifier, AppliedMutation> appliedByMutator = new LinkedHashMap<>();
         for (AppliedMutation mutation : appliedMutations) {
             appliedByMutator.put(mutation.mutatorId(), mutation);
         }
@@ -2066,7 +2137,7 @@ public final class WorldAwakenedMutatorService {
             if (applied == null) {
                 continue;
             }
-            Set<ResourceLocation> appliedTypes = Set.copyOf(applied.appliedComponentTypes());
+            Set<Identifier> appliedTypes = Set.copyOf(applied.appliedComponentTypes());
             for (CompiledComponent component : selected.preview().supportedComponents()) {
                 MutationComponentDefinition definition = component.definition();
                 if (!appliedTypes.contains(definition.type())) {
@@ -2097,7 +2168,7 @@ public final class WorldAwakenedMutatorService {
         if (rarityAppearance != null && rarityAppearance.label().isPresent() && !generatedName.isBlank()) {
             generatedName = "[" + rarityAppearance.label().get() + "] " + generatedName;
         }
-        List<ResourceLocation> sortedStages = sortedResourceLocations(stageSnapshot);
+        List<Identifier> sortedStages = sortedIdentifiers(stageSnapshot);
         WorldAwakenedMutationProvenance.writeProvenance(
                 liveMob.getPersistentData(),
                 new WorldAwakenedMutationProvenance.MutationProvenancePayload(
@@ -2120,6 +2191,7 @@ public final class WorldAwakenedMutatorService {
         if (rarityAppearance != null) {
             applyGeneratedRarityAppearance(liveMob, rarityAppearance);
         }
+        MobParticles.refresh(liveMob);
         // Names are presentation only: setting one never marks a mob persistent or changes despawn rules.
         if ("generated".equals(generationSource) && !generatedName.isBlank() && !liveMob.hasCustomName()) {
             Component name = Component.literal(generatedName);
@@ -2152,23 +2224,23 @@ public final class WorldAwakenedMutatorService {
     }
 
     static SelectorIndex buildSelectorIndex(
-            Map<ResourceLocation, MutationPoolDefinition> pools,
-            Map<ResourceLocation, MobMutatorDefinition> mutators) {
-        LinkedHashMap<ResourceLocation, LinkedHashSet<ResourceLocation>> byEntityId = new LinkedHashMap<>();
-        LinkedHashMap<ResourceLocation, LinkedHashSet<ResourceLocation>> byEntityTag = new LinkedHashMap<>();
-        LinkedHashSet<ResourceLocation> wildcardPools = new LinkedHashSet<>();
+            Map<Identifier, MutationPoolDefinition> pools,
+            Map<Identifier, MobMutatorDefinition> mutators) {
+        LinkedHashMap<Identifier, LinkedHashSet<Identifier>> byEntityId = new LinkedHashMap<>();
+        LinkedHashMap<Identifier, LinkedHashSet<Identifier>> byEntityTag = new LinkedHashMap<>();
+        LinkedHashSet<Identifier> wildcardPools = new LinkedHashSet<>();
 
-        List<ResourceLocation> orderedPoolIds = new ArrayList<>(pools.keySet());
-        orderedPoolIds.sort(Comparator.comparing(ResourceLocation::toString));
-        for (ResourceLocation poolId : orderedPoolIds) {
+        List<Identifier> orderedPoolIds = new ArrayList<>(pools.keySet());
+        orderedPoolIds.sort(Comparator.comparing(Identifier::toString));
+        for (Identifier poolId : orderedPoolIds) {
             MutationPoolDefinition pool = pools.get(poolId);
             if (pool == null || !pool.enabled()) {
                 continue;
             }
-            LinkedHashSet<ResourceLocation> selectorEntityIds = new LinkedHashSet<>(pool.eligibleEntities());
-            LinkedHashSet<ResourceLocation> selectorTags = new LinkedHashSet<>();
+            LinkedHashSet<Identifier> selectorEntityIds = new LinkedHashSet<>(pool.eligibleEntities());
+            LinkedHashSet<Identifier> selectorTags = new LinkedHashSet<>();
             boolean hasWildcardTagSelector = false;
-            for (ResourceLocation mutatorId : extractMutatorRefs(pool.mutators())) {
+            for (Identifier mutatorId : extractMutatorRefs(pool.mutators())) {
                 MobMutatorDefinition mutator = mutators.get(mutatorId);
                 if (mutator == null || !mutator.enabled()) {
                     continue;
@@ -2190,10 +2262,10 @@ public final class WorldAwakenedMutatorService {
                 wildcardPools.add(poolId);
                 continue;
             }
-            for (ResourceLocation entityId : selectorEntityIds) {
+            for (Identifier entityId : selectorEntityIds) {
                 byEntityId.computeIfAbsent(entityId, ignored -> new LinkedHashSet<>()).add(poolId);
             }
-            for (ResourceLocation tagId : selectorTags) {
+            for (Identifier tagId : selectorTags) {
                 byEntityTag.computeIfAbsent(tagId, ignored -> new LinkedHashSet<>()).add(poolId);
             }
             if (hasWildcardTagSelector) {
@@ -2206,20 +2278,20 @@ public final class WorldAwakenedMutatorService {
                 List.copyOf(wildcardPools));
     }
 
-    private static Map<ResourceLocation, List<ResourceLocation>> freezeMultimap(
-            Map<ResourceLocation, LinkedHashSet<ResourceLocation>> mutable) {
-        LinkedHashMap<ResourceLocation, List<ResourceLocation>> frozen = new LinkedHashMap<>();
-        for (Map.Entry<ResourceLocation, LinkedHashSet<ResourceLocation>> entry : mutable.entrySet()) {
+    private static Map<Identifier, List<Identifier>> freezeMultimap(
+            Map<Identifier, LinkedHashSet<Identifier>> mutable) {
+        LinkedHashMap<Identifier, List<Identifier>> frozen = new LinkedHashMap<>();
+        for (Map.Entry<Identifier, LinkedHashSet<Identifier>> entry : mutable.entrySet()) {
             frozen.put(entry.getKey(), List.copyOf(entry.getValue()));
         }
         return Map.copyOf(frozen);
     }
 
-    private static List<ResourceLocation> extractMutatorRefs(List<JsonElement> entries) {
-        List<ResourceLocation> refs = new ArrayList<>();
+    private static List<Identifier> extractMutatorRefs(List<JsonElement> entries) {
+        List<Identifier> refs = new ArrayList<>();
         for (JsonElement element : entries) {
             if (element.isJsonPrimitive()) {
-                ResourceLocation parsed = ResourceLocation.tryParse(element.getAsString());
+                Identifier parsed = Identifier.tryParse(element.getAsString());
                 if (parsed != null) {
                     refs.add(parsed);
                 }
@@ -2228,7 +2300,7 @@ public final class WorldAwakenedMutatorService {
             if (!element.isJsonObject() || !element.getAsJsonObject().has("id")) {
                 continue;
             }
-            ResourceLocation parsed = ResourceLocation.tryParse(element.getAsJsonObject().get("id").getAsString());
+            Identifier parsed = Identifier.tryParse(element.getAsJsonObject().get("id").getAsString());
             if (parsed != null) {
                 refs.add(parsed);
             }
@@ -2236,8 +2308,8 @@ public final class WorldAwakenedMutatorService {
         return refs;
     }
 
-    private static Set<ResourceLocation> collectEntityTypeTags(EntityType<?> entityType) {
-        LinkedHashSet<ResourceLocation> tags = new LinkedHashSet<>();
+    private static Set<Identifier> collectEntityTypeTags(EntityType<?> entityType) {
+        LinkedHashSet<Identifier> tags = new LinkedHashSet<>();
         entityType.builtInRegistryHolder().tags().forEach(tag -> tags.add(tag.location()));
         return Set.copyOf(tags);
     }
@@ -2247,9 +2319,9 @@ public final class WorldAwakenedMutatorService {
         return category == null ? "misc" : category.getName();
     }
 
-    private static Optional<ResourceLocation> resolveBiome(ServerLevel level, BlockPos pos) {
+    private static Optional<Identifier> resolveBiome(ServerLevel level, BlockPos pos) {
         Optional<ResourceKey<Biome>> biomeKey = level.getBiome(pos).unwrapKey();
-        return biomeKey.map(ResourceKey::location);
+        return biomeKey.map(ResourceKey::identifier);
     }
 
     private static List<AttributeInspection> inspectManagedAttributes(LivingEntity entity) {
@@ -2259,9 +2331,9 @@ public final class WorldAwakenedMutatorService {
             if (instance == null) {
                 continue;
             }
-            ResourceLocation attributeId = managedAttribute.unwrapKey()
-                    .map(key -> key.location())
-                    .orElse(ResourceLocation.fromNamespaceAndPath("minecraft", "unknown"));
+            Identifier attributeId = managedAttribute.unwrapKey()
+                    .map(key -> key.identifier())
+                    .orElse(Identifier.fromNamespaceAndPath("minecraft", "unknown"));
             List<AttributeModifierInspection> ownedModifiers = instance.getModifiers().stream()
                     .filter(modifier -> isWorldAwakenedMutatorModifier(modifier.id()))
                     .map(modifier -> new AttributeModifierInspection(
@@ -2280,15 +2352,9 @@ public final class WorldAwakenedMutatorService {
         return List.copyOf(inspected);
     }
 
-    public static boolean isWorldAwakenedMutatorModifier(ResourceLocation modifierId) {
+    public static boolean isWorldAwakenedMutatorModifier(Identifier modifierId) {
         return modifierId.getNamespace().equals(WorldAwakenedConstants.MOD_ID)
                 && modifierId.getPath().startsWith("mutator/");
-    }
-
-    private static Set<String> loadedMods() {
-        LinkedHashSet<String> mods = new LinkedHashSet<>();
-        ModList.get().getMods().forEach(modInfo -> mods.add(modInfo.getModId().toLowerCase(Locale.ROOT)));
-        return Set.copyOf(mods);
     }
 
     private static Map<String, Boolean> configToggles() {
@@ -2308,7 +2374,7 @@ public final class WorldAwakenedMutatorService {
     private static boolean conditionMatches(
             CompiledCondition condition,
             EvaluationContext context,
-            ResourceLocation ownerId,
+            Identifier ownerId,
             String traceId) {
         return switch (condition.kind()) {
             case STAGE_UNLOCKED -> condition.resourceRef()
@@ -2365,8 +2431,8 @@ public final class WorldAwakenedMutatorService {
         };
     }
 
-    private static boolean stageMatches(EvaluationContext context, ResourceLocation requestedId, boolean unlocked) {
-        Optional<ResourceLocation> canonical = context.stageRegistry().resolveCanonicalId(requestedId);
+    private static boolean stageMatches(EvaluationContext context, Identifier requestedId, boolean unlocked) {
+        Optional<Identifier> canonical = context.stageRegistry().resolveCanonicalId(requestedId);
         boolean has = context.stageSnapshot().contains(canonical.orElse(requestedId));
         return unlocked ? has : !has;
     }
@@ -2390,7 +2456,7 @@ public final class WorldAwakenedMutatorService {
 
     private static double deterministicRoll(
             EvaluationContext context,
-            ResourceLocation ownerId,
+            Identifier ownerId,
             String traceId,
             String channel,
             int extraIndex) {
@@ -2440,9 +2506,9 @@ public final class WorldAwakenedMutatorService {
         return result;
     }
 
-    private static List<ResourceLocation> sortedResourceLocations(Collection<ResourceLocation> ids) {
-        List<ResourceLocation> sorted = new ArrayList<>(ids);
-        sorted.sort(Comparator.comparing(ResourceLocation::toString));
+    private static List<Identifier> sortedIdentifiers(Collection<Identifier> ids) {
+        List<Identifier> sorted = new ArrayList<>(ids);
+        sorted.sort(Comparator.comparing(Identifier::toString));
         return List.copyOf(sorted);
     }
 
@@ -2464,22 +2530,22 @@ public final class WorldAwakenedMutatorService {
             Mob liveEntity,
             WorldAwakenedMobSpawnOrigin spawnOrigin,
             boolean dryRun,
-            Optional<ResourceLocation> forcedPoolId,
-            Optional<ResourceLocation> forcedMutatorId) {
+            Optional<Identifier> forcedPoolId,
+            Optional<Identifier> forcedMutatorId) {
     }
 
     private record EvaluationContext(
             ServerLevel level,
             BlockPos pos,
-            ResourceLocation dimensionId,
-            Optional<ResourceLocation> biomeId,
-            ResourceLocation entityTypeId,
-            Set<ResourceLocation> entityTags,
+            Identifier dimensionId,
+            Optional<Identifier> biomeId,
+            Identifier entityTypeId,
+            Set<Identifier> entityTags,
             String mobCategory,
             boolean entityIsBoss,
             boolean entityAlreadyMutated,
             WorldAwakenedMobSpawnOrigin spawnOrigin,
-            Set<ResourceLocation> stageSnapshot,
+            Set<Identifier> stageSnapshot,
             WorldAwakenedStageRegistry stageRegistry,
             OptionalLongValue worldDay,
             long gameTick,
@@ -2489,7 +2555,7 @@ public final class WorldAwakenedMutatorService {
             double apotheosisScalarContribution,
             Optional<String> apotheosisTierDetail,
             boolean invasionActive,
-            Optional<ResourceLocation> invasionProfileId,
+            Optional<Identifier> invasionProfileId,
             Set<String> invasionTags,
             double invasionPressureModifier,
             Optional<ServerPlayer> attributedPlayer,
@@ -2499,21 +2565,21 @@ public final class WorldAwakenedMutatorService {
     }
 
     private record CompiledGraph(
-            Map<ResourceLocation, CompiledPool> poolsById,
-            Map<ResourceLocation, CompiledMutator> mutatorsById,
+            Map<Identifier, CompiledPool> poolsById,
+            Map<Identifier, CompiledMutator> mutatorsById,
             SelectorIndex selectorIndex) {
         static CompiledGraph empty() {
             return new CompiledGraph(Map.of(), Map.of(), new SelectorIndex(Map.of(), Map.of(), List.of()));
         }
 
         static CompiledGraph compile(
-                Map<ResourceLocation, MutationPoolDefinition> pools,
-                Map<ResourceLocation, MobMutatorDefinition> mutators,
-                Map<ResourceLocation, ConfiguredEffectDefinition> configuredEffects,
-                Map<ResourceLocation, EffectGenerationPoolDefinition> effectGenerationPools) {
-            Map<ResourceLocation, CompiledMutator> compiledMutators = compileMutators(mutators);
+                Map<Identifier, MutationPoolDefinition> pools,
+                Map<Identifier, MobMutatorDefinition> mutators,
+                Map<Identifier, ConfiguredEffectDefinition> configuredEffects,
+                Map<Identifier, EffectGenerationPoolDefinition> effectGenerationPools) {
+            Map<Identifier, CompiledMutator> compiledMutators = compileMutators(mutators);
             compileGeneratedEffects(compiledMutators, configuredEffects);
-            Map<ResourceLocation, CompiledPool> compiledPools = compilePools(
+            Map<Identifier, CompiledPool> compiledPools = compilePools(
                     pools, compiledMutators, configuredEffects, effectGenerationPools);
             SelectorIndex selectorIndex = buildSelectorIndex(pools, mutators);
             return new CompiledGraph(
@@ -2522,12 +2588,12 @@ public final class WorldAwakenedMutatorService {
                     selectorIndex);
         }
 
-        private static Map<ResourceLocation, CompiledMutator> compileMutators(
-                Map<ResourceLocation, MobMutatorDefinition> mutators) {
-            LinkedHashMap<ResourceLocation, CompiledMutator> compiled = new LinkedHashMap<>();
-            List<ResourceLocation> orderedIds = new ArrayList<>(mutators.keySet());
-            orderedIds.sort(Comparator.comparing(ResourceLocation::toString));
-            for (ResourceLocation mutatorId : orderedIds) {
+        private static Map<Identifier, CompiledMutator> compileMutators(
+                Map<Identifier, MobMutatorDefinition> mutators) {
+            LinkedHashMap<Identifier, CompiledMutator> compiled = new LinkedHashMap<>();
+            List<Identifier> orderedIds = new ArrayList<>(mutators.keySet());
+            orderedIds.sort(Comparator.comparing(Identifier::toString));
+            for (Identifier mutatorId : orderedIds) {
                 MobMutatorDefinition definition = mutators.get(mutatorId);
                 if (definition == null || !definition.enabled()) {
                     continue;
@@ -2538,10 +2604,10 @@ public final class WorldAwakenedMutatorService {
         }
 
         private static void compileGeneratedEffects(
-                Map<ResourceLocation, CompiledMutator> compiled,
-                Map<ResourceLocation, ConfiguredEffectDefinition> configuredEffects) {
-            List<ResourceLocation> ids = configuredEffects.keySet().stream().sorted(Comparator.comparing(ResourceLocation::toString)).toList();
-            for (ResourceLocation id : ids) {
+                Map<Identifier, CompiledMutator> compiled,
+                Map<Identifier, ConfiguredEffectDefinition> configuredEffects) {
+            List<Identifier> ids = configuredEffects.keySet().stream().sorted(Comparator.comparing(Identifier::toString)).toList();
+            for (Identifier id : ids) {
                 ConfiguredEffectDefinition effect = configuredEffects.get(id);
                 if (effect == null || !effect.enabled()
                         || effect.scope() != net.sprocketgames.worldawakened.generation.WorldAwakenedEffectScope.MOB_MUTATION
@@ -2553,15 +2619,15 @@ public final class WorldAwakenedMutatorService {
             }
         }
 
-        private static Map<ResourceLocation, CompiledPool> compilePools(
-                Map<ResourceLocation, MutationPoolDefinition> pools,
-                Map<ResourceLocation, CompiledMutator> compiledMutators,
-                Map<ResourceLocation, ConfiguredEffectDefinition> configuredEffects,
-                Map<ResourceLocation, EffectGenerationPoolDefinition> effectGenerationPools) {
-            LinkedHashMap<ResourceLocation, CompiledPool> compiled = new LinkedHashMap<>();
-            List<ResourceLocation> orderedIds = new ArrayList<>(pools.keySet());
-            orderedIds.sort(Comparator.comparing(ResourceLocation::toString));
-            for (ResourceLocation poolId : orderedIds) {
+        private static Map<Identifier, CompiledPool> compilePools(
+                Map<Identifier, MutationPoolDefinition> pools,
+                Map<Identifier, CompiledMutator> compiledMutators,
+                Map<Identifier, ConfiguredEffectDefinition> configuredEffects,
+                Map<Identifier, EffectGenerationPoolDefinition> effectGenerationPools) {
+            LinkedHashMap<Identifier, CompiledPool> compiled = new LinkedHashMap<>();
+            List<Identifier> orderedIds = new ArrayList<>(pools.keySet());
+            orderedIds.sort(Comparator.comparing(Identifier::toString));
+            for (Identifier poolId : orderedIds) {
                 MutationPoolDefinition definition = pools.get(poolId);
                 if (definition == null || !definition.enabled()) {
                     continue;
@@ -2573,7 +2639,7 @@ public final class WorldAwakenedMutatorService {
     }
 
     private record CompiledPool(
-            ResourceLocation id,
+            Identifier id,
             int weight,
             double mutationChance,
             double additionalMutationChance,
@@ -2583,18 +2649,18 @@ public final class WorldAwakenedMutatorService {
             boolean allowFromTrialSpawner,
             List<CompiledCondition> conditions,
             StageFilter stageFilter,
-            Set<ResourceLocation> eligibleDimensions,
-            Set<ResourceLocation> eligibleBiomes,
-            Set<ResourceLocation> eligibleEntities,
+            Set<Identifier> eligibleDimensions,
+            Set<Identifier> eligibleBiomes,
+            Set<Identifier> eligibleEntities,
             Optional<WorldAwakenedApotheosisTierFilter> apotheosisTierFilter,
             List<WeightedMutatorRef> mutators,
             int maxMutatorsPerEntity,
             Optional<CompiledEffectGenerationPool> effectGenerationPool) {
         static CompiledPool compile(
                 MutationPoolDefinition definition,
-                Map<ResourceLocation, CompiledMutator> compiledMutators,
-                Map<ResourceLocation, ConfiguredEffectDefinition> configuredEffects,
-                Map<ResourceLocation, EffectGenerationPoolDefinition> effectGenerationPools) {
+                Map<Identifier, CompiledMutator> compiledMutators,
+                Map<Identifier, ConfiguredEffectDefinition> configuredEffects,
+                Map<Identifier, EffectGenerationPoolDefinition> effectGenerationPools) {
             List<CompiledCondition> conditions = compileConditions(definition.conditions());
             StageFilter stageFilter = StageFilter.compile(definition.stageFilters());
             Optional<WorldAwakenedApotheosisTierFilter> apotheosisTierFilter =
@@ -2635,27 +2701,45 @@ public final class WorldAwakenedMutatorService {
     }
 
     private record CompiledEffectGenerationPool(
-            ResourceLocation id,
+            Identifier id,
             WorldAwakenedGenerationMode mode,
             int curatedSourceWeight,
             int generatedSourceWeight,
             List<WorldAwakenedEffectCandidate> effectCandidates,
-            Set<ResourceLocation> configuredEffectIds,
+            Set<Identifier> configuredEffectIds,
             Map<Integer, Integer> sizeWeights,
             StageFilter stageFilter) {
+        Map<Integer, Integer> boundedSizes(int cap) {
+            if (sizeWeights.keySet().stream().allMatch(size -> size <= cap)) return sizeWeights;
+            var bounded = new LinkedHashMap<>(sizeWeights);
+            bounded.keySet().removeIf(size -> size > cap);
+            return bounded;
+        }
+
         static CompiledEffectGenerationPool compile(
                 EffectGenerationPoolDefinition definition,
-                Map<ResourceLocation, ConfiguredEffectDefinition> configuredEffects) {
+                Map<Identifier, ConfiguredEffectDefinition> configuredEffects) {
             List<WorldAwakenedEffectCandidate> candidates = new ArrayList<>();
-            for (ResourceLocation effectId : definition.configuredEffects()) {
+            // Translate exclusive runtime slots to configured IDs once at snapshot compilation.
+            Map<String, Set<Identifier>> slots = new HashMap<>();
+            for (Identifier id : definition.configuredEffects()) {
+                ConfiguredEffectDefinition effect = configuredEffects.get(id);
+                if (effect == null) continue;
+                String slot = exclusiveSlot(effect.effectType());
+                if (slot != null) slots.computeIfAbsent(slot, ignored -> new LinkedHashSet<>()).add(id);
+            }
+            for (Identifier effectId : definition.configuredEffects()) {
                 ConfiguredEffectDefinition effect = configuredEffects.get(effectId);
                 if (effect == null || !effect.enabled()
                         || !WorldAwakenedMutationComponentRegistry.hasGeneratedRuntimeHandler(effect.effectType())) {
                     continue;
                 }
+                String slot = exclusiveSlot(effect.effectType());
+                var exclusions = new LinkedHashSet<>(effect.excludes());
+                if (slot != null) exclusions.addAll(slots.get(slot));
                 candidates.add(new WorldAwakenedEffectCandidate(
                         effect.id(), effect.effectType(), effect.parameters(), effect.power(), effect.nameDescriptor(), effect.selectionWeight(),
-                        effect.allowRepeat(), Set.copyOf(effect.excludes())));
+                        effect.allowRepeat(), Set.copyOf(exclusions)));
             }
             Map<Integer, Integer> sizes = new LinkedHashMap<>();
             definition.combinationSizes().forEach(size -> sizes.merge(size.size(), size.weight(), Integer::sum));
@@ -2668,10 +2752,10 @@ public final class WorldAwakenedMutatorService {
     }
 
     private record CompiledCombination(
-            ResourceLocation id,
+            Identifier id,
             int weight,
-            List<ResourceLocation> mutatorIds,
-            Set<ResourceLocation> eligibleEntities) {
+            List<Identifier> mutatorIds,
+            Set<Identifier> eligibleEntities) {
     }
 
     private record ResolvedCombination(
@@ -2680,14 +2764,14 @@ public final class WorldAwakenedMutatorService {
     }
 
     private record SpawnStageResolution(
-            Set<ResourceLocation> stageSnapshot,
+            Set<Identifier> stageSnapshot,
             WorldAwakenedProgressionMode progressionMode,
             Optional<ServerPlayer> attributedPlayer,
             boolean attributionRequiredButMissing) {
     }
 
     private record WeightedMutatorRef(
-            ResourceLocation mutatorId,
+            Identifier mutatorId,
             int weight) {
     }
 
@@ -2708,11 +2792,11 @@ public final class WorldAwakenedMutatorService {
     }
 
     private record CompiledMutator(
-            ResourceLocation id,
+            Identifier id,
             Component displayName,
             int weight,
-            Set<ResourceLocation> eligibleEntities,
-            Set<ResourceLocation> excludedEntities,
+            Set<Identifier> eligibleEntities,
+            Set<Identifier> excludedEntities,
             List<TagMatcher> eligibleEntityTags,
             List<TagMatcher> excludedEntityTags,
             boolean appliesToBosses,
@@ -2721,7 +2805,7 @@ public final class WorldAwakenedMutatorService {
             List<CompiledComponent> components,
             Optional<String> stackingGroup,
             int maxStackCount,
-            Set<ResourceLocation> exclusiveWith,
+            Set<Identifier> exclusiveWith,
             int enabledComponentCount,
             int power,
             Optional<String> nameDescriptor) {
@@ -2786,7 +2870,7 @@ public final class WorldAwakenedMutatorService {
         return Component.literal(readableMutatorId(definition.id()));
     }
 
-    private static String readableMutatorId(ResourceLocation id) {
+    private static String readableMutatorId(Identifier id) {
         String path = id.getPath();
         int slash = path.lastIndexOf('/');
         String leaf = slash >= 0 ? path.substring(slash + 1) : path;
@@ -2814,7 +2898,13 @@ public final class WorldAwakenedMutatorService {
                     index,
                     component,
                     componentType,
-                    List.copyOf(conditions)));
+                    List.copyOf(conditions),
+                    component.enabled() && component.type().getNamespace().equals("worldawakened")
+                            ? MobCombatTraits.compile(component.type().getPath(), component.parameters())
+                            : MobCombatTraits.NONE,
+                    component.enabled() && component.type().getNamespace().equals("worldawakened")
+                            ? MobAbilities.Settings.compile(component.type().getPath(), component.parameters())
+                            : MobAbilities.Settings.NONE));
         }
         compiled.sort(Comparator
                 .comparingInt((CompiledComponent component) -> component.definition().priority())
@@ -2840,7 +2930,7 @@ public final class WorldAwakenedMutatorService {
         if (!isNodeEnabled(object)) {
             return Optional.empty();
         }
-        Optional<ResourceLocation> typeOpt = readResourceLocation(object, "type");
+        Optional<Identifier> typeOpt = readIdentifier(object, "type");
         if (typeOpt.isEmpty()) {
             return Optional.empty();
         }
@@ -2864,12 +2954,12 @@ public final class WorldAwakenedMutatorService {
             case "invasion_tag" -> ConditionKind.INVASION_TAG;
             default -> ConditionKind.UNSUPPORTED;
         };
-        Optional<ResourceLocation> resourceRef = switch (kind) {
-            case STAGE_UNLOCKED, STAGE_LOCKED -> readResourceLocation(parameters, "stage");
-            case CURRENT_DIMENSION -> readResourceLocation(parameters, "dimension");
-            case CURRENT_BIOME -> readResourceLocation(parameters, "biome");
-            case ENTITY_TYPE -> readResourceLocation(parameters, "entity");
-            case INVASION_ACTIVE -> readResourceLocation(parameters, "profile_id", "profile");
+        Optional<Identifier> resourceRef = switch (kind) {
+            case STAGE_UNLOCKED, STAGE_LOCKED -> readIdentifier(parameters, "stage");
+            case CURRENT_DIMENSION -> readIdentifier(parameters, "dimension");
+            case CURRENT_BIOME -> readIdentifier(parameters, "biome");
+            case ENTITY_TYPE -> readIdentifier(parameters, "entity");
+            case INVASION_ACTIVE -> readIdentifier(parameters, "profile_id", "profile");
             default -> Optional.empty();
         };
         Optional<TagMatcher> tagMatcher = kind == ConditionKind.ENTITY_TAG
@@ -2900,11 +2990,11 @@ public final class WorldAwakenedMutatorService {
 
     private static List<WeightedMutatorRef> compileMutatorRefs(
             List<JsonElement> entries,
-            Map<ResourceLocation, CompiledMutator> compiledMutators) {
+            Map<Identifier, CompiledMutator> compiledMutators) {
         List<WeightedMutatorRef> refs = new ArrayList<>();
         for (JsonElement element : entries) {
             if (element.isJsonPrimitive()) {
-                ResourceLocation mutatorId = ResourceLocation.tryParse(element.getAsString());
+                Identifier mutatorId = Identifier.tryParse(element.getAsString());
                 if (mutatorId == null) {
                     continue;
                 }
@@ -2919,7 +3009,7 @@ public final class WorldAwakenedMutatorService {
             if (!object.has("id")) {
                 continue;
             }
-            ResourceLocation mutatorId = ResourceLocation.tryParse(object.get("id").getAsString());
+            Identifier mutatorId = Identifier.tryParse(object.get("id").getAsString());
             if (mutatorId == null) {
                 continue;
             }
@@ -2938,13 +3028,15 @@ public final class WorldAwakenedMutatorService {
             int authoredIndex,
             MutationComponentDefinition definition,
             Optional<WorldAwakenedMutationComponentType> componentType,
-            List<CompiledCondition> conditions) {
+            List<CompiledCondition> conditions,
+            MobCombatTraits combatTraits,
+            MobAbilities.Settings ability) {
     }
 
     private record CompiledCondition(
-            ResourceLocation typeId,
+            Identifier typeId,
             ConditionKind kind,
-            Optional<ResourceLocation> resourceRef,
+            Optional<Identifier> resourceRef,
             Optional<TagMatcher> tagMatcher,
             Optional<String> text,
             OptionalDouble value,
@@ -2972,11 +3064,11 @@ public final class WorldAwakenedMutatorService {
     }
 
     private static final class StageFilter {
-        private final Set<ResourceLocation> requiredAll;
-        private final Set<ResourceLocation> requiredAny;
-        private final Set<ResourceLocation> excluded;
+        private final Set<Identifier> requiredAll;
+        private final Set<Identifier> requiredAny;
+        private final Set<Identifier> excluded;
 
-        private StageFilter(Set<ResourceLocation> requiredAll, Set<ResourceLocation> requiredAny, Set<ResourceLocation> excluded) {
+        private StageFilter(Set<Identifier> requiredAll, Set<Identifier> requiredAny, Set<Identifier> excluded) {
             this.requiredAll = requiredAll;
             this.requiredAny = requiredAny;
             this.excluded = excluded;
@@ -2987,12 +3079,12 @@ public final class WorldAwakenedMutatorService {
                 return empty();
             }
             JsonElement element = raw.get();
-            LinkedHashSet<ResourceLocation> requiredAll = new LinkedHashSet<>();
-            LinkedHashSet<ResourceLocation> requiredAny = new LinkedHashSet<>();
-            LinkedHashSet<ResourceLocation> excluded = new LinkedHashSet<>();
+            LinkedHashSet<Identifier> requiredAll = new LinkedHashSet<>();
+            LinkedHashSet<Identifier> requiredAny = new LinkedHashSet<>();
+            LinkedHashSet<Identifier> excluded = new LinkedHashSet<>();
 
             if (element.isJsonPrimitive()) {
-                ResourceLocation stageId = ResourceLocation.tryParse(element.getAsString());
+                Identifier stageId = Identifier.tryParse(element.getAsString());
                 if (stageId != null) {
                     requiredAll.add(stageId);
                 }
@@ -3001,7 +3093,7 @@ public final class WorldAwakenedMutatorService {
                     if (!child.isJsonPrimitive()) {
                         continue;
                     }
-                    ResourceLocation stageId = ResourceLocation.tryParse(child.getAsString());
+                    Identifier stageId = Identifier.tryParse(child.getAsString());
                     if (stageId != null) {
                         requiredAll.add(stageId);
                     }
@@ -3019,15 +3111,15 @@ public final class WorldAwakenedMutatorService {
             return new StageFilter(Set.of(), Set.of(), Set.of());
         }
 
-        boolean matches(Set<ResourceLocation> activeStages, WorldAwakenedStageRegistry stageRegistry) {
-            for (ResourceLocation requiredStage : requiredAll) {
+        boolean matches(Set<Identifier> activeStages, WorldAwakenedStageRegistry stageRegistry) {
+            for (Identifier requiredStage : requiredAll) {
                 if (!containsStage(activeStages, stageRegistry, requiredStage)) {
                     return false;
                 }
             }
             if (!requiredAny.isEmpty()) {
                 boolean anyMatched = false;
-                for (ResourceLocation stage : requiredAny) {
+                for (Identifier stage : requiredAny) {
                     if (containsStage(activeStages, stageRegistry, stage)) {
                         anyMatched = true;
                         break;
@@ -3037,7 +3129,7 @@ public final class WorldAwakenedMutatorService {
                     return false;
                 }
             }
-            for (ResourceLocation stage : excluded) {
+            for (Identifier stage : excluded) {
                 if (containsStage(activeStages, stageRegistry, stage)) {
                     return false;
                 }
@@ -3045,14 +3137,14 @@ public final class WorldAwakenedMutatorService {
             return true;
         }
 
-        private static void readStageSet(JsonObject object, Set<ResourceLocation> collector, String... keys) {
+        private static void readStageSet(JsonObject object, Set<Identifier> collector, String... keys) {
             for (String key : keys) {
                 if (!object.has(key)) {
                     continue;
                 }
                 JsonElement raw = object.get(key);
                 if (raw.isJsonPrimitive()) {
-                    ResourceLocation parsed = ResourceLocation.tryParse(raw.getAsString());
+                    Identifier parsed = Identifier.tryParse(raw.getAsString());
                     if (parsed != null) {
                         collector.add(parsed);
                     }
@@ -3065,7 +3157,7 @@ public final class WorldAwakenedMutatorService {
                     if (!element.isJsonPrimitive()) {
                         continue;
                     }
-                    ResourceLocation parsed = ResourceLocation.tryParse(element.getAsString());
+                    Identifier parsed = Identifier.tryParse(element.getAsString());
                     if (parsed != null) {
                         collector.add(parsed);
                     }
@@ -3074,16 +3166,16 @@ public final class WorldAwakenedMutatorService {
         }
 
         private static boolean containsStage(
-                Set<ResourceLocation> activeStages,
+                Set<Identifier> activeStages,
                 WorldAwakenedStageRegistry stageRegistry,
-                ResourceLocation requestedId) {
-            Optional<ResourceLocation> canonical = stageRegistry.resolveCanonicalId(requestedId);
+                Identifier requestedId) {
+            Optional<Identifier> canonical = stageRegistry.resolveCanonicalId(requestedId);
             return activeStages.contains(canonical.orElse(requestedId));
         }
     }
 
     private record TagMatcher(
-            Optional<ResourceLocation> exactTag,
+            Optional<Identifier> exactTag,
             Optional<String> namespaceWildcard) {
         static Optional<TagMatcher> compile(String raw) {
             if (raw == null || raw.isBlank()) {
@@ -3097,20 +3189,20 @@ public final class WorldAwakenedMutatorService {
                 }
                 return Optional.of(new TagMatcher(Optional.empty(), Optional.of(namespace)));
             }
-            ResourceLocation exact = ResourceLocation.tryParse(value);
+            Identifier exact = Identifier.tryParse(value);
             if (exact == null) {
                 return Optional.empty();
             }
             return Optional.of(new TagMatcher(Optional.of(exact), Optional.empty()));
         }
 
-        boolean matches(Set<ResourceLocation> entityTags) {
+        boolean matches(Set<Identifier> entityTags) {
             if (exactTag.isPresent()) {
                 return entityTags.contains(exactTag.get());
             }
             if (namespaceWildcard.isPresent()) {
                 String namespace = namespaceWildcard.get();
-                for (ResourceLocation tag : entityTags) {
+                for (Identifier tag : entityTags) {
                     if (tag.getNamespace().equals(namespace)) {
                         return true;
                     }
@@ -3141,7 +3233,8 @@ public final class WorldAwakenedMutatorService {
 
     private record ComponentPreview(
             List<CompiledComponent> supportedComponents,
-            List<WorldAwakenedMutationProvenance.ComponentFailureEntry> failures) {
+            List<WorldAwakenedMutationProvenance.ComponentFailureEntry> failures,
+            Set<String> exclusiveSlots) {
     }
 
     private record OptionalLongValue(
@@ -3160,21 +3253,21 @@ public final class WorldAwakenedMutatorService {
     }
 
     private record EntityContext(
-            ResourceLocation entityId,
-            Set<ResourceLocation> entityTags,
+            Identifier entityId,
+            Set<Identifier> entityTags,
             String mobCategory) implements WorldAwakenedEntityContextView {
     }
 
     public static record SelectorIndex(
-            Map<ResourceLocation, List<ResourceLocation>> poolIdsByEntityId,
-            Map<ResourceLocation, List<ResourceLocation>> poolIdsByEntityTag,
-            List<ResourceLocation> wildcardPools) {
-        public LinkedHashSet<ResourceLocation> candidatePoolIds(
-                ResourceLocation entityTypeId,
-                Set<ResourceLocation> entityTags) {
-            LinkedHashSet<ResourceLocation> candidates = new LinkedHashSet<>();
+            Map<Identifier, List<Identifier>> poolIdsByEntityId,
+            Map<Identifier, List<Identifier>> poolIdsByEntityTag,
+            List<Identifier> wildcardPools) {
+        public LinkedHashSet<Identifier> candidatePoolIds(
+                Identifier entityTypeId,
+                Set<Identifier> entityTags) {
+            LinkedHashSet<Identifier> candidates = new LinkedHashSet<>();
             candidates.addAll(poolIdsByEntityId.getOrDefault(entityTypeId, List.of()));
-            for (ResourceLocation tagId : entityTags) {
+            for (Identifier tagId : entityTags) {
                 candidates.addAll(poolIdsByEntityTag.getOrDefault(tagId, List.of()));
             }
             candidates.addAll(wildcardPools);
@@ -3198,25 +3291,25 @@ public final class WorldAwakenedMutatorService {
             boolean skipped,
             String skipCode,
             String skipDetail,
-            ResourceLocation entityTypeId,
-            ResourceLocation dimensionId,
+            Identifier entityTypeId,
+            Identifier dimensionId,
             BlockPos position,
             String spawnOrigin,
             WorldAwakenedProgressionMode progressionMode,
             Optional<AttributedPlayerView> attributedPlayer,
-            List<ResourceLocation> stageContext,
+            List<Identifier> stageContext,
             int totalPoolCount,
             int indexedCandidatePoolCount,
-            List<ResourceLocation> indexedCandidatePoolIds,
-            List<ResourceLocation> eligiblePoolIds,
+            List<Identifier> indexedCandidatePoolIds,
+            List<Identifier> eligiblePoolIds,
             List<RejectedObject> rejectedPools,
-            Optional<ResourceLocation> selectedPoolId,
+            Optional<Identifier> selectedPoolId,
             Optional<MutationChanceResult> chanceResult,
             int requestedMutatorCap,
             int enforcedMutatorCap,
-            List<ResourceLocation> eligibleMutatorIds,
+            List<Identifier> eligibleMutatorIds,
             List<RejectedObject> rejectedMutators,
-            List<ResourceLocation> selectedMutatorIds,
+            List<Identifier> selectedMutatorIds,
             List<AppliedMutation> appliedMutations,
             List<WorldAwakenedMutationProvenance.ComponentFailureEntry> componentFailures,
             boolean spawnAdded,
@@ -3227,8 +3320,8 @@ public final class WorldAwakenedMutatorService {
                 boolean dryRun,
                 String skipCode,
                 String skipDetail,
-                ResourceLocation entityTypeId,
-                ResourceLocation dimensionId,
+                Identifier entityTypeId,
+                Identifier dimensionId,
                 BlockPos position) {
             return new MutatorRunResult(
                     traceId,
@@ -3332,40 +3425,40 @@ public final class WorldAwakenedMutatorService {
     }
 
     public record CombatHitResult(
-            List<ResourceLocation> appliedEffects,
+            List<Identifier> appliedEffects,
             float healedAmount) {
         public static final CombatHitResult NONE = new CombatHitResult(List.of(), 0.0F);
     }
 
     public record RejectedObject(
-            ResourceLocation objectId,
+            Identifier objectId,
             String code,
             String detail) {
     }
 
     public record AppliedMutation(
-            ResourceLocation mutatorId,
-            List<ResourceLocation> appliedComponentTypes) {
+            Identifier mutatorId,
+            List<Identifier> appliedComponentTypes) {
     }
 
     public record MutationInspectView(
             boolean hasProvenance,
-            ResourceLocation entityTypeId,
-            Optional<ResourceLocation> sourcePoolId,
-            List<ResourceLocation> sourceRuleIds,
-            List<ResourceLocation> mutatorIds,
-            List<ResourceLocation> componentIds,
-            List<ResourceLocation> stageContext,
+            Identifier entityTypeId,
+            Optional<Identifier> sourcePoolId,
+            List<Identifier> sourceRuleIds,
+            List<Identifier> mutatorIds,
+            List<Identifier> componentIds,
+            List<Identifier> stageContext,
             String traceId,
             int mutationDepth,
             String originMarker,
             boolean pipelineProcessed,
             String generationSource,
             int totalPower,
-            Optional<ResourceLocation> rarityId,
-            List<ResourceLocation> resolvedMutatorIds,
-            List<ResourceLocation> missingMutatorIds,
-            List<ResourceLocation> generatedEffectIds,
+            Optional<Identifier> rarityId,
+            List<Identifier> resolvedMutatorIds,
+            List<Identifier> missingMutatorIds,
+            List<Identifier> generatedEffectIds,
             List<WorldAwakenedMutationProvenance.ResolvedMutationComponent> generatedResolvedComponents,
             List<WorldAwakenedMutationProvenance.ComponentFailureEntry> failedComponents,
             Optional<WorldAwakenedGlowStyleState.GlowStyleDefinition> glowStyle,
@@ -3374,21 +3467,21 @@ public final class WorldAwakenedMutatorService {
     }
 
     record MutationReferenceInspection(
-            List<ResourceLocation> resolvedAuthoredMutatorIds,
-            List<ResourceLocation> missingAuthoredMutatorIds,
-            List<ResourceLocation> generatedEffectIds,
+            List<Identifier> resolvedAuthoredMutatorIds,
+            List<Identifier> missingAuthoredMutatorIds,
+            List<Identifier> generatedEffectIds,
             List<WorldAwakenedMutationProvenance.ResolvedMutationComponent> generatedResolvedComponents) {
     }
 
     public record AttributeInspection(
-            ResourceLocation attributeId,
+            Identifier attributeId,
             double baseValue,
             double currentValue,
             List<AttributeModifierInspection> waOwnedModifiers) {
     }
 
     public record AttributeModifierInspection(
-            ResourceLocation modifierId,
+            Identifier modifierId,
             String operation,
             double amount) {
     }
@@ -3407,16 +3500,16 @@ public final class WorldAwakenedMutatorService {
             long capturedAtMillis,
             String traceId,
             MutationRunMode mode,
-            ResourceLocation dimensionId,
+            Identifier dimensionId,
             BlockPos position,
-            Optional<ResourceLocation> biomeId,
-            ResourceLocation entityTypeId,
+            Optional<Identifier> biomeId,
+            Identifier entityTypeId,
             String mobCategory,
             String spawnOrigin,
             String progressionMode,
             Optional<AttributedPlayerView> attributedPlayer,
-            List<ResourceLocation> stageContext,
-            ResourceLocation selectedPoolId,
+            List<Identifier> stageContext,
+            Identifier selectedPoolId,
             double basePressure,
             double effectivePressure,
             MutationChanceRollMode rollMode,
@@ -3429,12 +3522,12 @@ public final class WorldAwakenedMutatorService {
             String sourceKey) {
     }
 
-    private static Optional<ResourceLocation> readResourceLocation(JsonObject object, String... keys) {
+    private static Optional<Identifier> readIdentifier(JsonObject object, String... keys) {
         for (String key : keys) {
             if (!object.has(key) || !object.get(key).isJsonPrimitive()) {
                 continue;
             }
-            ResourceLocation parsed = parseResourceLocation(object.get(key).getAsString());
+            Identifier parsed = parseIdentifier(object.get(key).getAsString());
             if (parsed != null) {
                 return Optional.of(parsed);
             }
@@ -3522,16 +3615,16 @@ public final class WorldAwakenedMutatorService {
         }
     }
 
-    private static ResourceLocation parseResourceLocation(String raw) {
+    private static Identifier parseIdentifier(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
-        ResourceLocation parsed = ResourceLocation.tryParse(raw);
+        Identifier parsed = Identifier.tryParse(raw);
         if (parsed != null) {
             return parsed;
         }
         if (!raw.contains(":")) {
-            return ResourceLocation.tryParse("worldawakened:" + raw);
+            return Identifier.tryParse("worldawakened:" + raw);
         }
         return null;
     }

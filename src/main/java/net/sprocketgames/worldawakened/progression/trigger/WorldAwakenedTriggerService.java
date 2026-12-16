@@ -19,14 +19,13 @@ import com.mojang.logging.LogUtils;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.MobCategory;
 import net.neoforged.neoforge.common.NeoForge;
 import net.sprocketgames.worldawakened.ascension.WorldAwakenedAscensionService;
-import net.sprocketgames.worldawakened.config.WorldAwakenedCommonConfig;
 import net.sprocketgames.worldawakened.data.definition.SourceScope;
 import net.sprocketgames.worldawakened.data.definition.TriggerRuleDefinition;
 import net.sprocketgames.worldawakened.data.load.WorldAwakenedDatapackService;
@@ -37,7 +36,6 @@ import net.sprocketgames.worldawakened.progression.WorldAwakenedMutableTriggerSt
 import net.sprocketgames.worldawakened.progression.WorldAwakenedProgressionOwner;
 import net.sprocketgames.worldawakened.progression.WorldAwakenedProgressionState;
 import net.sprocketgames.worldawakened.progression.WorldAwakenedPlayerProgressionSavedData;
-import net.sprocketgames.worldawakened.progression.WorldAwakenedProgressionMode;
 import net.sprocketgames.worldawakened.progression.WorldAwakenedStageMutationResult;
 import net.sprocketgames.worldawakened.progression.WorldAwakenedStageMutationStatus;
 import net.sprocketgames.worldawakened.progression.WorldAwakenedStageRegistry;
@@ -71,15 +69,15 @@ public final class WorldAwakenedTriggerService {
         this.ascensionService = ascensionService;
     }
 
-    public WorldAwakenedTriggerRunResult onPlayerEnteredDimension(ServerPlayer player, ResourceLocation dimensionId) {
+    public WorldAwakenedTriggerRunResult onPlayerEnteredDimension(ServerPlayer player, Identifier dimensionId) {
         WorldAwakenedPlayerProgressionSavedData.PlayerStageState playerState =
-                WorldAwakenedPlayerProgressionSavedData.get(player.serverLevel()).getOrCreate(player.getUUID());
+                WorldAwakenedPlayerProgressionSavedData.get(player.level()).getOrCreate(player.getUUID());
         if (playerState.visitedDimensions().add(dimensionId)) {
             playerState.markDirty();
         }
         return evaluateAndApply(new TriggerEventContext(
                 WorldAwakenedTriggerTypes.PLAYER_ENTER_DIMENSION,
-                player.serverLevel(),
+                player.level(),
                 player,
                 null,
                 dimensionId,
@@ -87,23 +85,23 @@ public final class WorldAwakenedTriggerService {
                 Optional.empty(),
                 Set.of(),
                 false,
-                Optional.empty()),
+                Optional.empty(), Optional.empty()),
                 Optional.empty(),
                 true);
     }
 
-    public WorldAwakenedTriggerRunResult onAdvancementCompleted(ServerPlayer player, ResourceLocation advancementId) {
+    public WorldAwakenedTriggerRunResult onAdvancementCompleted(ServerPlayer player, Identifier advancementId) {
         return evaluateAndApply(new TriggerEventContext(
                 WorldAwakenedTriggerTypes.ADVANCEMENT_COMPLETED,
-                player.serverLevel(),
+                player.level(),
                 player,
                 null,
-                player.serverLevel().dimension().location(),
+                player.level().dimension().identifier(),
                 Optional.of(advancementId),
                 Optional.empty(),
                 Set.of(),
                 false,
-                Optional.empty()),
+                Optional.empty(), Optional.empty()),
                 Optional.empty(),
                 true);
     }
@@ -113,14 +111,14 @@ public final class WorldAwakenedTriggerService {
             return 0;
         }
         WorldAwakenedDatapackSnapshot snapshot = datapackService.currentSnapshot();
-        Set<String> consumed = readTriggerSnapshots(player.serverLevel(), player)
+        Set<String> consumed = readTriggerSnapshots(player.level(), player)
                 .playerSnapshot()
                 .consumedOneShotRules();
         int replayed = 0;
-        for (ResourceLocation advancementId : completedAdvancementTriggerIds(
+        for (Identifier advancementId : completedAdvancementTriggerIds(
                 snapshot.data().triggerRules().values(),
                 consumed)) {
-            AdvancementHolder advancement = player.server.getAdvancements().get(advancementId);
+            AdvancementHolder advancement = player.level().getServer().getAdvancements().get(advancementId);
             if (advancement == null || !player.getAdvancements().getOrStartProgress(advancement).isDone()) {
                 continue;
             }
@@ -139,24 +137,24 @@ public final class WorldAwakenedTriggerService {
         }
         int replayed = reconcileCompletedAdvancementTriggers(player);
         WorldAwakenedPlayerProgressionSavedData.PlayerStageState playerState =
-                WorldAwakenedPlayerProgressionSavedData.get(player.serverLevel()).getOrCreate(player.getUUID());
-        LinkedHashSet<ResourceLocation> dimensions = new LinkedHashSet<>(playerState.visitedDimensions());
-        dimensions.add(player.serverLevel().dimension().location());
-        for (ResourceLocation dimension : dimensions) {
+                WorldAwakenedPlayerProgressionSavedData.get(player.level()).getOrCreate(player.getUUID());
+        LinkedHashSet<Identifier> dimensions = new LinkedHashSet<>(playerState.visitedDimensions());
+        dimensions.add(player.level().dimension().identifier());
+        for (Identifier dimension : dimensions) {
             if (onPlayerEnteredDimension(player, dimension).executedRules() > 0) {
                 replayed++;
             }
         }
-        if (onWorldDayMilestone(player.serverLevel(), player).executedRules() > 0) {
+        if (onWorldDayMilestone(player.level(), player).executedRules() > 0) {
             replayed++;
         }
         return replayed;
     }
 
-    static Set<ResourceLocation> completedAdvancementTriggerIds(
+    static Set<Identifier> completedAdvancementTriggerIds(
             Iterable<TriggerRuleDefinition> definitions,
             Set<String> consumedOneShotTriggers) {
-        LinkedHashSet<ResourceLocation> advancementIds = new LinkedHashSet<>();
+        LinkedHashSet<Identifier> advancementIds = new LinkedHashSet<>();
         for (TriggerRuleDefinition definition : definitions) {
             if (!definition.enabled()
                     || (!definition.oneShot() && !hasAction(definition, "record_unlock_condition"))
@@ -170,11 +168,11 @@ public final class WorldAwakenedTriggerService {
                     continue;
                 }
                 JsonObject condition = rawCondition.getAsJsonObject();
-                Optional<ResourceLocation> type = readResourceLocation(condition, "type");
+                Optional<Identifier> type = readIdentifier(condition, "type");
                 if (type.isEmpty() || !"advancement_completed".equals(type.get().getPath())) {
                     continue;
                 }
-                readResourceLocation(readParametersObject(condition), "advancement")
+                readIdentifier(readParametersObject(condition), "advancement")
                         .ifPresent(advancementIds::add);
             }
         }
@@ -183,8 +181,8 @@ public final class WorldAwakenedTriggerService {
 
     public WorldAwakenedTriggerRunResult onEntityKilled(ServerLevel level, ServerPlayer killer, Entity killedEntity) {
         WorldAwakenedDatapackSnapshot snapshot = datapackService.currentSnapshot();
-        ResourceLocation entityId = BuiltInRegistries.ENTITY_TYPE.getKey(killedEntity.getType());
-        Set<ResourceLocation> entityTags = collectEntityTags(killedEntity);
+        Identifier entityId = BuiltInRegistries.ENTITY_TYPE.getKey(killedEntity.getType());
+        Set<Identifier> entityTags = collectEntityTags(killedEntity);
         boolean mappedBoss = snapshot
                 .data()
                 .bossClassifier()
@@ -195,12 +193,12 @@ public final class WorldAwakenedTriggerService {
                 level,
                 killer,
                 killedEntity,
-                level.dimension().location(),
+                level.dimension().identifier(),
                 Optional.empty(),
                 Optional.of(entityId),
                 entityTags,
                 mappedBoss,
-                Optional.empty()),
+                Optional.empty(), Optional.empty()),
                 Optional.empty(),
                 true);
 
@@ -209,64 +207,33 @@ public final class WorldAwakenedTriggerService {
                 level,
                 killer,
                 killedEntity,
-                level.dimension().location(),
+                level.dimension().identifier(),
                 Optional.empty(),
                 Optional.of(entityId),
                 entityTags,
                 mappedBoss,
-                Optional.empty()),
+                Optional.empty(), Optional.empty()),
                 Optional.empty(),
                 false);
 
         return sum(entityKilledResult, bossKilledResult);
     }
 
-    public WorldAwakenedTriggerRunResult onItemCrafted(ServerPlayer player) {
-        return evaluateAndApply(new TriggerEventContext(
-                WorldAwakenedTriggerTypes.ITEM_CRAFTED,
-                player.serverLevel(),
-                player,
-                null,
-                player.serverLevel().dimension().location(),
-                Optional.empty(),
-                Optional.empty(),
-                Set.of(),
-                false,
-                Optional.empty()),
-                Optional.empty(),
-                true);
+    public WorldAwakenedTriggerRunResult onItemCrafted(ServerPlayer player, Identifier item) {
+        return onWork(player, WorldAwakenedTriggerTypes.ITEM_CRAFTED, item);
     }
 
-    public WorldAwakenedTriggerRunResult onBlockPlaced(ServerPlayer player) {
-        return evaluateAndApply(new TriggerEventContext(
-                WorldAwakenedTriggerTypes.BLOCK_PLACED,
-                player.serverLevel(),
-                player,
-                null,
-                player.serverLevel().dimension().location(),
-                Optional.empty(),
-                Optional.empty(),
-                Set.of(),
-                false,
-                Optional.empty()),
-                Optional.empty(),
-                true);
+    public WorldAwakenedTriggerRunResult onBlockPlaced(ServerPlayer player, Identifier block) {
+        return onWork(player, WorldAwakenedTriggerTypes.BLOCK_PLACED, block);
     }
 
-    public WorldAwakenedTriggerRunResult onBlockBroken(ServerPlayer player) {
-        return evaluateAndApply(new TriggerEventContext(
-                WorldAwakenedTriggerTypes.BLOCK_BROKEN,
-                player.serverLevel(),
-                player,
-                null,
-                player.serverLevel().dimension().location(),
-                Optional.empty(),
-                Optional.empty(),
-                Set.of(),
-                false,
-                Optional.empty()),
-                Optional.empty(),
-                true);
+    public WorldAwakenedTriggerRunResult onBlockBroken(ServerPlayer player, Identifier block) {
+        return onWork(player, WorldAwakenedTriggerTypes.BLOCK_BROKEN, block);
+    }
+
+    private WorldAwakenedTriggerRunResult onWork(ServerPlayer player, Identifier event, Identifier target) {
+        return evaluateAndApply(new TriggerEventContext(event, player.level(), player, null, player.level().dimension().identifier(),
+                Optional.empty(), Optional.empty(), Set.of(), false, Optional.empty(), Optional.of(target)), Optional.empty(), true);
     }
 
     public WorldAwakenedTriggerRunResult onWorldDayMilestone(ServerLevel level) {
@@ -275,12 +242,12 @@ public final class WorldAwakenedTriggerService {
                 level,
                 null,
                 null,
-                level.dimension().location(),
+                level.dimension().identifier(),
                 Optional.empty(),
                 Optional.empty(),
                 Set.of(),
                 false,
-                Optional.empty()),
+                Optional.empty(), Optional.empty()),
                 Optional.empty(),
                 true);
         if (level.getServer() != null) {
@@ -297,35 +264,35 @@ public final class WorldAwakenedTriggerService {
                 level,
                 player,
                 null,
-                player.serverLevel().dimension().location(),
+                player.level().dimension().identifier(),
                 Optional.empty(),
                 Optional.empty(),
                 Set.of(),
                 false,
-                Optional.empty()),
+                Optional.empty(), Optional.empty()),
                 Optional.empty(),
                 true);
     }
 
-    public WorldAwakenedTriggerRunResult fireManualTrigger(ServerLevel level, ServerPlayer player, ResourceLocation triggerRuleId) {
+    public WorldAwakenedTriggerRunResult fireManualTrigger(ServerLevel level, ServerPlayer player, Identifier triggerRuleId) {
         return evaluateAndApply(new TriggerEventContext(
                 WorldAwakenedTriggerTypes.MANUAL_DEBUG,
                 level,
                 player,
                 null,
-                level.dimension().location(),
+                level.dimension().identifier(),
                 Optional.empty(),
                 Optional.empty(),
                 Set.of(),
                 false,
-                Optional.of(triggerRuleId)),
+                Optional.of(triggerRuleId), Optional.empty()),
                 Optional.of(triggerRuleId),
                 true);
     }
 
     private WorldAwakenedTriggerRunResult evaluateAndApply(
             TriggerEventContext eventContext,
-            Optional<ResourceLocation> targetedRuleId,
+            Optional<Identifier> targetedRuleId,
             boolean runRules) {
         return evaluateAndApply(datapackService.currentSnapshot(), eventContext, targetedRuleId, runRules);
     }
@@ -333,12 +300,16 @@ public final class WorldAwakenedTriggerService {
     private WorldAwakenedTriggerRunResult evaluateAndApply(
             WorldAwakenedDatapackSnapshot pinnedSnapshot,
             TriggerEventContext eventContext,
-            Optional<ResourceLocation> targetedRuleId,
+            Optional<Identifier> targetedRuleId,
             boolean runRules) {
         WorldAwakenedDatapackSnapshot snapshot = datapackService.pinSnapshot(
                 pinnedSnapshot,
                 "trigger.evaluate_and_apply:" + eventContext.triggerType());
 
+        TriggerIndex index = index(snapshot);
+        if (!index.matcher().accepts(eventContext.triggerType()) && (!runRules || snapshot.data().rules().isEmpty())) {
+            return WorldAwakenedTriggerRunResult.empty();
+        }
         long nowMillis = System.currentTimeMillis();
         StageSnapshots stageSnapshots = readStageSnapshots(eventContext.level(), eventContext.player());
         TriggerStateSnapshots triggerSnapshots = readTriggerSnapshots(eventContext.level(), eventContext.player());
@@ -346,8 +317,7 @@ public final class WorldAwakenedTriggerService {
 
         WorldAwakenedTriggerMatchResult matchResult = snapshot.data().triggerRules().isEmpty()
                 ? new WorldAwakenedTriggerMatchResult(0, List.of())
-                : WorldAwakenedTriggerMatcher.match(
-                        snapshot.data().triggerRules().values(),
+                : index.matcher().match(
                         stageRegistry,
                         new WorldAwakenedTriggerMatchContext(
                                 eventContext.triggerType(),
@@ -364,7 +334,7 @@ public final class WorldAwakenedTriggerService {
                                 stageSnapshots.playerStageSnapshot(),
                                 triggerSnapshots.worldSnapshot(),
                                 triggerSnapshots.playerSnapshot(),
-                                Math.max(0L, eventContext.level().getDayTime() / 24_000L)));
+                                Math.max(0L, eventContext.level().getOverworldClockTime() / 24_000L), eventContext.targetId()));
 
         int stageUnlocks = 0;
         int stageLocks = 0;
@@ -383,7 +353,7 @@ public final class WorldAwakenedTriggerService {
             executedRules++;
             ServerPlayer scopedPlayer = scope == SourceScope.PLAYER ? eventContext.player() : null;
             actionLoop:
-            for (CompiledTriggerAction action : compileActions(rule.actions())) {
+            for (CompiledTriggerAction action : index.actions().get(rule.id())) {
                 switch (action.actionPath()) {
                     case "record_unlock_condition" -> {
                         WorldAwakenedMutableTriggerState progressState = selectProgressTriggerState(
@@ -391,11 +361,10 @@ public final class WorldAwakenedTriggerService {
                         if (progressState == null) {
                             break actionLoop;
                         }
-                        String groupToken = readString(action.parameters(), "group_token").orElse("");
-                        String conditionToken = readString(action.parameters(), "condition_token").orElse("");
-                        List<String> conditionTokens = readStringList(action.parameters(), "condition_tokens");
-                        boolean requireAll = !"any".equalsIgnoreCase(
-                                readString(action.parameters(), "mode").orElse("all"));
+                        String groupToken = action.groupToken();
+                        String conditionToken = action.conditionToken();
+                        List<String> conditionTokens = action.conditionTokens();
+                        boolean requireAll = !action.any();
                         WorldAwakenedUnlockConditionProgress.Result progress =
                                 WorldAwakenedUnlockConditionProgress.record(
                                         progressState.triggerCounters(), groupToken, conditionToken,
@@ -409,7 +378,7 @@ public final class WorldAwakenedTriggerService {
                         }
                     }
                     case "unlock_stage" -> {
-                        Optional<ResourceLocation> stageIdOpt = readResourceLocation(action.parameters(), "stage");
+                        Optional<Identifier> stageIdOpt = action.resource();
                         if (stageIdOpt.isEmpty()) {
                             continue;
                         }
@@ -423,7 +392,7 @@ public final class WorldAwakenedTriggerService {
                         }
                     }
                     case "lock_stage" -> {
-                        Optional<ResourceLocation> stageIdOpt = readResourceLocation(action.parameters(), "stage");
+                        Optional<Identifier> stageIdOpt = action.resource();
                         if (stageIdOpt.isEmpty()) {
                             continue;
                         }
@@ -436,7 +405,7 @@ public final class WorldAwakenedTriggerService {
                         }
                     }
                     case "emit_named_event" -> {
-                        Optional<ResourceLocation> eventIdOpt = readResourceLocation(action.parameters(), "event");
+                        Optional<Identifier> eventIdOpt = action.resource();
                         if (eventIdOpt.isEmpty()) {
                             continue;
                         }
@@ -449,9 +418,9 @@ public final class WorldAwakenedTriggerService {
                         emittedEvents++;
                     }
                     case "increment_counter" -> {
-                        String counterKey = readString(action.parameters(), "counter")
+                        String counterKey = action.counter()
                                 .orElse(rule.id().toString());
-                        int amount = readInt(action.parameters(), "amount").orElse(1);
+                        int amount = action.amount();
                         liveTriggerState.triggerCounters().merge(counterKey, amount, Integer::sum);
                         liveTriggerState.markDirty();
                         counterUpdates++;
@@ -460,16 +429,20 @@ public final class WorldAwakenedTriggerService {
                         if (scopedPlayer == null) {
                             continue;
                         }
-                        String message = readMessageText(action.parameters());
+                        String message = action.message();
                         if (!message.isBlank()) {
                             scopedPlayer.sendSystemMessage(Component.literal(message));
                         }
+                    }
+                    case "grant_narrative" -> {
+                        if (scopedPlayer != null && action.resource().isPresent())
+                            net.sprocketgames.worldawakened.narrative.Narratives.deliver(scopedPlayer, action.resource().get());
                     }
                     case "grant_ascension_offer" -> {
                         if (scopedPlayer == null) {
                             continue;
                         }
-                        Optional<ResourceLocation> offerId = readResourceLocation(action.parameters(), "offer");
+                        Optional<Identifier> offerId = action.resource();
                         if (offerId.isEmpty()) {
                             continue;
                         }
@@ -488,7 +461,7 @@ public final class WorldAwakenedTriggerService {
                 }
             }
 
-            long cooldownDuration = WorldAwakenedTriggerMatcher.cooldownDurationMillis(rule);
+            long cooldownDuration = index.cooldowns().get(rule.id());
             if (cooldownDuration > 0L) {
                 liveTriggerState.triggerCooldowns().put(rule.id().toString(), nowMillis + cooldownDuration);
                 liveTriggerState.markDirty();
@@ -533,8 +506,8 @@ public final class WorldAwakenedTriggerService {
     }
 
     private StageSnapshots readStageSnapshots(ServerLevel level, ServerPlayer player) {
-        Set<ResourceLocation> worldStages = stageService.getUnlockedStages(level);
-        Set<ResourceLocation> playerStages = player == null ? Set.of() : stageService.getUnlockedStages(level, player);
+        Set<Identifier> worldStages = stageService.getUnlockedStages(level);
+        Set<Identifier> playerStages = player == null ? Set.of() : stageService.getUnlockedStages(level, player);
         return new StageSnapshots(worldStages, playerStages);
     }
 
@@ -559,20 +532,8 @@ public final class WorldAwakenedTriggerService {
             ServerLevel level,
             ServerPlayer player,
             SourceScope scope) {
-        // Phase-progress trigger state follows the configured progression owner. This is what
-        // lets an FTB team satisfy a multi-condition phase together without sharing Ascension.
-        if (player != null && stageService.progressionOwner(player).kind()
-                != WorldAwakenedProgressionOwner.Kind.SERVER) {
-            return stageService.progressionState(level, player);
-        }
-        if (scope == SourceScope.PLAYER) {
-            if (player == null) {
-                return null;
-            }
-            WorldAwakenedPlayerProgressionSavedData playerData = WorldAwakenedPlayerProgressionSavedData.get(level);
-            return playerData.getOrCreate(player.getUUID());
-        }
-        return WorldAwakenedWorldProgressionSavedData.get(level);
+        if (scope == SourceScope.PLAYER && player == null) return null;
+        return stageService.progressionState(level, scope == SourceScope.PLAYER ? player : null);
     }
 
     private WorldAwakenedMutableTriggerState selectProgressTriggerState(ServerLevel level, ServerPlayer player) {
@@ -583,8 +544,8 @@ public final class WorldAwakenedTriggerService {
         return player == null ? null : stageService.progressionState(level, player);
     }
 
-    private static Set<ResourceLocation> collectEntityTags(Entity entity) {
-        LinkedHashSet<ResourceLocation> tags = new LinkedHashSet<>();
+    private static Set<Identifier> collectEntityTags(Entity entity) {
+        LinkedHashSet<Identifier> tags = new LinkedHashSet<>();
         entity.getType().builtInRegistryHolder().tags().forEach(tag -> tags.add(tag.location()));
         return Set.copyOf(tags);
     }
@@ -594,12 +555,12 @@ public final class WorldAwakenedTriggerService {
         return category == null ? "misc" : category.getName();
     }
 
-    private static Optional<ResourceLocation> readResourceLocation(JsonObject object, String... keys) {
+    private static Optional<Identifier> readIdentifier(JsonObject object, String... keys) {
         for (String key : keys) {
             if (!object.has(key) || !object.get(key).isJsonPrimitive()) {
                 continue;
             }
-            ResourceLocation parsed = parseResourceLocation(object.get(key).getAsString());
+            Identifier parsed = parseIdentifier(object.get(key).getAsString());
             if (parsed != null) {
                 return Optional.of(parsed);
             }
@@ -647,7 +608,7 @@ public final class WorldAwakenedTriggerService {
             if (!element.isJsonObject()) {
                 continue;
             }
-            Optional<ResourceLocation> type = readResourceLocation(element.getAsJsonObject(), "type");
+            Optional<Identifier> type = readIdentifier(element.getAsJsonObject(), "type");
             if (type.isPresent() && path.equals(type.get().getPath())) {
                 return true;
             }
@@ -666,18 +627,40 @@ public final class WorldAwakenedTriggerService {
         return message.toString();
     }
 
-    private static ResourceLocation parseResourceLocation(String rawValue) {
+    private static Identifier parseIdentifier(String rawValue) {
         if (rawValue == null || rawValue.isBlank()) {
             return null;
         }
-        ResourceLocation parsed = ResourceLocation.tryParse(rawValue);
+        Identifier parsed = Identifier.tryParse(rawValue);
         if (parsed != null) {
             return parsed;
         }
         if (!rawValue.contains(":")) {
-            return ResourceLocation.tryParse("worldawakened:" + rawValue);
+            return Identifier.tryParse("worldawakened:" + rawValue);
         }
         return null;
+    }
+
+    private record TriggerIndex(WorldAwakenedDatapackSnapshot source, WorldAwakenedTriggerMatcher.Index matcher,
+            Map<Identifier,List<CompiledTriggerAction>> actions, Map<Identifier,Long> cooldowns) {}
+    private TriggerIndex compiled;
+
+    public void compileTriggers() {
+        index(datapackService.currentSnapshot());
+    }
+
+    private synchronized TriggerIndex index(WorldAwakenedDatapackSnapshot snapshot) {
+        if (compiled == null || compiled.source() != snapshot) {
+            Map<Identifier,List<CompiledTriggerAction>> actions = new java.util.HashMap<>();
+            Map<Identifier,Long> cooldowns = new java.util.HashMap<>();
+            var rules = snapshot.data().triggerRules().values();
+            for (var rule : rules) {
+                actions.put(rule.id(), compileActions(rule.actions()));
+                cooldowns.put(rule.id(), WorldAwakenedTriggerMatcher.cooldownDurationMillis(rule));
+            }
+            compiled = new TriggerIndex(snapshot, WorldAwakenedTriggerMatcher.compile(rules), Map.copyOf(actions), Map.copyOf(cooldowns));
+        }
+        return compiled;
     }
 
     private static List<CompiledTriggerAction> compileActions(List<JsonElement> rawActions) {
@@ -691,17 +674,25 @@ public final class WorldAwakenedTriggerService {
             if (!isNodeEnabled(node)) {
                 continue;
             }
-            Optional<ResourceLocation> typeOpt = readResourceLocation(node, "type");
+            Optional<Identifier> typeOpt = readIdentifier(node, "type");
             if (typeOpt.isEmpty()) {
                 continue;
             }
             int priority = readInt(node, "priority").orElse(0);
-            compiled.add(new CompiledTriggerAction(
-                    typeOpt.get(),
-                    typeOpt.get().getPath().toLowerCase(Locale.ROOT),
-                    readParametersObject(node),
-                    priority,
-                    index));
+            String path = typeOpt.get().getPath().toLowerCase(Locale.ROOT);
+            JsonObject params = readParametersObject(node);
+            Optional<Identifier> resource = switch (path) {
+                case "unlock_stage", "lock_stage" -> readIdentifier(params, "stage");
+                case "emit_named_event" -> readIdentifier(params, "event");
+                case "grant_narrative" -> readIdentifier(params,"narrative");
+                case "grant_ascension_offer" -> readIdentifier(params, "offer");
+                default -> Optional.empty();
+            };
+            compiled.add(new CompiledTriggerAction(typeOpt.get(), path, resource,
+                    readString(params, "counter"), readInt(params, "amount").orElse(1),
+                    readString(params, "group_token").orElse(""), readString(params, "condition_token").orElse(""),
+                    readStringList(params, "condition_tokens"), "any".equalsIgnoreCase(readString(params, "mode").orElse("all")),
+                    readMessageText(params), priority, index));
         }
         compiled.sort(ACTION_PRIORITY_ORDER);
         return List.copyOf(compiled);
@@ -743,19 +734,20 @@ public final class WorldAwakenedTriggerService {
     }
 
     private record TriggerEventContext(
-            ResourceLocation triggerType,
+            Identifier triggerType,
             ServerLevel level,
             ServerPlayer player,
             Entity entity,
-            ResourceLocation dimensionId,
-            Optional<ResourceLocation> advancementId,
-            Optional<ResourceLocation> entityId,
-            Set<ResourceLocation> entityTags,
+            Identifier dimensionId,
+            Optional<Identifier> advancementId,
+            Optional<Identifier> entityId,
+            Set<Identifier> entityTags,
             boolean bossFlagMapMatch,
-            Optional<ResourceLocation> manualTriggerId) {
+            Optional<Identifier> manualTriggerId,
+            Optional<Identifier> targetId) {
     }
 
-    private record StageSnapshots(Set<ResourceLocation> worldStageSnapshot, Set<ResourceLocation> playerStageSnapshot) {
+    private record StageSnapshots(Set<Identifier> worldStageSnapshot, Set<Identifier> playerStageSnapshot) {
     }
 
     private record TriggerStateSnapshots(
@@ -764,15 +756,22 @@ public final class WorldAwakenedTriggerService {
     }
 
     private record EntityContext(
-            ResourceLocation entityId,
-            Set<ResourceLocation> entityTags,
+            Identifier entityId,
+            Set<Identifier> entityTags,
             String mobCategory) implements WorldAwakenedEntityContextView {
     }
 
     private record CompiledTriggerAction(
-            ResourceLocation typeId,
+            Identifier typeId,
             String actionPath,
-            JsonObject parameters,
+            Optional<Identifier> resource,
+            Optional<String> counter,
+            int amount,
+            String groupToken,
+            String conditionToken,
+            List<String> conditionTokens,
+            boolean any,
+            String message,
             int priority,
             int authoredIndex) {
     }

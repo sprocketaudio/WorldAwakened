@@ -1,0 +1,21 @@
+{
+  "id": "fieldguide:lantern",
+  "source_scope": "player",
+  "trigger_type": "worldawakened:player_enter_dimension",
+  "conditions": [
+    {
+      "type": "worldawakened:current_dimension",
+      "parameters": {
+        "dimension": "minecraft:the_nether"
+      }
+    }
+  ],
+  "actions": [
+    {
+      "type": "worldawakened:grant_narrative",
+      "parameters": {
+        "narrative": "fieldguide:lantern"
+      }
+    }
+  ]
+}

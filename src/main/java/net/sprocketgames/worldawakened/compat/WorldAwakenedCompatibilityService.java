@@ -20,7 +20,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.fml.ModList;
@@ -64,7 +64,7 @@ public final class WorldAwakenedCompatibilityService {
                 .toList();
     }
 
-    public Optional<IntegrationActivation> integrationActivation(ResourceLocation integrationId) {
+    public Optional<IntegrationActivation> integrationActivation(Identifier integrationId) {
         CompiledIntegrationProfile profile = compiledProfiles().profilesById().get(integrationId);
         if (profile == null) {
             return Optional.empty();
@@ -89,8 +89,8 @@ public final class WorldAwakenedCompatibilityService {
                 .orElse(false);
     }
 
-    public Set<ResourceLocation> apotheosisSensitiveLootTargets() {
-        LinkedHashSet<ResourceLocation> targets = new LinkedHashSet<>();
+    public Set<Identifier> apotheosisSensitiveLootTargets() {
+        LinkedHashSet<Identifier> targets = new LinkedHashSet<>();
         for (CompiledIntegrationProfile profile : compiledProfiles().orderedProfiles()) {
             if (APOTHEOSIS_MOD_ID.equals(profile.modId())) {
                 targets.addAll(profile.lootTargets());
@@ -99,7 +99,7 @@ public final class WorldAwakenedCompatibilityService {
         return Set.copyOf(targets);
     }
 
-    public List<ResourceLocation> integrationIds() {
+    public List<Identifier> integrationIds() {
         return compiledProfiles().orderedProfiles().stream()
                 .map(CompiledIntegrationProfile::id)
                 .toList();
@@ -115,8 +115,7 @@ public final class WorldAwakenedCompatibilityService {
     }
 
     public List<DerivedStageHookView> apotheosisDerivedStageHooks() {
-        return compiledProfiles().orderedProfiles().stream()
-                .filter(profile -> APOTHEOSIS_MOD_ID.equals(profile.modId()))
+        return compiledProfiles().apotheosisProfiles().stream()
                 .flatMap(profile -> profile.stageHooks().stream()
                         .map(hook -> new DerivedStageHookView(
                                 profile.id(),
@@ -246,8 +245,7 @@ public final class WorldAwakenedCompatibilityService {
             return DerivedStageReconcileSummary.skipped("mode_disables_derived_stage");
         }
 
-        List<CompiledIntegrationProfile> activeProfiles = compiledProfiles().orderedProfiles().stream()
-                .filter(profile -> APOTHEOSIS_MOD_ID.equals(profile.modId()))
+        List<CompiledIntegrationProfile> activeProfiles = compiledProfiles().apotheosisProfiles().stream()
                 .filter(profile -> !profile.stageHooks().isEmpty())
                 .filter(profile -> evaluateActivation(profile).active())
                 .toList();
@@ -274,7 +272,7 @@ public final class WorldAwakenedCompatibilityService {
             return cached;
         }
 
-        LinkedHashMap<ResourceLocation, CompiledIntegrationProfile> byId = new LinkedHashMap<>();
+        LinkedHashMap<Identifier, CompiledIntegrationProfile> byId = new LinkedHashMap<>();
         List<IntegrationProfileDefinition> ordered = snapshot.data().integrationProfiles().values().stream()
                 .sorted(Comparator.comparing(definition -> definition.id().toString()))
                 .toList();
@@ -294,14 +292,13 @@ public final class WorldAwakenedCompatibilityService {
     }
 
     private Optional<IntegrationActivation> apotheosisActivation() {
-        List<IntegrationActivation> activations = compiledProfiles().orderedProfiles().stream()
-                .filter(profile -> APOTHEOSIS_MOD_ID.equals(profile.modId()))
-                .map(this::evaluateActivation)
-                .toList();
-        return activations.stream()
-                .filter(IntegrationActivation::active)
-                .findFirst()
-                .or(() -> activations.stream().findFirst());
+        IntegrationActivation first = null;
+        for (var profile : compiledProfiles().apotheosisProfiles()) {
+            IntegrationActivation activation = evaluateActivation(profile);
+            if (activation.active()) return Optional.of(activation);
+            if (first == null) first = activation;
+        }
+        return Optional.ofNullable(first);
     }
 
     private IntegrationActivation evaluateActivation(CompiledIntegrationProfile profile) {
@@ -388,7 +385,7 @@ public final class WorldAwakenedCompatibilityService {
             Class<?> worldTierClass = Class.forName("dev.shadowsoffire.apotheosis.tiers.WorldTier");
             Method method = worldTierClass.getMethod("getTier", net.minecraft.world.entity.player.Player.class);
             return ApotheosisProviderBinding.available(method);
-        } catch (ReflectiveOperationException exception) {
+        } catch (ReflectiveOperationException | LinkageError exception) {
             WorldAwakenedLog.warn(
                     LOGGER,
                     WorldAwakenedLogCategory.COMPAT,
@@ -406,7 +403,7 @@ public final class WorldAwakenedCompatibilityService {
             if (resolved.isPresent()) {
                 return resolved;
             }
-        } catch (ReflectiveOperationException | RuntimeException exception) {
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException exception) {
             if (apotheosisProviderInvocationLogged.compareAndSet(false, true)) {
                 WorldAwakenedLog.warn(
                         LOGGER,
@@ -486,8 +483,7 @@ public final class WorldAwakenedCompatibilityService {
             double tierValue,
             WorldAwakenedStageService stageService,
             String reason) {
-        List<CompiledIntegrationProfile> apotheosisProfiles = compiledProfiles().orderedProfiles().stream()
-                .filter(profile -> APOTHEOSIS_MOD_ID.equals(profile.modId()))
+        List<CompiledIntegrationProfile> apotheosisProfiles = compiledProfiles().apotheosisProfiles().stream()
                 .filter(profile -> !profile.stageHooks().isEmpty())
                 .toList();
         return applyApotheosisDerivedStageHooks(level, player, tierValue, stageService, reason, apotheosisProfiles);
@@ -538,7 +534,7 @@ public final class WorldAwakenedCompatibilityService {
                             "Applied Apotheosis derived-stage hook profile={} threshold={} player={} stage={}",
                             profile.id(),
                             hook.tierThreshold(),
-                            player.getGameProfile().getName(),
+                            player.getGameProfile().name(),
                             hook.unlockStage());
                 } else if (result.status() == WorldAwakenedStageMutationStatus.ALREADY_UNLOCKED) {
                     alreadyUnlockedStages++;
@@ -581,13 +577,13 @@ public final class WorldAwakenedCompatibilityService {
         return OptionalDouble.empty();
     }
 
-    private static ResourceLocation readResourceLocation(JsonObject object, String... keys) {
+    private static Identifier readIdentifier(JsonObject object, String... keys) {
         for (String key : keys) {
             JsonElement raw = object.get(key);
             if (raw == null || !raw.isJsonPrimitive()) {
                 continue;
             }
-            ResourceLocation id = ResourceLocation.tryParse(raw.getAsString());
+            Identifier id = Identifier.tryParse(raw.getAsString());
             if (id != null) {
                 return id;
             }
@@ -632,7 +628,7 @@ public final class WorldAwakenedCompatibilityService {
     }
 
     public record IntegrationActivation(
-            ResourceLocation integrationId,
+            Identifier integrationId,
             String modId,
             String displayName,
             boolean autoDetectEnabled,
@@ -647,7 +643,7 @@ public final class WorldAwakenedCompatibilityService {
             int stageHookCount,
             int triggerHookCount,
             int specialConditionCount,
-            Set<ResourceLocation> lootTargets) {
+            Set<Identifier> lootTargets) {
     }
 
     public record ApotheosisTierResolution(
@@ -749,17 +745,21 @@ public final class WorldAwakenedCompatibilityService {
 
     private record CachedProfiles(
             long generation,
-            Map<ResourceLocation, CompiledIntegrationProfile> profilesById,
-            List<CompiledIntegrationProfile> orderedProfiles) {
+            Map<Identifier, CompiledIntegrationProfile> profilesById,
+            List<CompiledIntegrationProfile> orderedProfiles,
+            List<CompiledIntegrationProfile> apotheosisProfiles) {
+        CachedProfiles(long generation, Map<Identifier, CompiledIntegrationProfile> byId, List<CompiledIntegrationProfile> ordered) {
+            this(generation, byId, ordered, ordered.stream().filter(profile -> APOTHEOSIS_MOD_ID.equals(profile.modId())).toList());
+        }
     }
 
     private record CompiledIntegrationProfile(
-            ResourceLocation id,
+            Identifier id,
             String modId,
             String displayName,
             boolean enabledByDefault,
             String configKey,
-            Set<ResourceLocation> lootTargets,
+            Set<Identifier> lootTargets,
             List<CompiledTierThresholdStageHook> stageHooks,
             int stageHookCount,
             int triggerHookCount,
@@ -771,7 +771,7 @@ public final class WorldAwakenedCompatibilityService {
                     .filter(value -> !value.isBlank())
                     .orElse(definition.modId());
             String configKey = definition.configKey().trim().toLowerCase(Locale.ROOT);
-            LinkedHashSet<ResourceLocation> lootTargets = new LinkedHashSet<>(definition.lootTargets());
+            LinkedHashSet<Identifier> lootTargets = new LinkedHashSet<>(definition.lootTargets());
             List<CompiledTierThresholdStageHook> stageHooks = new ArrayList<>();
             for (int index = 0; index < definition.stageHooks().size(); index++) {
                 compileStageHook(definition.id(), definition.stageHooks().get(index), index, snapshot)
@@ -791,7 +791,7 @@ public final class WorldAwakenedCompatibilityService {
         }
 
         private static Optional<CompiledTierThresholdStageHook> compileStageHook(
-                ResourceLocation integrationId,
+                Identifier integrationId,
                 JsonElement raw,
                 int authoredIndex,
                 WorldAwakenedDatapackSnapshot snapshot) {
@@ -812,7 +812,7 @@ public final class WorldAwakenedCompatibilityService {
             if (rawType == null || !rawType.isJsonPrimitive()) {
                 return Optional.empty();
             }
-            ResourceLocation typeId = ResourceLocation.tryParse(rawType.getAsString());
+            Identifier typeId = Identifier.tryParse(rawType.getAsString());
             if (typeId == null || !TIER_THRESHOLD_UNLOCK_PATH.equals(typeId.getPath().toLowerCase(Locale.ROOT))) {
                 return Optional.empty();
             }
@@ -823,7 +823,7 @@ public final class WorldAwakenedCompatibilityService {
             }
             JsonObject parameters = rawParameters.getAsJsonObject();
             OptionalDouble threshold = readThreshold(parameters);
-            ResourceLocation unlockStage = readResourceLocation(parameters, "unlock_stage", "stage", "stage_id");
+            Identifier unlockStage = readIdentifier(parameters, "unlock_stage", "stage", "stage_id");
             if (threshold.isEmpty() || unlockStage == null || !snapshot.data().stages().containsKey(unlockStage)) {
                 WorldAwakenedLog.warn(
                         LOGGER,
@@ -843,14 +843,14 @@ public final class WorldAwakenedCompatibilityService {
     private record CompiledTierThresholdStageHook(
             int authoredIndex,
             double tierThreshold,
-            ResourceLocation unlockStage) {
+            Identifier unlockStage) {
     }
 
     public record DerivedStageHookView(
-            ResourceLocation integrationId,
+            Identifier integrationId,
             int authoredIndex,
             double tierThreshold,
-            ResourceLocation unlockStage) {
+            Identifier unlockStage) {
     }
 
     public record DerivedStageReconcileSummary(

@@ -11,12 +11,12 @@ import org.junit.jupiter.api.Test;
 
 import com.google.gson.JsonObject;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.config.WorldAwakenedEditorSettings;
 import net.sprocketgames.worldawakened.data.definition.MutationPoolDefinition;
 
 class WorldAwakenedNetworkTest {
-    private static final ResourceLocation ID = ResourceLocation.parse("worldawakened:defaults/test");
+    private static final Identifier ID = Identifier.parse("worldawakened:defaults/test");
 
     @Test
     void editorSnapshotPrefersUncompiledAuthoredThenSourceDefinitions() {
@@ -47,6 +47,21 @@ class WorldAwakenedNetworkTest {
                 WorldAwakenedNetwork.profileOperationSettings("standard", changed));
     }
 
+    @Test
+    void onlyResetDefaultsClearsTheGlobalThemeAssignment() {
+        var json = WorldAwakenedEditorSettings.builtInDefaults().toJson();
+        json.addProperty("ascension_theme", "test:emerald");
+        json.addProperty("journal_title", "Digital Ascension");
+        var changed = WorldAwakenedEditorSettings.fromJson(json);
+        for (String operation : new String[] {"standard", "start_empty", "copy_standard"}) {
+            assertEquals("Digital Ascension", WorldAwakenedNetwork.profileOperationSettings(operation, changed).journalTitle());
+            assertEquals("test:emerald", WorldAwakenedNetwork.profileOperationSettings(operation, changed).ascensionTheme());
+        }
+        assertEquals("", WorldAwakenedNetwork.profileOperationSettings("reset_defaults", changed).journalTitle());
+        assertEquals("worldawakened:default",
+                WorldAwakenedNetwork.profileOperationSettings("reset_defaults", changed).ascensionTheme());
+    }
+
     private static MutationPoolDefinition pool(double chance) {
         JsonObject mutator = new JsonObject();
         mutator.addProperty("id", "worldawakened:defaults/weathered");
@@ -55,6 +70,6 @@ class WorldAwakenedNetworkTest {
                 new MutationPoolDefinition.MutationSelection(1, chance, 0.0D, 1,
                         MutationPoolDefinition.CombinationMode.ANY_COMPATIBLE, List.of()),
                 false, false, List.of(), Optional.empty(), Optional.empty(), List.of(), List.of(),
-                List.of(ResourceLocation.parse("minecraft:zombie")), List.of(mutator));
+                List.of(Identifier.parse("minecraft:zombie")), List.of(mutator));
     }
 }

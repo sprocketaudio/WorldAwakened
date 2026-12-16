@@ -1,6 +1,6 @@
 package net.sprocketgames.worldawakened.mutator;
 
-import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.EntitySpawnReason;
 
 enum WorldAwakenedMobSpawnOrigin {
     OTHER("other"),
@@ -17,7 +17,7 @@ enum WorldAwakenedMobSpawnOrigin {
         return serializedName;
     }
 
-    static WorldAwakenedMobSpawnOrigin fromMobSpawnType(MobSpawnType spawnType) {
+    static WorldAwakenedMobSpawnOrigin fromEntitySpawnReason(EntitySpawnReason spawnType) {
         return switch (spawnType) {
             case SPAWNER -> SPAWNER;
             case TRIAL_SPAWNER -> TRIAL_SPAWNER;

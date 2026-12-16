@@ -11,7 +11,7 @@ import com.google.gson.JsonPrimitive;
 import org.junit.jupiter.api.Test;
 
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.definition.AscensionComponentDefinition;
 import net.sprocketgames.worldawakened.data.definition.AscensionComponentSuppressionPolicy;
 import net.sprocketgames.worldawakened.data.definition.AscensionRewardDefinition;
@@ -19,9 +19,9 @@ import net.sprocketgames.worldawakened.data.definition.AscensionRewardDefinition
 class WorldAwakenedAscensionOfferRuntimeTest {
     @Test
     void roundTripsPendingAndResolvedRuntimeState() {
-        ResourceLocation offerId = id("testpack:offer_1");
-        ResourceLocation rewardA = id("testpack:reward_a");
-        ResourceLocation rewardB = id("testpack:reward_b");
+        Identifier offerId = id("testpack:offer_1");
+        Identifier rewardA = id("testpack:reward_a");
+        Identifier rewardB = id("testpack:reward_b");
         String instanceId = WorldAwakenedAscensionOfferRuntime.stableOpaqueInstanceId("testpack:offer_1|stage:testpack:baseline");
 
         WorldAwakenedAscensionOfferRuntime pending = WorldAwakenedAscensionOfferRuntime.pending(
@@ -29,7 +29,7 @@ class WorldAwakenedAscensionOfferRuntimeTest {
                 offerId,
                 "stage:testpack:baseline",
                 100L,
-                List.of(rewardA, rewardB));
+                List.of(rewardB, rewardA));
         WorldAwakenedAscensionOfferRuntime resolved = pending.resolve(rewardA, 200L);
 
         CompoundTag encoded = resolved.toTag();
@@ -47,8 +47,8 @@ class WorldAwakenedAscensionOfferRuntimeTest {
 
     @Test
     void persistsResolvedGeneratedChoiceComponentsAcrossDefinitionChanges() {
-        ResourceLocation offerId = id("testpack:generated_offer");
-        ResourceLocation rewardId = id("worldawakened:generated/wao_test0001/0");
+        Identifier offerId = id("testpack:generated_offer");
+        Identifier rewardId = id("worldawakened:generated/wao_test0001/0");
         JsonObject parameters = new JsonObject();
         parameters.addProperty("amount", 2.0D);
         AscensionRewardDefinition frozen = new AscensionRewardDefinition(
@@ -76,8 +76,8 @@ class WorldAwakenedAscensionOfferRuntimeTest {
                 .parameters().get("amount").getAsString(), "the saved choice must not retain a mutable definition reference");
     }
 
-    private static ResourceLocation id(String id) {
+    private static Identifier id(String id) {
         String[] parts = id.split(":", 2);
-        return ResourceLocation.fromNamespaceAndPath(parts[0], parts[1]);
+        return Identifier.fromNamespaceAndPath(parts[0], parts[1]);
     }
 }

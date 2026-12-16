@@ -151,7 +151,8 @@ Each scope entry in this file defines:
   - missing player reference invalidates `player` scope evaluation and fails closed
 - Notes/example:
   - Example: player rule checks `ascension_reward_owned` and grants `grant_ascension_offer`.
-  - Player-scoped one-shot `advancement_completed` triggers own their consumed state per player and may be replayed on login only for personally completed advancements; shared world stage state is not a substitute for that qualification.
+  - A login can replay a personally completed advancement. One-shot and cooldown state use the configured progression owner, including the current shared party. Each player's Ascension choices remain personal.
+  - A player trigger can restrict `item_crafted` by its output item or `block_placed` and `block_broken` by block ID. These predicates require the matching event type. Missing targets fail closed.
 
 ### C. `entity`
 
@@ -360,6 +361,8 @@ Action categories by scope (category-level allowance; per-action legality is aut
 
 ## 8. Persistence Notes
 
+Pressure-event `time_of_day_range` uses the Overworld clock at scheduling. The affected dimension is persisted. A single active player or team snapshot must meet the phase gates. Event predicates in spawn, loot and rule evaluation require that participant and dimension after the warning. A playerless per-player context fails closed.
+
 - Scope does not automatically decide persistence.
 - Action semantics decide whether world/player/runtime state is mutated.
 - Scope defines legal context and evaluation domain, not storage policy by itself.
@@ -377,3 +380,7 @@ Action categories by scope (category-level allowance; per-action legality is aut
 - Using player-only conditions (for example `player_health_range`) in `world` scope without bound player context.
 - Using entity-only conditions in `loot` scope when the loot snapshot does not carry an entity.
 - Assuming `spawn_event` runtime context implies persistent entity metadata already exists.
+
+## Journal scope
+
+`grant_narrative` requires a player source in triggers and rules. Audience expansion follows delivery. Recaps evaluate for the requesting player using effective stages and personal rewards, receipts and flags. Only the combat participant can discover a mutator. No team member inherits read state.

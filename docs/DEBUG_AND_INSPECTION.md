@@ -3,7 +3,7 @@
 Canonical contract for runtime inspection surfaces, debug command minimums, trace payloads, and provenance visibility.
 
 - Document status: Active shared-contract reference
-- Last updated: 2026-10-20
+- Last updated: 2026-12-15
 - Scope: Runtime debug, inspect output, and trace observability contracts
 
 ---
@@ -165,8 +165,11 @@ Notes:
 - the `/wa debug` tree is registered only when `general.enable_debug_commands = true`
 - Apotheosis inspect/debug surfaces should expose compiled `derived_stage` hook details when present so operators can see the effective threshold-to-stage mapping without opening the datapack by hand
 
-Planned minimum additions as systems complete:
-- `/wa debug perf`
+Operators can use `/wa debug perf` for timing summaries, rule candidate bucket sizes, evaluation totals, applied mutations and components, and budget limits hit. Use `/wa debug perf reset` to begin a new sample. The debug command gate and operator permissions apply to both. See [performance budgets](PERFORMANCE_BUDGETS.md#7-debug-performance-tools).
+
+The invasion start command bypasses the periodic chance roll and cooldown for testing. It still checks progression, time, dimension, minimum players, active state and feature gates. Inspect can show a running warning while gameplay evaluation correctly sees no pressure.
+
+Related commands
 - `/wa debug rules`
 - `/wa loot inspect <target>`
 - `/wa config`
@@ -482,6 +485,8 @@ For rule execution:
 
 ### 7.3 Ascension Provenance
 
+A player screen revision is temporary and scoped to its connection. The server acknowledges the matching attempt after selection validation. When data changes during a choice, reopen with `/wa ascension open`. Inspect persistent state by runtime instance as usual. Theme and missing texture warnings appear in the client log. [Preview](ASCENSION_THEMES.md) never creates a runtime instance.
+
 For ascension events:
 - offer template ID
 - runtime offer instance key
@@ -622,3 +627,11 @@ Native-editor flat phase-condition groups reuse persistent trigger counters with
 - If a new rejection reason category appears, update this file and [VALIDATION_AND_ERROR_CODES.md](VALIDATION_AND_ERROR_CODES.md) together.
 - Keep command examples aligned with actual command tree behavior.
 - Keep provenance requirements synchronized with `DATAPACK_AUTHORING.md` debug workflow guidance.
+
+## Checking passive effects
+
+Use `/wa reload validate` before testing new references. Check active reward ownership and suppression separately from live attribute totals. The journal lists active attribute bonuses. Conditional passives such as critical damage, resistance, XP and detection require their own triggering event. When testing mutations, use a mob whose active pool actually contains the named mutation. A successful selection does not guarantee a nearby valid summon site.
+
+## Journal inspection
+
+Use `/wa narrative preview <id>` for a read-only test and `/wa narrative grant <players> <id>` for a real delivery. `/wa knowledge <player> inspect` lists discoveries, reads and flags. Replace `inspect` with `flag <id>`, `reset_flags` or `reset_bestiary` to change personal state. See [troubleshooting](NARRATIVES_AND_JOURNAL.md#editing-and-troubleshooting).

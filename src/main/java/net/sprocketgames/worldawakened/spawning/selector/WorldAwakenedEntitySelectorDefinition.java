@@ -5,15 +5,15 @@ import java.util.List;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.codec.WorldAwakenedJsonCodecs;
 
 public record WorldAwakenedEntitySelectorDefinition(
-        List<ResourceLocation> eligibleEntities,
+        List<Identifier> eligibleEntities,
         List<String> eligibleEntityTags,
         List<String> eligibleNamespaces,
         List<String> eligibleMobCategories,
-        List<ResourceLocation> excludedEntities,
+        List<Identifier> excludedEntities,
         List<String> excludedEntityTags) {
     public static final Codec<WorldAwakenedEntitySelectorDefinition> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             WorldAwakenedJsonCodecs.RESOURCE_LOCATION_LIST.optionalFieldOf("eligible_entities", List.of())

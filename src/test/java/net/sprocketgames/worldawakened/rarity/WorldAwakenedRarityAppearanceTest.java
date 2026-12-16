@@ -30,8 +30,8 @@ class WorldAwakenedRarityAppearanceTest {
     @Test
     void visualComponentsCannotBecomeGeneratedEffectCandidates() {
         assertTrue(WorldAwakenedMutationComponentRegistry.hasLiveRuntimeHandler(
-                net.minecraft.resources.ResourceLocation.parse("worldawakened:glow_style")));
+                net.minecraft.resources.Identifier.parse("worldawakened:glow_style")));
         assertFalse(WorldAwakenedMutationComponentRegistry.hasGeneratedRuntimeHandler(
-                net.minecraft.resources.ResourceLocation.parse("worldawakened:glow_style")));
+                net.minecraft.resources.Identifier.parse("worldawakened:glow_style")));
     }
 }

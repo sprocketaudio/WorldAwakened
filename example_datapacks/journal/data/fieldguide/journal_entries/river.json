@@ -1,0 +1,27 @@
+{
+  "id": "fieldguide:river",
+  "kind": "recap",
+  "body": "I came down to the river expecting to find a path along the bank. The path ran out at a landing stage, and the only boat I could see was tied up on the other side.",
+  "chapters": [
+    {
+      "title": "The landing",
+      "image": "minecraft:textures/item/compass_16.png",
+      "body": [
+        "I had been following the river since breakfast. By noon the reeds were taller than I was and the path had narrowed to a muddy strip between the water and a low stone wall.",
+        {
+          "text": "The ferry runs until dusk.",
+          "italic": true,
+          "color": "gold"
+        },
+        "Someone had scratched those words into a post. I could still feel the grooves beneath the moss."
+      ]
+    },
+    {
+      "title": "The far bank",
+      "body": [
+        "There was a boat on the far bank, tied to the roots of a willow. Every time the current caught the bow, the oars knocked against the seat.",
+        "I sat down on the landing and waited."
+      ]
+    }
+  ]
+}

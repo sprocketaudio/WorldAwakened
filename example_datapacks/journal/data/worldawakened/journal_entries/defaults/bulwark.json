@@ -1,0 +1,11 @@
+{
+  "id": "worldawakened:defaults/bulwark",
+  "kind": "bestiary",
+  "display_name": "Bulwark",
+  "tell": "The first blow barely makes a dent.",
+  "observation": {
+    "text": "I heard the shield crack before I saw it give way.",
+    "italic": true
+  },
+  "response": "Keep your distance between strikes and wait for the shield to break."
+}

@@ -46,6 +46,12 @@ Hard rule:
 
 ---
 
+### Runtime stacking of combat and exploration effects
+
+- Active player passive amounts add across reward sources. Fractions cap at 1, healing and XP at 10, and revival health at 20. Detection flags combine by presence. Incoming typed reductions add by matching damage type and tag. Fall and mutation reductions then multiply the remaining damage. Up to eight player on-hit effects can be active.
+- Loot quality and the eligible pressure bonus increase additive item chance together by at most 100% of its base, capped at certainty. For example, a 20% chance and two 25% bonuses produce a 30% chance. Removal and replacement chances are unchanged.
+- On mobs, projectile and matching typed reductions add up to 100%. Extra projectile damage caps at 200%. Thorns and aura each cap at 20 damage. Different elemental packages are exclusive. A single summon source controls its own lifetime cap and interval. Death spawn has a separate one-use allowance.
+
 ## 2. Composition Applicability and Domain Boundaries
 
 Primary domains:

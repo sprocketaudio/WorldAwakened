@@ -7,10 +7,11 @@ import java.util.OptionalDouble;
 
 import com.google.gson.JsonObject;
 
+import net.minecraft.nbt.DoubleTag;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
+import net.sprocketgames.worldawakened.data.WorldAwakenedNbt;
 
 /**
  * Persistent, already-compiled combat behavior attached to a mutated mob.
@@ -37,8 +38,8 @@ public final class WorldAwakenedMutationCombatState {
         if (parsed.isEmpty()) {
             return Optional.of("on_hit_effect parameters are invalid");
         }
-        ListTag effects = tag.contains(ON_HIT_EFFECTS, Tag.TAG_LIST)
-                ? tag.getList(ON_HIT_EFFECTS, Tag.TAG_COMPOUND)
+        ListTag effects = tag.get(ON_HIT_EFFECTS) instanceof ListTag
+                ? tag.getListOrEmpty(ON_HIT_EFFECTS)
                 : new ListTag();
         if (effects.size() >= MAX_ON_HIT_EFFECTS) {
             return Optional.of("on-hit effect runtime budget exceeded (max=" + MAX_ON_HIT_EFFECTS + ")");
@@ -59,7 +60,7 @@ public final class WorldAwakenedMutationCombatState {
         if (amount.isEmpty() || amount.getAsDouble() <= 0.0D) {
             return Optional.of("parameters.amount must be > 0 and <= " + MAX_LIFE_STEAL_RATIO);
         }
-        double current = tag.contains(LIFE_STEAL_RATIO, Tag.TAG_DOUBLE) ? tag.getDouble(LIFE_STEAL_RATIO) : 0.0D;
+        double current = tag.getDoubleOr(LIFE_STEAL_RATIO, 0.0D);
         tag.putDouble(LIFE_STEAL_RATIO, Math.min(MAX_LIFE_STEAL_RATIO, current + amount.getAsDouble()));
         return Optional.empty();
     }
@@ -69,42 +70,42 @@ public final class WorldAwakenedMutationCombatState {
         if (amount.isEmpty() || amount.getAsDouble() <= 0.0D) {
             return Optional.of("parameters.amount must be > 0 and <= " + MAX_DEATH_EXPLOSION_POWER);
         }
-        double current = tag.contains(DEATH_EXPLOSION_POWER, Tag.TAG_DOUBLE)
-                ? tag.getDouble(DEATH_EXPLOSION_POWER)
+        double current = tag.get(DEATH_EXPLOSION_POWER) instanceof DoubleTag
+                ? tag.getDoubleOr(DEATH_EXPLOSION_POWER, 0.0D)
                 : 0.0D;
         tag.putDouble(DEATH_EXPLOSION_POWER, Math.max(current, amount.getAsDouble()));
         return Optional.empty();
     }
 
     public static List<OnHitEffect> onHitEffects(CompoundTag tag) {
-        if (!tag.contains(ON_HIT_EFFECTS, Tag.TAG_LIST)) {
+        if (!(tag.get(ON_HIT_EFFECTS) instanceof ListTag)) {
             return List.of();
         }
-        ListTag stored = tag.getList(ON_HIT_EFFECTS, Tag.TAG_COMPOUND);
+        ListTag stored = tag.getListOrEmpty(ON_HIT_EFFECTS);
         List<OnHitEffect> effects = new ArrayList<>(Math.min(stored.size(), MAX_ON_HIT_EFFECTS));
         for (int index = 0; index < stored.size() && effects.size() < MAX_ON_HIT_EFFECTS; index++) {
-            CompoundTag entry = stored.getCompound(index);
-            ResourceLocation effectId = ResourceLocation.tryParse(entry.getString("effect"));
+            if (!(stored.get(index) instanceof CompoundTag entry)) continue;
+            Identifier effectId = WorldAwakenedNbt.readIdentifier(entry.get("effect")).orElse(null);
             if (effectId == null) {
                 continue;
             }
-            int durationTicks = clamp(entry.getInt("duration_ticks"), 1, MAX_EFFECT_DURATION_TICKS);
-            int amplifier = clamp(entry.getInt("amplifier"), 0, MAX_EFFECT_AMPLIFIER);
-            double chance = clamp(entry.getDouble("chance"), 0.0D, 1.0D);
+            int durationTicks = clamp(entry.getIntOr("duration_ticks", 0), 1, MAX_EFFECT_DURATION_TICKS);
+            int amplifier = clamp(entry.getIntOr("amplifier", 0), 0, MAX_EFFECT_AMPLIFIER);
+            double chance = clamp(entry.getDoubleOr("chance", 0.0D), 0.0D, 1.0D);
             effects.add(new OnHitEffect(effectId, durationTicks, amplifier, chance));
         }
         return List.copyOf(effects);
     }
 
     public static double lifeStealRatio(CompoundTag tag) {
-        if (!tag.contains(LIFE_STEAL_RATIO, Tag.TAG_DOUBLE)) {
+        if (!(tag.get(LIFE_STEAL_RATIO) instanceof DoubleTag)) {
             return 0.0D;
         }
-        return clamp(tag.getDouble(LIFE_STEAL_RATIO), 0.0D, MAX_LIFE_STEAL_RATIO);
+        return clamp(tag.getDoubleOr(LIFE_STEAL_RATIO, 0.0D), 0.0D, MAX_LIFE_STEAL_RATIO);
     }
 
     public static boolean hasDamageDealtAbility(CompoundTag tag) {
-        return tag.contains(ON_HIT_EFFECTS, Tag.TAG_LIST) || lifeStealRatio(tag) > 0.0D;
+        return tag.get(ON_HIT_EFFECTS) instanceof ListTag || lifeStealRatio(tag) > 0.0D;
     }
 
     public static OptionalDouble consumeDeathExplosionPower(CompoundTag tag) {
@@ -120,22 +121,22 @@ public final class WorldAwakenedMutationCombatState {
     }
 
     public static OptionalDouble deathExplosionPower(CompoundTag tag) {
-        if (!tag.contains(DEATH_EXPLOSION_POWER, Tag.TAG_DOUBLE)) {
+        if (!(tag.get(DEATH_EXPLOSION_POWER) instanceof DoubleTag)) {
             return OptionalDouble.empty();
         }
-        double power = clamp(tag.getDouble(DEATH_EXPLOSION_POWER), 0.0D, MAX_DEATH_EXPLOSION_POWER);
+        double power = clamp(tag.getDoubleOr(DEATH_EXPLOSION_POWER, 0.0D), 0.0D, MAX_DEATH_EXPLOSION_POWER);
         return power > 0.0D ? OptionalDouble.of(power) : OptionalDouble.empty();
     }
 
     public static boolean deathExplosionTriggered(CompoundTag tag) {
-        return tag.getBoolean(DEATH_EXPLOSION_TRIGGERED);
+        return tag.getBooleanOr(DEATH_EXPLOSION_TRIGGERED, false);
     }
 
     public static Optional<OnHitEffect> parseOnHitEffect(JsonObject parameters) {
         if (!parameters.has("effect") || !parameters.get("effect").isJsonPrimitive()) {
             return Optional.empty();
         }
-        ResourceLocation effectId = ResourceLocation.tryParse(parameters.get("effect").getAsString());
+        Identifier effectId = Identifier.tryParse(parameters.get("effect").getAsString());
         if (effectId == null) {
             return Optional.empty();
         }
@@ -212,6 +213,6 @@ public final class WorldAwakenedMutationCombatState {
         return Math.max(minimum, Math.min(maximum, value));
     }
 
-    public record OnHitEffect(ResourceLocation effectId, int durationTicks, int amplifier, double chance) {
+    public record OnHitEffect(Identifier effectId, int durationTicks, int amplifier, double chance) {
     }
 }

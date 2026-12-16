@@ -1,0 +1,139 @@
+{
+  "parent": "worldawakened:default",
+  "textures": {
+    "card": {
+      "id": "tideglass:textures/gui/ascension/card.png"
+    },
+    "trim": {
+      "id": "tideglass:textures/gui/ascension/trim.png"
+    },
+    "border": {
+      "id": "tideglass:textures/gui/ascension/border.png"
+    },
+    "frame": {
+      "id": "tideglass:textures/gui/ascension/frame.png"
+    },
+    "button": {
+      "id": "tideglass:textures/gui/ascension/button.png"
+    },
+    "heading": {
+      "id": "tideglass:textures/gui/ascension/heading.png"
+    }
+  },
+  "colors": {
+    "background": "#011E2A",
+    "title": "#E4FCFF",
+    "heading": "#8DFAFF",
+    "name": "#EDFFFF",
+    "description": "#C1E6EF",
+    "positive": "#84FFFF",
+    "accent": "#7BE9FF",
+    "button": "#BEFDFF",
+    "focus": "#FFFFFF",
+    "particle": "#69E8FF"
+  },
+  "text": {
+    "heading_scale": 1.5
+  },
+  "layout": {
+    "gap": 16,
+    "icon_offset": 1
+  },
+  "ambient": {
+    "darkness": 0.84,
+    "particles": 18,
+    "bob": 0.6,
+    "highlight": 0.9,
+    "burst": 22
+  },
+  "states": {
+    "selected": {
+      "color": "#9CFFFF"
+    },
+    "confirmed": {
+      "color": "#FFFFFF"
+    }
+  },
+  "rarities": {
+    "worldawakened:defaults/uncommon": {
+      "color": "#53DCD8",
+      "glow": 0.25
+    },
+    "worldawakened:defaults/rare": {
+      "color": "#69B5FA",
+      "glow": 0.4
+    },
+    "worldawakened:defaults/epic": {
+      "color": "#DE9DFF",
+      "textures": {
+        "frame": {
+          "id": "tideglass:textures/gui/ascension/frame.png"
+        }
+      }
+    },
+    "worldawakened:defaults/legendary": {
+      "textures": {
+        "frame": {
+          "id": "tideglass:textures/gui/ascension/frame.png"
+        }
+      }
+    }
+  },
+  "animations": {
+    "reveal": {
+      "styles": [
+        "wipe",
+        "scanline",
+        "fade",
+        "stagger"
+      ],
+      "direction": "down",
+      "duration": 405,
+      "delay": 120,
+      "easing": "in_out"
+    },
+    "depart": {
+      "styles": [
+        "wipe",
+        "fade"
+      ],
+      "direction": "left"
+    },
+    "hover": {
+      "styles": [
+        "scale",
+        "illuminate",
+        "highlight"
+      ],
+      "scale": 1.034
+    },
+    "completion": {
+      "styles": [
+        "fade",
+        "scale"
+      ],
+      "scale": 0.91
+    }
+  },
+  "sounds": {
+    "open": {
+      "id": "minecraft:block.conduit.activate",
+      "volume": 0.32
+    },
+    "select": {
+      "id": "minecraft:block.note_block.bell",
+      "pitch": 1.3
+    },
+    "success": {
+      "id": "minecraft:block.beacon.activate",
+      "volume": 0.44,
+      "pitch": 1.2
+    }
+  },
+  "labels": {
+    "heading": "tideglass.heading",
+    "confirm": "tideglass.confirm",
+    "complete": "tideglass.complete",
+    "available": "tideglass.available"
+  }
+}

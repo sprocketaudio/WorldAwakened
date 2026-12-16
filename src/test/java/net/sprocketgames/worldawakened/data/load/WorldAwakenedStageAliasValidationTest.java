@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import com.google.gson.JsonParser;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.definition.StageDefinition;
 import net.sprocketgames.worldawakened.data.definition.StageUnlockPolicy;
 import net.sprocketgames.worldawakened.debug.WorldAwakenedDiagnosticCodes;
@@ -23,8 +23,8 @@ class WorldAwakenedStageAliasValidationTest {
         StageDefinition stage = stage("testpack:renamed", List.of("testpack:old"));
         WorldAwakenedValidationSummary.Builder collector = new WorldAwakenedValidationSummary.Builder();
 
-        Map<ResourceLocation, StageDefinition> accepted = WorldAwakenedDatapackLoader.dropConflictingStages(Map.of(stage.id(), stage), collector);
-        Map<ResourceLocation, StageDefinition> referenced = WorldAwakenedDatapackLoader.dropObjectsMissingStageRefs(
+        Map<Identifier, StageDefinition> accepted = WorldAwakenedDatapackLoader.dropConflictingStages(Map.of(stage.id(), stage), collector);
+        Map<Identifier, StageDefinition> referenced = WorldAwakenedDatapackLoader.dropObjectsMissingStageRefs(
                 "stages", accepted, accepted, StageDefinition::id, ignored -> List.of(id("testpack:old")), collector);
 
         assertEquals(Map.of(stage.id(), stage), accepted);
@@ -38,7 +38,7 @@ class WorldAwakenedStageAliasValidationTest {
         StageDefinition second = stage("testpack:second", List.of("testpack:old"));
         WorldAwakenedValidationSummary.Builder collector = new WorldAwakenedValidationSummary.Builder();
 
-        Map<ResourceLocation, StageDefinition> accepted = WorldAwakenedDatapackLoader.dropConflictingStages(
+        Map<Identifier, StageDefinition> accepted = WorldAwakenedDatapackLoader.dropConflictingStages(
                 Map.of(first.id(), first, second.id(), second), collector);
 
         assertTrue(accepted.isEmpty());
@@ -52,7 +52,7 @@ class WorldAwakenedStageAliasValidationTest {
         StageDefinition aliasOwner = stage("testpack:renamed", List.of("testpack:existing"));
         WorldAwakenedValidationSummary.Builder collector = new WorldAwakenedValidationSummary.Builder();
 
-        Map<ResourceLocation, StageDefinition> accepted = WorldAwakenedDatapackLoader.dropConflictingStages(
+        Map<Identifier, StageDefinition> accepted = WorldAwakenedDatapackLoader.dropConflictingStages(
                 Map.of(canonical.id(), canonical, aliasOwner.id(), aliasOwner), collector);
 
         assertEquals(Map.of(canonical.id(), canonical), accepted);
@@ -64,8 +64,8 @@ class WorldAwakenedStageAliasValidationTest {
                 List.of(), Optional.empty(), Optional.empty(), StageUnlockPolicy.CUMULATIVE, false);
     }
 
-    private static ResourceLocation id(String value) {
+    private static Identifier id(String value) {
         String[] parts = value.split(":", 2);
-        return ResourceLocation.fromNamespaceAndPath(parts[0], parts[1]);
+        return Identifier.fromNamespaceAndPath(parts[0], parts[1]);
     }
 }

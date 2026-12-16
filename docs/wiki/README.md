@@ -3,7 +3,7 @@
 Friendly guide set for operators, pack authors, testers, and server owners.
 
 - Document status: Active companion guide index
-- Last updated: 2026-10-19
+- Last updated: 2026-12-15
 - Scope: Plain-language concepts, recipes, workflows, troubleshooting, and FAQs
 
 ---
@@ -19,7 +19,7 @@ This `docs/wiki/` layer exists to explain World Awakened the way a real user nee
 
 Use this layer when you need the framework explained in plain language rather than as a strict reference contract.
 
-New installations include a conservative Standard gameplay profile. Start with [QUICKSTARTS.md](QUICKSTARTS.md) to verify it, then use `/wa config` for Global Settings, World Phases, Mob Mutations, Loot, and Ascension. You can keep Standard, start empty, or make an independent copy of Standard. The editor searches installed dimensions, advancements, living mobs, mutators, rewards, and loot targets, then persists validated world definitions without rewriting datapacks. The hosted web editor is retired.
+For Minecraft 26.1.2, use Java 25 and NeoForge 26.1.2.126 or a later build for the same game version. New installations include a conservative Standard gameplay profile. Start with [QUICKSTARTS.md](QUICKSTARTS.md) to verify it, then use `/wa config` for Global Settings, World Phases, Mob Mutations, Loot, and Ascension. You can keep Standard, start empty, or make an independent copy of Standard. The editor searches installed dimensions, advancements, living mobs, mutators, rewards, and loot targets, then persists validated world definitions without rewriting datapacks. The hosted web editor is retired.
 
 ## What This Layer Is Not
 
@@ -33,6 +33,10 @@ If there is ever a conflict:
 The goal is not to restate every contract table. The goal is to make the contract understandable and usable.
 
 ## Start Here
+
+Players can [understand journal badges, move the indicator and claim a reward](QUICKSTARTS.md#checking-your-progress). Pack authors can [listen for a particular item or block](DATAPACK_COOKBOOK.md#matching-one-crafting-result-or-block). Server owners can [measure a busy encounter](OPERATOR_GUIDE.md#measuring-an-encounter).
+
+For permanent reward choices, read [First Ascension Choice Test](QUICKSTARTS.md#6-first-ascension-choice-test). Pack authors can [try a different theme](../ASCENSION_THEMES.md) or test a preview without granting a reward.
 
 1. [CONCEPTS.md](CONCEPTS.md)
    What the important ideas mean in plain language.
@@ -76,3 +80,9 @@ Write this layer for humans first:
 - practical cautions before edge-case theory
 
 If a concept caused confusion during development or testing, document it here.
+
+See [Testing player and mob effects](DATAPACK_COOKBOOK.md#testing-player-and-mob-effects) for detection, resistance and capped summons.
+
+## Stories and field guides
+
+Start with [testing journal pages](QUICKSTARTS.md#testing-journal-pages). The [authoring guide](../NARRATIVES_AND_JOURNAL.md) covers illustrated chapters, timing and who sees each page.

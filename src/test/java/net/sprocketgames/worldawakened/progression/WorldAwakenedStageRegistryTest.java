@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import com.google.gson.JsonParser;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.definition.StageDefinition;
 import net.sprocketgames.worldawakened.data.definition.StageUnlockPolicy;
 
@@ -27,8 +27,8 @@ class WorldAwakenedStageRegistryTest {
         WorldAwakenedStageRegistry registry = WorldAwakenedStageRegistry.from(
                 java.util.Map.of(stage.id(), stage));
 
-        ResourceLocation alias = id("testpack:starter");
-        ResourceLocation canonical = id("testpack:baseline");
+        Identifier alias = id("testpack:starter");
+        Identifier canonical = id("testpack:baseline");
         assertEquals(Optional.of(canonical), registry.resolveCanonicalId(alias));
         assertEquals(Optional.of(canonical), registry.resolveCanonicalId(canonical));
     }
@@ -70,7 +70,7 @@ class WorldAwakenedStageRegistryTest {
         WorldAwakenedStageRegistry registry = WorldAwakenedStageRegistry.from(
                 java.util.Map.of(stage.id(), stage));
 
-        Set<ResourceLocation> inactive = registry.inactiveStageIds(Set.of(
+        Set<Identifier> inactive = registry.inactiveStageIds(Set.of(
                 id("testpack:baseline"),
                 id("testpack:legacy_removed")));
         assertEquals(Set.of(id("testpack:legacy_removed")), inactive);
@@ -82,7 +82,7 @@ class WorldAwakenedStageRegistryTest {
             int sortIndex,
             Optional<String> group,
             StageUnlockPolicy policy) {
-        List<ResourceLocation> aliasIds = aliases.stream().map(WorldAwakenedStageRegistryTest::id).toList();
+        List<Identifier> aliasIds = aliases.stream().map(WorldAwakenedStageRegistryTest::id).toList();
         return new StageDefinition(
                 1,
                 id(id),
@@ -101,10 +101,10 @@ class WorldAwakenedStageRegistryTest {
                 false);
     }
 
-    private static ResourceLocation id(String id) {
+    private static Identifier id(String id) {
         String[] parts = id.split(":", 2);
         assertTrue(parts.length == 2, "Expected namespace:path id");
-        return ResourceLocation.fromNamespaceAndPath(parts[0], parts[1]);
+        return Identifier.fromNamespaceAndPath(parts[0], parts[1]);
     }
 }
 

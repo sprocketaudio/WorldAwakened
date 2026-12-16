@@ -10,28 +10,26 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
+import net.sprocketgames.worldawakened.data.WorldAwakenedNbt;
 
 final class WorldAwakenedProgressionNbt {
     private WorldAwakenedProgressionNbt() {
     }
 
-    static Set<ResourceLocation> readResourceLocationSet(CompoundTag tag, String key) {
-        Set<ResourceLocation> values = new LinkedHashSet<>();
-        ListTag entries = tag.getList(key, Tag.TAG_STRING);
+    static Set<Identifier> readIdentifierSet(CompoundTag tag, String key) {
+        Set<Identifier> values = new LinkedHashSet<>();
+        ListTag entries = tag.getListOrEmpty(key);
         for (Tag entry : entries) {
-            ResourceLocation id = ResourceLocation.tryParse(entry.getAsString());
-            if (id != null) {
-                values.add(id);
-            }
+            WorldAwakenedNbt.readIdentifier(entry).ifPresent(values::add);
         }
         return values;
     }
 
-    static void writeResourceLocationSet(CompoundTag tag, String key, Set<ResourceLocation> values) {
+    static void writeIdentifierSet(CompoundTag tag, String key, Set<Identifier> values) {
         ListTag entries = new ListTag();
         values.stream()
-                .map(ResourceLocation::toString)
+                .map(Identifier::toString)
                 .sorted()
                 .forEach(id -> entries.add(StringTag.valueOf(id)));
         tag.put(key, entries);
@@ -39,9 +37,9 @@ final class WorldAwakenedProgressionNbt {
 
     static Set<String> readStringSet(CompoundTag tag, String key) {
         Set<String> values = new LinkedHashSet<>();
-        ListTag entries = tag.getList(key, Tag.TAG_STRING);
+        ListTag entries = tag.getListOrEmpty(key);
         for (Tag entry : entries) {
-            String value = entry.getAsString();
+            String value = entry.asString().orElse("");
             if (!value.isBlank()) {
                 values.add(value);
             }
@@ -58,22 +56,22 @@ final class WorldAwakenedProgressionNbt {
         tag.put(key, entries);
     }
 
-    static Map<ResourceLocation, Long> readStageLongMap(CompoundTag tag, String key) {
-        Map<ResourceLocation, Long> values = new LinkedHashMap<>();
-        ListTag entries = tag.getList(key, Tag.TAG_COMPOUND);
+    static Map<Identifier, Long> readStageLongMap(CompoundTag tag, String key) {
+        Map<Identifier, Long> values = new LinkedHashMap<>();
+        ListTag entries = tag.getListOrEmpty(key);
         for (Tag rawEntry : entries) {
             if (!(rawEntry instanceof CompoundTag entry)) {
                 continue;
             }
-            ResourceLocation stageId = ResourceLocation.tryParse(entry.getString("id"));
+            Identifier stageId = WorldAwakenedNbt.readIdentifier(entry.get("id")).orElse(null);
             if (stageId != null) {
-                values.put(stageId, entry.getLong("value"));
+                values.put(stageId, entry.getLongOr("value", 0L));
             }
         }
         return values;
     }
 
-    static void writeStageLongMap(CompoundTag tag, String key, Map<ResourceLocation, Long> values) {
+    static void writeStageLongMap(CompoundTag tag, String key, Map<Identifier, Long> values) {
         ListTag entries = new ListTag();
         values.entrySet().stream()
                 .sorted(Comparator.comparing(entry -> entry.getKey().toString()))
@@ -86,22 +84,22 @@ final class WorldAwakenedProgressionNbt {
         tag.put(key, entries);
     }
 
-    static Map<ResourceLocation, String> readStageStringMap(CompoundTag tag, String key) {
-        Map<ResourceLocation, String> values = new LinkedHashMap<>();
-        ListTag entries = tag.getList(key, Tag.TAG_COMPOUND);
+    static Map<Identifier, String> readStageStringMap(CompoundTag tag, String key) {
+        Map<Identifier, String> values = new LinkedHashMap<>();
+        ListTag entries = tag.getListOrEmpty(key);
         for (Tag rawEntry : entries) {
             if (!(rawEntry instanceof CompoundTag entry)) {
                 continue;
             }
-            ResourceLocation stageId = ResourceLocation.tryParse(entry.getString("id"));
+            Identifier stageId = WorldAwakenedNbt.readIdentifier(entry.get("id")).orElse(null);
             if (stageId != null) {
-                values.put(stageId, entry.getString("value"));
+                values.put(stageId, entry.getStringOr("value", ""));
             }
         }
         return values;
     }
 
-    static void writeStageStringMap(CompoundTag tag, String key, Map<ResourceLocation, String> values) {
+    static void writeStageStringMap(CompoundTag tag, String key, Map<Identifier, String> values) {
         ListTag entries = new ListTag();
         values.entrySet().stream()
                 .sorted(Comparator.comparing(entry -> entry.getKey().toString()))
@@ -114,18 +112,18 @@ final class WorldAwakenedProgressionNbt {
         tag.put(key, entries);
     }
 
-    static Map<String, ResourceLocation> readStringStageMap(CompoundTag tag, String key) {
-        Map<String, ResourceLocation> values = new LinkedHashMap<>();
-        ListTag entries = tag.getList(key, Tag.TAG_COMPOUND);
+    static Map<String, Identifier> readStringStageMap(CompoundTag tag, String key) {
+        Map<String, Identifier> values = new LinkedHashMap<>();
+        ListTag entries = tag.getListOrEmpty(key);
         for (Tag rawEntry : entries) {
             if (!(rawEntry instanceof CompoundTag entry)) {
                 continue;
             }
-            String mapKey = entry.getString("key");
+            String mapKey = entry.getStringOr("key", "");
             if (mapKey.isBlank()) {
                 continue;
             }
-            ResourceLocation stageId = ResourceLocation.tryParse(entry.getString("value"));
+            Identifier stageId = WorldAwakenedNbt.readIdentifier(entry.get("value")).orElse(null);
             if (stageId != null) {
                 values.put(mapKey, stageId);
             }
@@ -133,7 +131,7 @@ final class WorldAwakenedProgressionNbt {
         return values;
     }
 
-    static void writeStringStageMap(CompoundTag tag, String key, Map<String, ResourceLocation> values) {
+    static void writeStringStageMap(CompoundTag tag, String key, Map<String, Identifier> values) {
         ListTag entries = new ListTag();
         values.entrySet().stream()
                 .sorted(Map.Entry.comparingByKey())
@@ -148,14 +146,14 @@ final class WorldAwakenedProgressionNbt {
 
     static Map<String, Long> readStringLongMap(CompoundTag tag, String key) {
         Map<String, Long> values = new LinkedHashMap<>();
-        ListTag entries = tag.getList(key, Tag.TAG_COMPOUND);
+        ListTag entries = tag.getListOrEmpty(key);
         for (Tag rawEntry : entries) {
             if (!(rawEntry instanceof CompoundTag entry)) {
                 continue;
             }
-            String mapKey = entry.getString("key");
+            String mapKey = entry.getStringOr("key", "");
             if (!mapKey.isBlank()) {
-                values.put(mapKey, entry.getLong("value"));
+                values.put(mapKey, entry.getLongOr("value", 0L));
             }
         }
         return values;
@@ -176,14 +174,14 @@ final class WorldAwakenedProgressionNbt {
 
     static Map<String, Double> readStringDoubleMap(CompoundTag tag, String key) {
         Map<String, Double> values = new LinkedHashMap<>();
-        ListTag entries = tag.getList(key, Tag.TAG_COMPOUND);
+        ListTag entries = tag.getListOrEmpty(key);
         for (Tag rawEntry : entries) {
             if (!(rawEntry instanceof CompoundTag entry)) {
                 continue;
             }
-            String mapKey = entry.getString("key");
+            String mapKey = entry.getStringOr("key", "");
             if (!mapKey.isBlank()) {
-                values.put(mapKey, entry.getDouble("value"));
+                values.put(mapKey, entry.getDoubleOr("value", 0.0D));
             }
         }
         return values;
@@ -191,14 +189,14 @@ final class WorldAwakenedProgressionNbt {
 
     static Map<String, Integer> readStringIntMap(CompoundTag tag, String key) {
         Map<String, Integer> values = new LinkedHashMap<>();
-        ListTag entries = tag.getList(key, Tag.TAG_COMPOUND);
+        ListTag entries = tag.getListOrEmpty(key);
         for (Tag rawEntry : entries) {
             if (!(rawEntry instanceof CompoundTag entry)) {
                 continue;
             }
-            String mapKey = entry.getString("key");
+            String mapKey = entry.getStringOr("key", "");
             if (!mapKey.isBlank()) {
-                values.put(mapKey, entry.getInt("value"));
+                values.put(mapKey, entry.getIntOr("value", 0));
             }
         }
         return values;

@@ -11,8 +11,10 @@ import com.mojang.logging.LogUtils;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.permissions.Permissions;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.WorldAwakenedMod;
+import net.sprocketgames.worldawakened.ascension.AscensionThemeId;
 import net.sprocketgames.worldawakened.data.definition.StageDefinition;
 import net.sprocketgames.worldawakened.debug.WorldAwakenedLog;
 import net.sprocketgames.worldawakened.debug.WorldAwakenedLogCategory;
@@ -129,8 +131,8 @@ public final class WorldAwakenedConfigService {
 
     public static boolean isAuthorized(ServerPlayer player) {
         return player != null
-                && (player.hasPermissions(2)
-                        || player.getServer().isSingleplayerOwner(player.getGameProfile()));
+                && (player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)
+                        || player.level().getServer().isSingleplayerOwner(player.nameAndId()));
     }
 
     public static synchronized ApplyResult apply(
@@ -200,7 +202,7 @@ public final class WorldAwakenedConfigService {
                 settings.pressureEventsEnabled(),
                 settings.eventFrequencyMultiplier(),
                 settings.ascensionEnabled(), settings.progressionMode(), settings.maximumGeneratedNameDescriptors(),
-                settings.maximumGeneratedAscensionNameDescriptors());
+                settings.maximumGeneratedAscensionNameDescriptors(), settings.ascensionTheme(), settings.journalTitle());
         return apply(level, current.revision(), candidate, actor);
     }
 
@@ -270,7 +272,9 @@ public final class WorldAwakenedConfigService {
                 settings.pressureEventsEnabled(),
                 eventFrequency,
                 settings.ascensionEnabled(), settings.progressionMode(), maximumGeneratedNameDescriptors,
-                maximumGeneratedAscensionNameDescriptors);
+                maximumGeneratedAscensionNameDescriptors,
+                AscensionThemeId.valid(settings.ascensionTheme()) ? settings.ascensionTheme() : AscensionThemeId.DEFAULT,
+                WorldAwakenedEditorSettings.validJournalTitle(settings.journalTitle()) ? settings.journalTitle() : "");
     }
 
     private static double finiteOr(double value, double fallback) {
@@ -288,7 +292,7 @@ public final class WorldAwakenedConfigService {
     }
 
     private static boolean hasProgressionHistory(ServerLevel level) {
-        java.util.Set<ResourceLocation> defaultStageIds = WorldAwakenedMod.STAGE_SERVICE.stageRegistry().orderedStages().stream()
+        java.util.Set<Identifier> defaultStageIds = WorldAwakenedMod.STAGE_SERVICE.stageRegistry().orderedStages().stream()
                 .filter(StageDefinition::enabled)
                 .filter(StageDefinition::defaultUnlocked)
                 .map(StageDefinition::id)

@@ -20,6 +20,13 @@ public final class WorldAwakenedDatapackService {
     private final AtomicReference<WorldAwakenedDatapackSnapshot> sourceSnapshot = new AtomicReference<>(WorldAwakenedDatapackSnapshot.empty());
     private final AtomicLong generationCounter = new AtomicLong(0L);
 
+    private final java.util.List<Runnable> reloadCompilers = new java.util.ArrayList<>();
+
+    /** Registered once during mod setup. Build the runtime indexes on publication, before the next event. */
+    public void onPublish(Runnable compiler) {
+        reloadCompilers.add(compiler);
+    }
+
     public WorldAwakenedDatapackSnapshot currentSnapshot() {
         return snapshot.get();
     }
@@ -28,8 +35,14 @@ public final class WorldAwakenedDatapackService {
         return sourceSnapshot.get();
     }
 
-    public WorldAwakenedDatapackSnapshot compile(ResourceManager resourceManager) {
-        return WorldAwakenedDatapackLoader.load(resourceManager, LOGGER);
+    public WorldAwakenedDatapackSnapshot compile(ResourceManager resourceManager, net.neoforged.neoforge.common.conditions.ICondition.IContext registries) {
+        return WorldAwakenedDatapackLoader.load(resourceManager, registries, LOGGER);
+    }
+
+    public WorldAwakenedDatapackSnapshot compile(MinecraftServer server) {
+        var context = new net.neoforged.neoforge.common.conditions.ConditionContext(
+                java.util.List.of(), server.registryAccess(), server.getWorldData().enabledFeatures());
+        return compile(server.getResourceManager(), context);
     }
 
     public void publish(WorldAwakenedDatapackSnapshot next, String source) {
@@ -39,6 +52,7 @@ public final class WorldAwakenedDatapackService {
         long generation = generationCounter.incrementAndGet();
         WorldAwakenedDatapackSnapshot published = next.withGeneration(generation);
         snapshot.set(published);
+        for (Runnable compiler : reloadCompilers) compiler.run();
         WorldAwakenedLog.info(
                 LOGGER,
                 WorldAwakenedLogCategory.DATA_LOAD,
@@ -66,14 +80,9 @@ public final class WorldAwakenedDatapackService {
         return pinned;
     }
 
-    public WorldAwakenedDatapackSnapshot reload(ResourceManager resourceManager, String source) {
-        WorldAwakenedDatapackSnapshot next = compile(resourceManager);
+    public WorldAwakenedDatapackSnapshot reloadFromServer(MinecraftServer server, String source) {
+        WorldAwakenedDatapackSnapshot next = compile(server);
         publish(next, source);
         return next;
     }
-
-    public WorldAwakenedDatapackSnapshot reloadFromServer(MinecraftServer server, String source) {
-        return reload(server.getResourceManager(), source);
-    }
 }
-

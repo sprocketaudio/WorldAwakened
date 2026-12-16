@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -27,12 +28,11 @@ import com.mojang.serialization.JsonOps;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
-import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.data.registries.VanillaRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.sprocketgames.worldawakened.VanillaItemTestSupport;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -58,6 +58,11 @@ import net.sprocketgames.worldawakened.progression.WorldAwakenedStageService;
 import net.sprocketgames.worldawakened.spawning.selector.WorldAwakenedDataDrivenBossClassifier;
 
 class WorldAwakenedMutatorEquipmentComponentTest extends WorldAwakenedMutatorTestSupport {
+    @BeforeAll
+    static void bindItemComponents() {
+        VanillaItemTestSupport.registries();
+    }
+
     @Test
     void appliesEquipItemComponentWithEnchantmentsAndDropChance() throws Exception {
         MobMutatorDefinition mutator = parseMutator("""
@@ -100,7 +105,7 @@ class WorldAwakenedMutatorEquipmentComponentTest extends WorldAwakenedMutatorTes
                 service.onMobSpawn(level, zombie, WorldAwakenedMobSpawnOrigin.OTHER);
 
         assertTrue(result.liveApplied(), "expected equip_item to apply");
-        assertEquals(List.of(ResourceLocation.parse("testpack:equip_mutator")), result.selectedMutatorIds());
+        assertEquals(List.of(Identifier.parse("testpack:equip_mutator")), result.selectedMutatorIds());
         assertTrue(result.componentFailures().isEmpty(), () -> "Expected no component failures but got " + result.componentFailures());
 
         ArgumentCaptor<ItemStack> stackCaptor = ArgumentCaptor.forClass(ItemStack.class);
@@ -110,7 +115,7 @@ class WorldAwakenedMutatorEquipmentComponentTest extends WorldAwakenedMutatorTes
         ItemStack equipped = stackCaptor.getValue();
         assertEquals(Items.IRON_SWORD, equipped.getItem());
         Holder<Enchantment> sharpness = enchantmentRegistry().getOrThrow(
-                ResourceKey.create(Registries.ENCHANTMENT, ResourceLocation.parse("minecraft:sharpness")));
+                ResourceKey.create(Registries.ENCHANTMENT, Identifier.parse("minecraft:sharpness")));
         assertEquals(3, EnchantmentHelper.getTagEnchantmentLevel(sharpness, equipped));
     }
 
@@ -161,14 +166,14 @@ class WorldAwakenedMutatorEquipmentComponentTest extends WorldAwakenedMutatorTes
                 service.onMobSpawn(level, zombie, WorldAwakenedMobSpawnOrigin.OTHER);
 
         assertTrue(result.liveApplied(), "expected max_health_bonus to keep the mutation live");
-        assertEquals(List.of(ResourceLocation.parse("testpack:hybrid_mutator")), result.selectedMutatorIds());
+        assertEquals(List.of(Identifier.parse("testpack:hybrid_mutator")), result.selectedMutatorIds());
         assertEquals(1, result.appliedMutations().size());
         assertEquals(
-                List.of(ResourceLocation.parse("worldawakened:max_health_bonus")),
+                List.of(Identifier.parse("worldawakened:max_health_bonus")),
                 result.appliedMutations().getFirst().appliedComponentTypes());
         assertTrue(
                 result.componentFailures().stream().anyMatch(failure ->
-                        failure.componentType().equals(ResourceLocation.parse("worldawakened:equip_item"))
+                        failure.componentType().equals(Identifier.parse("worldawakened:equip_item"))
                                 && failure.code().equals(WorldAwakenedDiagnosticCodes.MUTATOR_COMPONENT_SKIPPED_UNAVAILABLE_SURFACE)
                                 && failure.detail().contains("offhand")),
                 () -> "Expected failed-closed equip_item component but got " + result.componentFailures());
@@ -209,9 +214,9 @@ class WorldAwakenedMutatorEquipmentComponentTest extends WorldAwakenedMutatorTes
 
     private static ServerLevel mockLevel() {
         ServerLevel level = mock(ServerLevel.class);
-        ResourceKey<Level> overworld = ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse("minecraft:overworld"));
+        ResourceKey<Level> overworld = ResourceKey.create(Registries.DIMENSION, Identifier.parse("minecraft:overworld"));
         when(level.dimension()).thenReturn(overworld);
-        when(level.getDayTime()).thenReturn(0L);
+        when(level.getOverworldClockTime()).thenReturn(0L);
         when(level.getGameTime()).thenReturn(1200L);
         @SuppressWarnings("unchecked")
         Holder<Biome> biomeHolder = mock(Holder.class);
@@ -228,10 +233,7 @@ class WorldAwakenedMutatorEquipmentComponentTest extends WorldAwakenedMutatorTes
         doReturn(typedEntity).when(mob).getType();
         when(mob.blockPosition()).thenReturn(BlockPos.ZERO);
         when(mob.getPersistentData()).thenReturn(persistentData);
-        RegistryAccess registryAccess = mock(RegistryAccess.class);
-        HolderLookup.Provider provider = VanillaRegistries.createLookup();
-        when(registryAccess.lookup(eq(Registries.ENCHANTMENT))).thenReturn(provider.lookup(Registries.ENCHANTMENT));
-        when(mob.registryAccess()).thenReturn(registryAccess);
+        when(mob.registryAccess()).thenReturn(VanillaItemTestSupport.registries());
         return mob;
     }
 
@@ -249,6 +251,6 @@ class WorldAwakenedMutatorEquipmentComponentTest extends WorldAwakenedMutatorTes
     }
 
     private static HolderLookup.RegistryLookup<Enchantment> enchantmentRegistry() {
-        return VanillaRegistries.createLookup().lookupOrThrow(Registries.ENCHANTMENT);
+        return VanillaItemTestSupport.registries().lookupOrThrow(Registries.ENCHANTMENT);
     }
 }

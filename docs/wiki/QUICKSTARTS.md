@@ -3,7 +3,7 @@
 Shortest-path guides for the most common first-time workflows.
 
 - Document status: Active friendly quickstart guide
-- Last updated: 2026-10-19
+- Last updated: 2026-12-15
 - Scope: Setup, first datapack, first tests, and first recovery loop
 
 ---
@@ -17,8 +17,8 @@ Goal:
 - confirm the bundled Standard profile validates and affects new natural hostile spawns conservatively
 
 Steps:
-1. Install the mod normally.
-2. Start a new test world.
+1. Use Java 25 and install the same World Awakened JAR on the client and server with NeoForge 26.1.2.126 or later for Minecraft 26.1.2.
+2. Start a new test world. Keep older worlds backed up separately. This version has no automatic migration for World Awakened saves from older versions of Minecraft.
 3. Do not install any custom World Awakened datapack yet.
 4. Run:
 
@@ -46,7 +46,7 @@ Goal:
 - verify the pack install path is correct
 
 Steps:
-1. Copy [example_datapacks/worldawakened_example_pack](../../example_datapacks/worldawakened_example_pack) into your world's `datapacks/` folder.
+1. Copy [example_datapacks/worldawakened_example_pack](../../example_datapacks/worldawakened_example_pack) into your world's `datapacks/` folder. Check that `pack.mcmeta` sits beside `data/` and uses `[101, 1]` for both `min_format` and `max_format`.
 2. Run:
 
 ```text
@@ -66,7 +66,7 @@ Goal:
 - load a pack you control so your test IDs and outcomes are predictable
 
 Steps:
-1. Copy your chosen World Awakened datapack into your world's `datapacks/` folder.
+1. Copy your chosen World Awakened datapack into your world's `datapacks/` folder. Check that `pack.mcmeta` sits beside `data/` and uses `[101, 1]` for both `min_format` and `max_format`.
 2. Run:
 
 ```text
@@ -187,6 +187,12 @@ What you should expect:
 
 ## 6. First Ascension Choice Test
 
+Click **Open** on the chat notice or run `/wa ascension open`. Hover a reward or use the arrow keys. Click a card or press Enter to select it. **Details** (called **Inspect** in MainFrame) or **D** opens the full text. The reward icon stays in view while you read. A bar on the right shows how much text is left. Use the mouse wheel or arrow keys to scroll and Escape to go back. Page Up and Page Down switch card pages. Tab and Shift+Tab move between controls.
+
+Check the selected name and permanent-choice warning. **Confirm Ascension** spends the offer. A pending reply means the server is still checking it. **Decide Later** or Escape before confirming keeps the same choices for your next visit. Closing after sending a request cannot cancel a choice the server accepts. Dismiss the completion animation at any time.
+
+For a harmless practice run as an operator, use **/wa config > Ascension > Theme & Preview > Preview**. Pick any card and confirm in preview to see the celebration. Press **R** to replay. For different styles, reduced motion or muted sounds see [Ascension themes](../ASCENSION_THEMES.md).
+
 Goal:
 - prove one player can receive and resolve one personal ascension offer
 
@@ -292,3 +298,25 @@ Global Settings covers intensity, bundled gameplay, mutation enablement/frequenc
 - For authored examples: [DATAPACK_COOKBOOK.md](DATAPACK_COOKBOOK.md)
 - For failures and odd behavior: [TROUBLESHOOTING.md](TROUBLESHOOTING.md)
 - For concise answers: [FAQ.md](FAQ.md)
+
+## Checking your progress
+
+Press **J** or type `/wa journal`. You can rebind **Open progression journal** in Controls. Each progression group can have a current phase, so you may see more than one. Scroll with the mouse wheel or arrow keys.
+
+Watch for a small book beside the hotbar. Its **gold !** points to new entries. They appear first in each section and keep their markers while you read. Opening the journal acknowledges the entries shown for you alone. Your teammates keep their own markers. A **purple diamond** means one or more rewards are waiting. Both symbols can appear together. Rejoining restores outstanding reminders. Existing progress starts quietly when you upgrade or first join a team.
+
+The journal shows your claimed rewards and the attribute bonuses you have right now. **View Ascension** opens the next waiting choice. Use **Decide Later** to leave it pending. Party members choose their own rewards.
+
+**Moving or hiding reminders**
+
+Open **Mods → World Awakened → Config → Client**. Choose either side of the hotbar, any corner or Disabled. Positive offsets move right and down in scaled GUI pixels. You can hide the key, either badge, the pulse or the reading prompt. The stage banner lasts eight seconds by default and waits while a screen is open or the HUD is hidden. Set the duration to 1–60 seconds or disable stage toasts entirely.
+
+**For operators**  In `/wa config`, open **Global Settings**, enter a **Journal title** and click **Apply**. Everyone sees the new heading the next time they open the journal. Clear the field and apply again to restore the translated default.
+
+The timer at the top left warns you before pressure increases. **Time remaining** means the event is active. Leaving the affected dimension hides the timer. Returning while still eligible restores it. With Jade installed, look at a mutated mob and use Jade's details key for more abilities.
+
+## Testing journal pages
+
+Install the [river example](../../example_datapacks/journal) in a test world and run `/reload`. Press J and choose The Story So Far. Choose Full story to read both chapters. Switch to Quick recap and back to check your place. Close the reader and preview `/wa narrative preview fieldguide:lantern` and check that your recap stays the same. Grant it with `/wa narrative grant @s fieldguide:lantern`, open Stories and finish both pages. Open J again to see the later recap.
+
+With Standard enabled, fight a creature carrying Bulwark. Look for the small exclamation mark inside Bestiary. Open the page and return to the list. Walking past a creature alone leaves it undiscovered.

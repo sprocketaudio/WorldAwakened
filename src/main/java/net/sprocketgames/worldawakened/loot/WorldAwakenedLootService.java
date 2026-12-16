@@ -26,19 +26,20 @@ import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.sprocketgames.worldawakened.ascension.WorldAwakenedAscensionRewardEffects;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.storage.loot.LootContext;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
-import net.neoforged.fml.ModList;
+import net.sprocketgames.worldawakened.util.LoadedMods;
+import net.sprocketgames.worldawakened.debug.RuntimeMetrics;
 import net.sprocketgames.worldawakened.compat.WorldAwakenedCompatibilityService;
 import net.sprocketgames.worldawakened.compat.apotheosis.WorldAwakenedApotheosisTierFilter;
 import net.sprocketgames.worldawakened.config.WorldAwakenedCommonConfig;
@@ -61,11 +62,11 @@ import net.sprocketgames.worldawakened.spawning.selector.WorldAwakenedEntityCont
 
 public final class WorldAwakenedLootService {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final ResourceLocation EVENT_ENTITY_KILLED = id("entity_killed");
-    private static final ResourceLocation EVENT_CHEST_GENERATED = id("chest_generated");
-    private static final ResourceLocation EVENT_INVASION_COMPLETED = id("invasion_completed");
-    private static final ResourceLocation EVENT_DEBUG_EVALUATE = id("debug_loot_evaluate");
-    private static final Set<ResourceLocation> LIVE_REWARD_EVENTS = Set.of(
+    private static final Identifier EVENT_ENTITY_KILLED = id("entity_killed");
+    private static final Identifier EVENT_CHEST_GENERATED = id("chest_generated");
+    private static final Identifier EVENT_INVASION_COMPLETED = id("invasion_completed");
+    private static final Identifier EVENT_DEBUG_EVALUATE = id("debug_loot_evaluate");
+    private static final Set<Identifier> LIVE_REWARD_EVENTS = Set.of(
             EVENT_ENTITY_KILLED,
             EVENT_CHEST_GENERATED,
             EVENT_INVASION_COMPLETED);
@@ -112,7 +113,7 @@ public final class WorldAwakenedLootService {
         this.compatibilityService = compatibilityService;
     }
 
-    public List<ResourceLocation> loadedLootProfileIds() {
+    public List<Identifier> loadedLootProfileIds() {
         return compiledLoot().orderedProfileIds();
     }
 
@@ -131,7 +132,7 @@ public final class WorldAwakenedLootService {
         }
 
         LootContextSnapshot context = buildEntityKillContext(level, target, killer, false);
-        LootRunResult result = evaluate(context, Optional.empty(), collectDropSummary(drops), false);
+        LootRunResult result = evaluate(context, Optional.empty(), collectDropSummary(drops), false, quality(killer, context));
         if (result.skipped()) {
             return result;
         }
@@ -177,29 +178,56 @@ public final class WorldAwakenedLootService {
                 result = saturatingExperience((long) result + amount);
             }
         }
+        double boost = invasionBonus(killer, context);
+        if (boost > 0 && result > 0) {
+            // Preserve fractional gains for low-XP mobs without a guaranteed +1 on each kill.
+            double roll = deterministicRoll(context, EVENT_ENTITY_KILLED, traceId, "pressure_xp", -1);
+            result = boostedXp(result, boost, roll);
+        }
         return result;
+    }
+
+    static int boostedXp(int xp, double boost, double roll) {
+        if (xp <= 0 || boost <= 0) return xp;
+        double extra = xp * Math.min(1, boost);
+        return saturatingExperience((long) xp + (long) extra + (roll < extra - Math.floor(extra) ? 1 : 0));
+    }
+
+    private static double invasionBonus(ServerPlayer player, LootContextSnapshot context) {
+        return player != null && context.invasionActive() && context.targetType() == LootTargetType.ENTITY
+                ? WorldAwakenedAscensionRewardEffects.bonus(player, "invasion_reward_bonus") : 0;
+    }
+
+    private static double quality(ServerPlayer player, LootContextSnapshot context) {
+        if (player == null) return 0;
+        return WorldAwakenedAscensionRewardEffects.bonus(player, "loot_quality_bonus") + invasionBonus(player, context);
+    }
+
+    static double adjustedChance(double base, double quality, LootReplaceMode mode) {
+        if (mode != LootReplaceMode.INJECT && mode != LootReplaceMode.ADD_BONUS_POOL) return base;
+        return Math.min(1, base * (1 + clamp(quality, 0, 1)));
     }
 
     public boolean onChestLootGenerated(LootContext lootContext, List<ItemStack> generatedLoot) {
         if (!WorldAwakenedFeatureGates.modEnabled()
                 || !WorldAwakenedCommonConfig.ENABLE_LOOT_EVOLUTION.get()
                 || !(lootContext.getLevel() instanceof ServerLevel level)
-                || !lootContext.hasParam(LootContextParams.ORIGIN)) {
+                || !lootContext.hasParameter(LootContextParams.ORIGIN)) {
             return false;
         }
-        Object contextEntity = lootContext.getParamOrNull(LootContextParams.THIS_ENTITY);
+        Object contextEntity = lootContext.getOptionalParameter(LootContextParams.THIS_ENTITY);
         if (contextEntity != null && !(contextEntity instanceof Player)) {
             return false;
         }
-        ResourceLocation tableId = lootContext.getQueriedLootTableId();
+        Identifier tableId = lootContext.getQueriedLootTableId();
         if (tableId == null) {
             return false;
         }
         ServerPlayer player = contextEntity instanceof ServerPlayer serverPlayer ? serverPlayer : null;
-        BlockPos origin = BlockPos.containing(lootContext.getParam(LootContextParams.ORIGIN));
+        BlockPos origin = BlockPos.containing(lootContext.getParameter(LootContextParams.ORIGIN));
         LootContextSnapshot context = buildChestContext(level, tableId, origin, player);
         List<RewardItem> baseline = collectStackSummary(generatedLoot);
-        LootRunResult result = evaluate(context, Optional.empty(), baseline, false);
+        LootRunResult result = evaluate(context, Optional.empty(), baseline, false, quality(player, context));
         if (result.skipped() || result.operations().isEmpty()) {
             return false;
         }
@@ -217,7 +245,7 @@ public final class WorldAwakenedLootService {
     public LootRunResult debugEvaluate(
             ServerLevel level,
             LootTargetType targetType,
-            ResourceLocation targetId,
+            Identifier targetId,
             ServerPlayer player) {
         Optional<LootContextSnapshot> context = buildDebugContext(level, targetType, targetId, player);
         if (context.isEmpty()) {
@@ -228,14 +256,14 @@ public final class WorldAwakenedLootService {
                     WorldAwakenedDiagnosticCodes.DEBUG_LOOT_TARGET_INVALID,
                     "invalid_debug_target");
         }
-        return evaluate(context.get(), Optional.empty(), List.of(), true);
+        return evaluate(context.get(), Optional.empty(), List.of(), true, quality(player, context.get()));
     }
 
     public LootRunResult debugForceProfile(
             ServerLevel level,
-            ResourceLocation profileId,
+            Identifier profileId,
             LootTargetType targetType,
-            ResourceLocation targetId,
+            Identifier targetId,
             ServerPlayer player) {
         Optional<LootContextSnapshot> context = buildDebugContext(level, targetType, targetId, player);
         if (context.isEmpty()) {
@@ -246,21 +274,31 @@ public final class WorldAwakenedLootService {
                     WorldAwakenedDiagnosticCodes.DEBUG_LOOT_TARGET_INVALID,
                     "invalid_debug_target");
         }
-        return evaluate(context.get(), Optional.of(profileId), List.of(), true);
+        return evaluate(context.get(), Optional.of(profileId), List.of(), true, quality(player, context.get()));
     }
 
     LootRunResult evaluateDebugContext(
             LootContextSnapshot context,
-            Optional<ResourceLocation> forcedProfileId,
+            Optional<Identifier> forcedProfileId,
             List<RewardItem> baselineDrops) {
-        return evaluate(context, forcedProfileId, baselineDrops, true);
+        return evaluate(context, forcedProfileId, baselineDrops, true, 0);
     }
 
     private LootRunResult evaluate(
             LootContextSnapshot context,
-            Optional<ResourceLocation> forcedProfileId,
+            Optional<Identifier> forcedProfileId,
             List<RewardItem> baselineDrops,
-            boolean debugContext) {
+            boolean debugContext, double quality) {
+        long start = System.nanoTime();
+        try {
+            return evaluateProfiles(context, forcedProfileId, baselineDrops, debugContext, quality);
+        } finally {
+            RuntimeMetrics.LOOT.record(start);
+        }
+    }
+
+    private LootRunResult evaluateProfiles(LootContextSnapshot context, Optional<Identifier> forcedProfileId,
+            List<RewardItem> baselineDrops, boolean debugContext, double quality) {
         String traceId = nextTraceId();
         CompiledLootGraph compiled = compiledLoot();
 
@@ -283,7 +321,7 @@ public final class WorldAwakenedLootService {
                     "forced_profile_not_found:" + forcedProfileId.get());
         }
 
-        List<ResourceLocation> candidateIds = candidates.stream()
+        List<Identifier> candidateIds = candidates.stream()
                 .map(CompiledLootProfile::id)
                 .toList();
 
@@ -291,7 +329,7 @@ public final class WorldAwakenedLootService {
                 && isApotheosisSensitiveTarget(compiled, context.lootTableId().get());
         List<ProfileDecision> decisions = new ArrayList<>();
         List<ResolvedOperation> resolvedOperations = new ArrayList<>();
-        Set<ResourceLocation> seenProfiles = new LinkedHashSet<>();
+        Set<Identifier> seenProfiles = new LinkedHashSet<>();
 
         for (CompiledLootProfile profile : candidates) {
             if (!seenProfiles.add(profile.id())) {
@@ -331,11 +369,12 @@ public final class WorldAwakenedLootService {
                 continue;
             }
             // Rolls are in [0, 1), so zero means "never" and one means "always".
-            if (deterministicRoll(context, profile.id(), traceId, "item_chance", -1) >= profile.itemChance()) {
+            double effectiveChance = adjustedChance(profile.itemChance(), quality, modeResolution.resolvedMode());
+            if (deterministicRoll(context, profile.id(), traceId, "item_chance", -1) >= effectiveChance) {
                 decisions.add(ProfileDecision.rejected(
                         profile.id(),
                         "item_chance_missed",
-                        "independent item reward chance did not pass",
+                        "independent item reward chance did not pass (" + effectiveChance + ")",
                         "",
                         profile.replaceMode(),
                         modeResolution.resolvedMode(),
@@ -596,7 +635,7 @@ public final class WorldAwakenedLootService {
         }
 
         if (!removals.isEmpty()) {
-            Set<ResourceLocation> removeIds = removals.stream()
+            Set<Identifier> removeIds = removals.stream()
                     .map(operation -> operation.selectedReward().itemId())
                     .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
             working = new ArrayList<>(working.stream()
@@ -636,7 +675,7 @@ public final class WorldAwakenedLootService {
         }
 
         if (!removals.isEmpty()) {
-            Set<ResourceLocation> removeIds = removals.stream()
+            Set<Identifier> removeIds = removals.stream()
                     .map(operation -> operation.selectedReward().itemId())
                     .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
             if (!removeIds.isEmpty()) {
@@ -676,7 +715,7 @@ public final class WorldAwakenedLootService {
             if (stack.isEmpty()) {
                 continue;
             }
-            ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(stack.getItem());
+            Identifier itemId = BuiltInRegistries.ITEM.getKey(stack.getItem());
             summary.add(new RewardItem(itemId, stack.getCount()));
         }
         return List.copyOf(summary);
@@ -704,7 +743,7 @@ public final class WorldAwakenedLootService {
                 changed |= addRewardStack(stacks, replacement.selectedReward());
             }
         }
-        Set<ResourceLocation> removals = operations.stream()
+        Set<Identifier> removals = operations.stream()
                 .filter(operation -> operation.mode() == LootReplaceMode.REMOVE_ENTRIES)
                 .map(operation -> operation.selectedReward().itemId())
                 .collect(java.util.stream.Collectors.toSet());
@@ -776,7 +815,7 @@ public final class WorldAwakenedLootService {
     private static boolean conditionMatches(
             CompiledCondition condition,
             LootContextSnapshot context,
-            ResourceLocation ownerId,
+            Identifier ownerId,
             String channelSuffix) {
         return switch (condition.kind()) {
             case STAGE_UNLOCKED -> condition.resourceRef()
@@ -851,7 +890,7 @@ public final class WorldAwakenedLootService {
     private List<CompiledLootProfile> candidateProfiles(
             CompiledLootGraph compiled,
             LootContextSnapshot context,
-            Optional<ResourceLocation> forcedProfileId) {
+            Optional<Identifier> forcedProfileId) {
         if (forcedProfileId.isPresent()) {
             CompiledLootProfile forced = compiled.profilesById().get(forcedProfileId.get());
             return forced == null ? List.of() : List.of(forced);
@@ -873,21 +912,21 @@ public final class WorldAwakenedLootService {
             LivingEntity target,
             ServerPlayer killer,
             boolean debug) {
-        ResourceLocation entityTypeId = BuiltInRegistries.ENTITY_TYPE.getKey(target.getType());
-        Optional<ResourceLocation> biomeId = resolveBiome(level, target.blockPosition());
-        Set<ResourceLocation> entityTags = collectEntityTags(target.getType());
+        Identifier entityTypeId = BuiltInRegistries.ENTITY_TYPE.getKey(target.getType());
+        Optional<Identifier> biomeId = resolveBiome(level, target.blockPosition());
+        Set<Identifier> entityTags = collectEntityTags(target.getType());
         boolean entityIsBoss = datapackService.currentSnapshot()
                 .data()
                 .bossClassifier()
                 .isBoss(new EntityContext(entityTypeId, entityTags, mobCategory(target)));
         WorldAwakenedMutationProvenance.MutationProvenanceView provenance =
                 WorldAwakenedMutationProvenance.read(target.getPersistentData());
-        Set<ResourceLocation> mutationTags = new LinkedHashSet<>(provenance.mutationIds());
-        Set<ResourceLocation> worldStages = stageService.getActiveStages(level);
-        Set<ResourceLocation> playerStages = killer == null ? Set.of() : stageService.getActiveStages(level, killer);
-        ResourceLocation lootTableId = target.getLootTable().location();
+        Set<Identifier> mutationTags = new LinkedHashSet<>(provenance.mutationIds());
+        Set<Identifier> worldStages = stageService.getActiveStages(level);
+        Set<Identifier> playerStages = killer == null ? Set.of() : stageService.getActiveStages(level, killer);
+        Optional<Identifier> lootTableId = target.getLootTable().map(key -> key.identifier());
         Map<String, Boolean> toggles = configToggles();
-        WorldAwakenedInvasionService.InvasionContextSnapshot invasionContext = invasionService.contextSnapshot(level);
+        WorldAwakenedInvasionService.InvasionContextSnapshot invasionContext = invasionService.gameplayContext(level, killer);
         WorldAwakenedCompatibilityService.ApotheosisTierResolution apotheosisTier =
                 compatibilityService.resolveApotheosisWorldTier(
                         level,
@@ -898,7 +937,7 @@ public final class WorldAwakenedLootService {
                 debug ? EVENT_DEBUG_EVALUATE : EVENT_ENTITY_KILLED,
                 LootTargetType.ENTITY,
                 entityTypeId,
-                Optional.ofNullable(lootTableId),
+                lootTableId,
                 Optional.of(entityTypeId),
                 entityTags,
                 entityIsBoss,
@@ -906,11 +945,11 @@ public final class WorldAwakenedLootService {
                 Set.copyOf(mutationTags),
                 provenance.rarityId(),
                 killer == null ? Optional.empty() : Optional.of(killer.getUUID().toString()),
-                killer == null ? Optional.empty() : Optional.of(killer.getGameProfile().getName()),
-                level.dimension().location(),
+                killer == null ? Optional.empty() : Optional.of(killer.getGameProfile().name()),
+                level.dimension().identifier(),
                 biomeId,
                 Optional.empty(),
-                OptionalLong.of(Math.max(0L, level.getDayTime() / 24000L)),
+                OptionalLong.of(Math.max(0L, level.getOverworldClockTime() / 24000L)),
                 Set.copyOf(worldStages),
                 Set.copyOf(playerStages),
                 stageService.stageRegistry(),
@@ -922,7 +961,7 @@ public final class WorldAwakenedLootService {
                 apotheosisTier.available()
                         ? Optional.empty()
                         : Optional.of(apotheosisTier.detail()),
-                loadedMods(),
+                LoadedMods.IDS,
                 toggles,
                 Long.toUnsignedString(level.getGameTime()),
                 debug);
@@ -930,11 +969,11 @@ public final class WorldAwakenedLootService {
 
     private LootContextSnapshot buildChestContext(
             ServerLevel level,
-            ResourceLocation lootTableId,
+            Identifier lootTableId,
             BlockPos origin,
             ServerPlayer player) {
-        Set<ResourceLocation> worldStages = stageService.getActiveStages(level);
-        Set<ResourceLocation> playerStages = player == null ? Set.of() : stageService.getActiveStages(level, player);
+        Set<Identifier> worldStages = stageService.getActiveStages(level);
+        Set<Identifier> playerStages = player == null ? Set.of() : stageService.getActiveStages(level, player);
         WorldAwakenedCompatibilityService.ApotheosisTierResolution apotheosisTier =
                 compatibilityService.resolveApotheosisWorldTier(
                         level,
@@ -952,11 +991,11 @@ public final class WorldAwakenedLootService {
                 Set.of(),
                 Optional.empty(),
                 player == null ? Optional.empty() : Optional.of(player.getUUID().toString()),
-                player == null ? Optional.empty() : Optional.of(player.getGameProfile().getName()),
-                level.dimension().location(),
+                player == null ? Optional.empty() : Optional.of(player.getGameProfile().name()),
+                level.dimension().identifier(),
                 resolveBiome(level, origin),
                 Optional.empty(),
-                OptionalLong.of(Math.max(0L, level.getDayTime() / 24000L)),
+                OptionalLong.of(Math.max(0L, level.getOverworldClockTime() / 24000L)),
                 Set.copyOf(worldStages),
                 Set.copyOf(playerStages),
                 stageService.stageRegistry(),
@@ -966,7 +1005,7 @@ public final class WorldAwakenedLootService {
                 compatibilityService.apotheosisCompatActive(),
                 apotheosisTier.tierValue(),
                 apotheosisTier.available() ? Optional.empty() : Optional.of(apotheosisTier.detail()),
-                loadedMods(),
+                LoadedMods.IDS,
                 configToggles(),
                 lootTableId + ":" + origin.asLong() + ":" + level.getGameTime(),
                 false);
@@ -975,15 +1014,15 @@ public final class WorldAwakenedLootService {
     private Optional<LootContextSnapshot> buildDebugContext(
             ServerLevel level,
             LootTargetType targetType,
-            ResourceLocation targetId,
+            Identifier targetId,
             ServerPlayer player) {
-        Set<ResourceLocation> worldStages = stageService.getActiveStages(level);
-        Set<ResourceLocation> playerStages = player == null ? Set.of() : stageService.getActiveStages(level, player);
-        Optional<ResourceLocation> playerBiomeId = player == null
+        Set<Identifier> worldStages = stageService.getActiveStages(level);
+        Set<Identifier> playerStages = player == null ? Set.of() : stageService.getActiveStages(level, player);
+        Optional<Identifier> playerBiomeId = player == null
                 ? Optional.empty()
                 : resolveBiome(level, player.blockPosition());
         Map<String, Boolean> toggles = configToggles();
-        ResourceLocation eventType = targetType == LootTargetType.INVASION_REWARD
+        Identifier eventType = targetType == LootTargetType.INVASION_REWARD
                 ? EVENT_INVASION_COMPLETED
                 : EVENT_DEBUG_EVALUATE;
         WorldAwakenedCompatibilityService.ApotheosisTierResolution apotheosisTier =
@@ -997,17 +1036,18 @@ public final class WorldAwakenedLootService {
                 if (!BuiltInRegistries.ENTITY_TYPE.containsKey(targetId)) {
                     yield Optional.empty();
                 }
-                EntityType<?> entityType = BuiltInRegistries.ENTITY_TYPE.get(targetId);
-                Set<ResourceLocation> entityTags = collectEntityTags(entityType);
+                EntityType<?> entityType = BuiltInRegistries.ENTITY_TYPE.getValue(targetId);
+                Set<Identifier> entityTags = collectEntityTags(entityType);
                 boolean isBoss = datapackService.currentSnapshot()
                         .data()
                         .bossClassifier()
                         .isBoss(new EntityContext(targetId, entityTags, "debug"));
-                Optional<ResourceLocation> lootTable = Optional.empty();
+                Optional<Identifier> lootTable = Optional.empty();
                 try {
-                    lootTable = Optional.ofNullable(entityType.getDefaultLootTable().location());
+                    lootTable = entityType.getDefaultLootTable().map(key -> key.identifier());
                 } catch (Exception ignored) {
                 }
+                var invasion = invasionService.gameplayContext(level, player);
                 yield Optional.of(new LootContextSnapshot(
                         eventType,
                         targetType,
@@ -1020,23 +1060,23 @@ public final class WorldAwakenedLootService {
                         Set.of(),
                         Optional.empty(),
                         player == null ? Optional.empty() : Optional.of(player.getUUID().toString()),
-                        player == null ? Optional.empty() : Optional.of(player.getGameProfile().getName()),
-                        level.dimension().location(),
+                        player == null ? Optional.empty() : Optional.of(player.getGameProfile().name()),
+                        level.dimension().identifier(),
                         playerBiomeId,
                         Optional.empty(),
-                        OptionalLong.of(Math.max(0L, level.getDayTime() / 24000L)),
+                        OptionalLong.of(Math.max(0L, level.getOverworldClockTime() / 24000L)),
                         Set.copyOf(worldStages),
                         Set.copyOf(playerStages),
                         stageService.stageRegistry(),
-                        false,
-                        Optional.empty(),
-                        Set.of(),
+                        invasion.invasionActive(),
+                        invasion.profileId(),
+                        invasion.tags(),
                         compatibilityService.apotheosisCompatActive(),
                         apotheosisTier.tierValue(),
                         apotheosisTier.available()
                                 ? Optional.empty()
                                 : Optional.of(apotheosisTier.detail()),
-                        loadedMods(),
+                        LoadedMods.IDS,
                         toggles,
                         "debug:" + level.getGameTime(),
                         true));
@@ -1053,11 +1093,11 @@ public final class WorldAwakenedLootService {
                     Set.of(),
                     Optional.empty(),
                     player == null ? Optional.empty() : Optional.of(player.getUUID().toString()),
-                    player == null ? Optional.empty() : Optional.of(player.getGameProfile().getName()),
-                    level.dimension().location(),
+                    player == null ? Optional.empty() : Optional.of(player.getGameProfile().name()),
+                    level.dimension().identifier(),
                     playerBiomeId,
                     targetType == LootTargetType.STRUCTURE ? Optional.of(targetId.toString()) : Optional.empty(),
-                    OptionalLong.of(Math.max(0L, level.getDayTime() / 24000L)),
+                    OptionalLong.of(Math.max(0L, level.getOverworldClockTime() / 24000L)),
                     Set.copyOf(worldStages),
                     Set.copyOf(playerStages),
                     stageService.stageRegistry(),
@@ -1069,7 +1109,7 @@ public final class WorldAwakenedLootService {
                     apotheosisTier.available()
                             ? Optional.empty()
                             : Optional.of(apotheosisTier.detail()),
-                    loadedMods(),
+                    LoadedMods.IDS,
                     toggles,
                     "debug:" + level.getGameTime(),
                     true));
@@ -1085,11 +1125,11 @@ public final class WorldAwakenedLootService {
                     Set.of(),
                     Optional.empty(),
                     player == null ? Optional.empty() : Optional.of(player.getUUID().toString()),
-                    player == null ? Optional.empty() : Optional.of(player.getGameProfile().getName()),
-                    level.dimension().location(),
+                    player == null ? Optional.empty() : Optional.of(player.getGameProfile().name()),
+                    level.dimension().identifier(),
                     playerBiomeId,
                     Optional.empty(),
-                    OptionalLong.of(Math.max(0L, level.getDayTime() / 24000L)),
+                    OptionalLong.of(Math.max(0L, level.getOverworldClockTime() / 24000L)),
                     Set.copyOf(worldStages),
                     Set.copyOf(playerStages),
                     stageService.stageRegistry(),
@@ -1106,7 +1146,7 @@ public final class WorldAwakenedLootService {
                     apotheosisTier.available()
                             ? Optional.empty()
                             : Optional.of(apotheosisTier.detail()),
-                    loadedMods(),
+                    LoadedMods.IDS,
                     toggles,
                     "debug:" + level.getGameTime(),
                     true));
@@ -1117,14 +1157,14 @@ public final class WorldAwakenedLootService {
         return entity.getType().getCategory().getName();
     }
 
-    private static Optional<ResourceLocation> resolveBiome(ServerLevel level, BlockPos position) {
+    private static Optional<Identifier> resolveBiome(ServerLevel level, BlockPos position) {
         return level.getBiome(position)
                 .unwrapKey()
-                .map(ResourceKey::location);
+                .map(ResourceKey::identifier);
     }
 
-    private static Set<ResourceLocation> collectEntityTags(EntityType<?> entityType) {
-        LinkedHashSet<ResourceLocation> tags = new LinkedHashSet<>();
+    private static Set<Identifier> collectEntityTags(EntityType<?> entityType) {
+        LinkedHashSet<Identifier> tags = new LinkedHashSet<>();
         entityType.builtInRegistryHolder().tags().forEach(tag -> tags.add(tag.location()));
         return Set.copyOf(tags);
     }
@@ -1145,9 +1185,9 @@ public final class WorldAwakenedLootService {
         List<LootProfileDefinition> definitions = snapshot.data().lootProfiles().values().stream()
                 .sorted(Comparator.comparing(definition -> definition.id().toString()))
                 .toList();
-        Map<ResourceLocation, CompiledLootProfile> byId = new LinkedHashMap<>();
-        Map<ResourceLocation, List<CompiledLootProfile>> byTarget = new LinkedHashMap<>();
-        Map<ResourceLocation, List<CompiledLootProfile>> byEntity = new LinkedHashMap<>();
+        Map<Identifier, CompiledLootProfile> byId = new LinkedHashMap<>();
+        Map<Identifier, List<CompiledLootProfile>> byTarget = new LinkedHashMap<>();
+        Map<Identifier, List<CompiledLootProfile>> byEntity = new LinkedHashMap<>();
 
         for (LootProfileDefinition definition : definitions) {
             if (!definition.enabled()) {
@@ -1165,10 +1205,10 @@ public final class WorldAwakenedLootService {
                 continue;
             }
             byId.put(profile.id(), profile);
-            for (ResourceLocation target : profile.targetLootTables()) {
+            for (Identifier target : profile.targetLootTables()) {
                 byTarget.computeIfAbsent(target, ignored -> new ArrayList<>()).add(profile);
             }
-            for (ResourceLocation entity : profile.targetEntities()) {
+            for (Identifier entity : profile.targetEntities()) {
                 byEntity.computeIfAbsent(entity, ignored -> new ArrayList<>()).add(profile);
             }
         }
@@ -1180,7 +1220,7 @@ public final class WorldAwakenedLootService {
             profiles.sort(PROFILE_ORDER);
         }
 
-        Set<ResourceLocation> apotheosisSensitiveTargets = compatibilityService.apotheosisSensitiveLootTargets();
+        Set<Identifier> apotheosisSensitiveTargets = compatibilityService.apotheosisSensitiveLootTargets();
         return new CompiledLootGraph(
                 Map.copyOf(byId),
                 freezeTargetIndex(byTarget),
@@ -1189,10 +1229,10 @@ public final class WorldAwakenedLootService {
                 Set.copyOf(apotheosisSensitiveTargets));
     }
 
-    private static Map<ResourceLocation, List<CompiledLootProfile>> freezeTargetIndex(
-            Map<ResourceLocation, List<CompiledLootProfile>> byTarget) {
-        Map<ResourceLocation, List<CompiledLootProfile>> frozen = new LinkedHashMap<>();
-        for (Map.Entry<ResourceLocation, List<CompiledLootProfile>> entry : byTarget.entrySet()) {
+    private static Map<Identifier, List<CompiledLootProfile>> freezeTargetIndex(
+            Map<Identifier, List<CompiledLootProfile>> byTarget) {
+        Map<Identifier, List<CompiledLootProfile>> frozen = new LinkedHashMap<>();
+        for (Map.Entry<Identifier, List<CompiledLootProfile>> entry : byTarget.entrySet()) {
             frozen.put(entry.getKey(), List.copyOf(entry.getValue()));
         }
         return Map.copyOf(frozen);
@@ -1200,7 +1240,7 @@ public final class WorldAwakenedLootService {
 
     private static CompiledLootProfile compileProfile(
             LootProfileDefinition definition,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.rarity.RarityDefinition> rarities) {
+            Map<Identifier, net.sprocketgames.worldawakened.rarity.RarityDefinition> rarities) {
         List<CompiledCondition> conditions = compileConditions(definition.conditions());
         List<CompiledCondition> modConditions = compileConditions(definition.modConditions());
         StageFilter stageFilter = StageFilter.compile(definition.stageFilters());
@@ -1208,9 +1248,9 @@ public final class WorldAwakenedLootService {
         Optional<WorldAwakenedApotheosisTierFilter> apotheosisTierFilter =
                 WorldAwakenedApotheosisTierFilter.compile(definition.apotheosisTierFilters());
         List<CompiledLootEntry> entries = compileEntries(definition.entries());
-        LinkedHashSet<ResourceLocation> targets = new LinkedHashSet<>(definition.targetLootTables());
-        LinkedHashSet<ResourceLocation> targetEntities = new LinkedHashSet<>(definition.authoring().targetEntities());
-        LinkedHashSet<ResourceLocation> eligibleDimensions = new LinkedHashSet<>(definition.authoring().eligibleDimensions());
+        LinkedHashSet<Identifier> targets = new LinkedHashSet<>(definition.targetLootTables());
+        LinkedHashSet<Identifier> targetEntities = new LinkedHashSet<>(definition.authoring().targetEntities());
+        LinkedHashSet<Identifier> eligibleDimensions = new LinkedHashSet<>(definition.authoring().eligibleDimensions());
         Optional<CompiledBonusXp> bonusXp = definition.authoring().bonusXp()
                 .filter(LootBonusXpDefinition::enabled)
                 .map(value -> new CompiledBonusXp(
@@ -1254,7 +1294,7 @@ public final class WorldAwakenedLootService {
             if (!"item".equals(entryType)) {
                 continue;
             }
-            Optional<ResourceLocation> itemId = readResourceLocation(object, "item", "id");
+            Optional<Identifier> itemId = readIdentifier(object, "item", "id");
             if (itemId.isEmpty()) {
                 continue;
             }
@@ -1283,7 +1323,7 @@ public final class WorldAwakenedLootService {
         if (!isNodeEnabled(object)) {
             return Optional.empty();
         }
-        Optional<ResourceLocation> typeId = readResourceLocation(object, "type");
+        Optional<Identifier> typeId = readIdentifier(object, "type");
         if (typeId.isEmpty()) {
             return Optional.empty();
         }
@@ -1311,13 +1351,13 @@ public final class WorldAwakenedLootService {
             default -> ConditionKind.UNSUPPORTED;
         };
 
-        Optional<ResourceLocation> resourceRef = switch (kind) {
-            case STAGE_UNLOCKED, STAGE_LOCKED -> readResourceLocation(parameters, "stage");
-            case CURRENT_DIMENSION -> readResourceLocation(parameters, "dimension");
-            case CURRENT_BIOME -> readResourceLocation(parameters, "biome");
-            case ENTITY_TYPE -> readResourceLocation(parameters, "entity");
-            case INVASION_ACTIVE -> readResourceLocation(parameters, "profile_id", "profile");
-            case LOOT_TABLE -> readResourceLocation(parameters, "id");
+        Optional<Identifier> resourceRef = switch (kind) {
+            case STAGE_UNLOCKED, STAGE_LOCKED -> readIdentifier(parameters, "stage");
+            case CURRENT_DIMENSION -> readIdentifier(parameters, "dimension");
+            case CURRENT_BIOME -> readIdentifier(parameters, "biome");
+            case ENTITY_TYPE -> readIdentifier(parameters, "entity");
+            case INVASION_ACTIVE -> readIdentifier(parameters, "profile_id", "profile");
+            case LOOT_TABLE -> readIdentifier(parameters, "id");
             default -> Optional.empty();
         };
         Optional<TagMatcher> tagMatcher = kind == ConditionKind.ENTITY_TAG
@@ -1348,7 +1388,7 @@ public final class WorldAwakenedLootService {
                 conditionIndex));
     }
 
-    private static Set<ResourceLocation> activeStageSnapshot(LootContextSnapshot context) {
+    private static Set<Identifier> activeStageSnapshot(LootContextSnapshot context) {
         if (context.playerUuid().isPresent() && !context.playerStageSnapshot().isEmpty()) {
             return context.playerStageSnapshot();
         }
@@ -1356,14 +1396,14 @@ public final class WorldAwakenedLootService {
     }
 
     private static boolean containsStage(
-            Set<ResourceLocation> activeStages,
+            Set<Identifier> activeStages,
             WorldAwakenedStageRegistry stageRegistry,
-            ResourceLocation requestedId) {
-        Optional<ResourceLocation> canonical = stageRegistry.resolveCanonicalId(requestedId);
+            Identifier requestedId) {
+        Optional<Identifier> canonical = stageRegistry.resolveCanonicalId(requestedId);
         return activeStages.contains(canonical.orElse(requestedId));
     }
 
-    private boolean isApotheosisSensitiveTarget(CompiledLootGraph graph, ResourceLocation lootTableId) {
+    private boolean isApotheosisSensitiveTarget(CompiledLootGraph graph, Identifier lootTableId) {
         if (lootTableId == null) {
             return false;
         }
@@ -1371,12 +1411,6 @@ public final class WorldAwakenedLootService {
             return true;
         }
         return "apotheosis".equals(lootTableId.getNamespace());
-    }
-
-    private static Set<String> loadedMods() {
-        LinkedHashSet<String> mods = new LinkedHashSet<>();
-        ModList.get().getMods().forEach(modInfo -> mods.add(modInfo.getModId().toLowerCase(Locale.ROOT)));
-        return Set.copyOf(mods);
     }
 
     private static Map<String, Boolean> configToggles() {
@@ -1397,8 +1431,8 @@ public final class WorldAwakenedLootService {
         return "WA-L" + Long.toHexString(value).toUpperCase(Locale.ROOT);
     }
 
-    private static ResourceLocation id(String path) {
-        return ResourceLocation.fromNamespaceAndPath("worldawakened", path);
+    private static Identifier id(String path) {
+        return Identifier.fromNamespaceAndPath("worldawakened", path);
     }
 
     private static String formatRewardItems(List<RewardItem> items) {
@@ -1412,7 +1446,7 @@ public final class WorldAwakenedLootService {
 
     private static double deterministicRoll(
             LootContextSnapshot context,
-            ResourceLocation ownerId,
+            Identifier ownerId,
             String traceSeed,
             String channel,
             int extraIndex) {
@@ -1420,8 +1454,8 @@ public final class WorldAwakenedLootService {
         seed = mix(seed, context.sourceEventId().toString());
         seed = mix(seed, context.targetType().serialized());
         seed = mix(seed, context.targetId().toString());
-        seed = mix(seed, context.lootTableId().map(ResourceLocation::toString).orElse("<none>"));
-        seed = mix(seed, context.entityTypeId().map(ResourceLocation::toString).orElse("<none>"));
+        seed = mix(seed, context.lootTableId().map(Identifier::toString).orElse("<none>"));
+        seed = mix(seed, context.entityTypeId().map(Identifier::toString).orElse("<none>"));
         seed = mix(seed, context.playerUuid().orElse("<none>"));
         seed = mix(seed, context.dimensionId().toString());
         seed = mix(seed, context.worldDay().isPresent() ? context.worldDay().getAsLong() : 0L);
@@ -1456,12 +1490,12 @@ public final class WorldAwakenedLootService {
         return node.getAsJsonObject("parameters");
     }
 
-    private static Optional<ResourceLocation> readResourceLocation(JsonObject object, String... keys) {
+    private static Optional<Identifier> readIdentifier(JsonObject object, String... keys) {
         for (String key : keys) {
             if (!object.has(key) || !object.get(key).isJsonPrimitive()) {
                 continue;
             }
-            ResourceLocation parsed = parseResourceLocation(object.get(key).getAsString());
+            Identifier parsed = parseIdentifier(object.get(key).getAsString());
             if (parsed != null) {
                 return Optional.of(parsed);
             }
@@ -1506,16 +1540,16 @@ public final class WorldAwakenedLootService {
         return Optional.empty();
     }
 
-    private static ResourceLocation parseResourceLocation(String raw) {
+    private static Identifier parseIdentifier(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
-        ResourceLocation parsed = ResourceLocation.tryParse(raw);
+        Identifier parsed = Identifier.tryParse(raw);
         if (parsed != null) {
             return parsed;
         }
         if (!raw.contains(":")) {
-            return ResourceLocation.tryParse("worldawakened:" + raw);
+            return Identifier.tryParse("worldawakened:" + raw);
         }
         return null;
     }
@@ -1621,9 +1655,9 @@ public final class WorldAwakenedLootService {
 
     public record LootRunResult(
             String traceId,
-            ResourceLocation sourceEventId,
+            Identifier sourceEventId,
             LootContextSnapshot context,
-            List<ResourceLocation> candidateProfiles,
+            List<Identifier> candidateProfiles,
             List<ProfileDecision> profileDecisions,
             List<ResolvedOperation> operations,
             List<RewardItem> finalOutcome,
@@ -1634,7 +1668,7 @@ public final class WorldAwakenedLootService {
             String skipDetail) {
         static LootRunResult skipped(
                 String traceId,
-                ResourceLocation sourceEventId,
+                Identifier sourceEventId,
                 LootContextSnapshot context,
                 String code,
                 String detail) {
@@ -1671,27 +1705,27 @@ public final class WorldAwakenedLootService {
     }
 
     public record LootContextSnapshot(
-            ResourceLocation sourceEventId,
+            Identifier sourceEventId,
             LootTargetType targetType,
-            ResourceLocation targetId,
-            Optional<ResourceLocation> lootTableId,
-            Optional<ResourceLocation> entityTypeId,
-            Set<ResourceLocation> entityTags,
+            Identifier targetId,
+            Optional<Identifier> lootTableId,
+            Optional<Identifier> entityTypeId,
+            Set<Identifier> entityTags,
             boolean entityIsBoss,
             boolean entityIsMutated,
-            Set<ResourceLocation> mutationTags,
-            Optional<ResourceLocation> mutationRarity,
+            Set<Identifier> mutationTags,
+            Optional<Identifier> mutationRarity,
             Optional<String> playerUuid,
             Optional<String> playerName,
-            ResourceLocation dimensionId,
-            Optional<ResourceLocation> biomeId,
+            Identifier dimensionId,
+            Optional<Identifier> biomeId,
             Optional<String> structureContext,
             OptionalLong worldDay,
-            Set<ResourceLocation> worldStageSnapshot,
-            Set<ResourceLocation> playerStageSnapshot,
+            Set<Identifier> worldStageSnapshot,
+            Set<Identifier> playerStageSnapshot,
             WorldAwakenedStageRegistry stageRegistry,
             boolean invasionActive,
-            Optional<ResourceLocation> invasionProfileId,
+            Optional<Identifier> invasionProfileId,
             Set<String> invasionTags,
             boolean apotheosisCompatActive,
             OptionalDouble apotheosisWorldTier,
@@ -1702,14 +1736,14 @@ public final class WorldAwakenedLootService {
             boolean debugEvaluation) {
         /** Backwards-compatible constructor for callers without a mob mutation rarity context. */
         public LootContextSnapshot(
-                ResourceLocation sourceEventId, LootTargetType targetType, ResourceLocation targetId,
-                Optional<ResourceLocation> lootTableId, Optional<ResourceLocation> entityTypeId,
-                Set<ResourceLocation> entityTags, boolean entityIsBoss, boolean entityIsMutated,
-                Set<ResourceLocation> mutationTags, Optional<String> playerUuid, Optional<String> playerName,
-                ResourceLocation dimensionId, Optional<ResourceLocation> biomeId, Optional<String> structureContext,
-                OptionalLong worldDay, Set<ResourceLocation> worldStageSnapshot,
-                Set<ResourceLocation> playerStageSnapshot, WorldAwakenedStageRegistry stageRegistry,
-                boolean invasionActive, Optional<ResourceLocation> invasionProfileId, Set<String> invasionTags,
+                Identifier sourceEventId, LootTargetType targetType, Identifier targetId,
+                Optional<Identifier> lootTableId, Optional<Identifier> entityTypeId,
+                Set<Identifier> entityTags, boolean entityIsBoss, boolean entityIsMutated,
+                Set<Identifier> mutationTags, Optional<String> playerUuid, Optional<String> playerName,
+                Identifier dimensionId, Optional<Identifier> biomeId, Optional<String> structureContext,
+                OptionalLong worldDay, Set<Identifier> worldStageSnapshot,
+                Set<Identifier> playerStageSnapshot, WorldAwakenedStageRegistry stageRegistry,
+                boolean invasionActive, Optional<Identifier> invasionProfileId, Set<String> invasionTags,
                 boolean apotheosisCompatActive, OptionalDouble apotheosisWorldTier, Optional<String> apotheosisTierDetail,
                 Set<String> loadedMods, Map<String, Boolean> configToggles, String traceSeed, boolean debugEvaluation) {
             this(sourceEventId, targetType, targetId, lootTableId, entityTypeId, entityTags, entityIsBoss,
@@ -1723,7 +1757,7 @@ public final class WorldAwakenedLootService {
             return new LootContextSnapshot(
                     EVENT_DEBUG_EVALUATE,
                     LootTargetType.LOOT_TABLE,
-                    ResourceLocation.fromNamespaceAndPath("worldawakened", "empty"),
+                    Identifier.fromNamespaceAndPath("worldawakened", "empty"),
                     Optional.empty(),
                     Optional.empty(),
                     Set.of(),
@@ -1733,7 +1767,7 @@ public final class WorldAwakenedLootService {
                     Optional.empty(),
                     Optional.empty(),
                     Optional.empty(),
-                    ResourceLocation.fromNamespaceAndPath("minecraft", "overworld"),
+                    Identifier.fromNamespaceAndPath("minecraft", "overworld"),
                     Optional.empty(),
                     Optional.empty(),
                     OptionalLong.empty(),
@@ -1754,7 +1788,7 @@ public final class WorldAwakenedLootService {
     }
 
     public record ProfileDecision(
-            ResourceLocation profileId,
+            Identifier profileId,
             boolean matched,
             String reasonCategory,
             String detail,
@@ -1765,7 +1799,7 @@ public final class WorldAwakenedLootService {
             Optional<RewardItem> selectedReward,
             String fallbackAction) {
         static ProfileDecision rejected(
-                ResourceLocation profileId,
+                Identifier profileId,
                 String reasonCategory,
                 String detail,
                 String diagnosticCode,
@@ -1787,7 +1821,7 @@ public final class WorldAwakenedLootService {
         }
 
         static ProfileDecision matched(
-                ResourceLocation profileId,
+                Identifier profileId,
                 LootReplaceMode resolvedMode,
                 LootReplaceMode requestedMode,
                 RewardItem selectedReward,
@@ -1809,11 +1843,11 @@ public final class WorldAwakenedLootService {
         }
     }
 
-    public record RewardItem(ResourceLocation itemId, int count) {
+    public record RewardItem(Identifier itemId, int count) {
     }
 
     public record ResolvedOperation(
-            ResourceLocation profileId,
+            Identifier profileId,
             LootReplaceMode mode,
             RewardItem selectedReward,
             String fallbackAction) {
@@ -1843,11 +1877,11 @@ public final class WorldAwakenedLootService {
     }
 
     private record CompiledLootGraph(
-            Map<ResourceLocation, CompiledLootProfile> profilesById,
-            Map<ResourceLocation, List<CompiledLootProfile>> profilesByTargetLootTable,
-            Map<ResourceLocation, List<CompiledLootProfile>> profilesByTargetEntity,
-            List<ResourceLocation> orderedProfileIds,
-            Set<ResourceLocation> apotheosisSensitiveTargets) {
+            Map<Identifier, CompiledLootProfile> profilesById,
+            Map<Identifier, List<CompiledLootProfile>> profilesByTargetLootTable,
+            Map<Identifier, List<CompiledLootProfile>> profilesByTargetEntity,
+            List<Identifier> orderedProfileIds,
+            Set<Identifier> apotheosisSensitiveTargets) {
         static CompiledLootGraph empty() {
             return new CompiledLootGraph(Map.of(), Map.of(), Map.of(), List.of(), Set.of());
         }
@@ -1859,11 +1893,11 @@ public final class WorldAwakenedLootService {
     }
 
     private record CompiledLootProfile(
-            ResourceLocation id,
+            Identifier id,
             LootProfileType profileType,
-            Set<ResourceLocation> targetLootTables,
-            Set<ResourceLocation> targetEntities,
-            Set<ResourceLocation> eligibleDimensions,
+            Set<Identifier> targetLootTables,
+            Set<Identifier> targetEntities,
+            Set<Identifier> eligibleDimensions,
             double itemChance,
             Optional<CompiledBonusXp> bonusXp,
             List<CompiledCondition> conditions,
@@ -1892,7 +1926,7 @@ public final class WorldAwakenedLootService {
     }
 
     private record CompiledLootEntry(
-            ResourceLocation itemId,
+            Identifier itemId,
             int weight,
             int minCount,
             int maxCount,
@@ -1900,9 +1934,9 @@ public final class WorldAwakenedLootService {
     }
 
     private record CompiledCondition(
-            ResourceLocation typeId,
+            Identifier typeId,
             ConditionKind kind,
-            Optional<ResourceLocation> resourceRef,
+            Optional<Identifier> resourceRef,
             Optional<TagMatcher> tagMatcher,
             Optional<String> text,
             OptionalDouble value,
@@ -1933,17 +1967,17 @@ public final class WorldAwakenedLootService {
     }
 
     private record EntityContext(
-            ResourceLocation entityId,
-            Set<ResourceLocation> entityTags,
+            Identifier entityId,
+            Set<Identifier> entityTags,
             String mobCategory) implements WorldAwakenedEntityContextView {
     }
 
     private static final class StageFilter {
-        private final Set<ResourceLocation> requiredAll;
-        private final Set<ResourceLocation> requiredAny;
-        private final Set<ResourceLocation> excluded;
+        private final Set<Identifier> requiredAll;
+        private final Set<Identifier> requiredAny;
+        private final Set<Identifier> excluded;
 
-        private StageFilter(Set<ResourceLocation> requiredAll, Set<ResourceLocation> requiredAny, Set<ResourceLocation> excluded) {
+        private StageFilter(Set<Identifier> requiredAll, Set<Identifier> requiredAny, Set<Identifier> excluded) {
             this.requiredAll = requiredAll;
             this.requiredAny = requiredAny;
             this.excluded = excluded;
@@ -1954,12 +1988,12 @@ public final class WorldAwakenedLootService {
                 return empty();
             }
             JsonElement element = raw.get();
-            LinkedHashSet<ResourceLocation> requiredAll = new LinkedHashSet<>();
-            LinkedHashSet<ResourceLocation> requiredAny = new LinkedHashSet<>();
-            LinkedHashSet<ResourceLocation> excluded = new LinkedHashSet<>();
+            LinkedHashSet<Identifier> requiredAll = new LinkedHashSet<>();
+            LinkedHashSet<Identifier> requiredAny = new LinkedHashSet<>();
+            LinkedHashSet<Identifier> excluded = new LinkedHashSet<>();
 
             if (element.isJsonPrimitive()) {
-                ResourceLocation stageId = ResourceLocation.tryParse(element.getAsString());
+                Identifier stageId = Identifier.tryParse(element.getAsString());
                 if (stageId != null) {
                     requiredAll.add(stageId);
                 }
@@ -1968,7 +2002,7 @@ public final class WorldAwakenedLootService {
                     if (!child.isJsonPrimitive()) {
                         continue;
                     }
-                    ResourceLocation stageId = ResourceLocation.tryParse(child.getAsString());
+                    Identifier stageId = Identifier.tryParse(child.getAsString());
                     if (stageId != null) {
                         requiredAll.add(stageId);
                     }
@@ -1986,15 +2020,15 @@ public final class WorldAwakenedLootService {
             return new StageFilter(Set.of(), Set.of(), Set.of());
         }
 
-        boolean matches(Set<ResourceLocation> activeStages, WorldAwakenedStageRegistry stageRegistry) {
-            for (ResourceLocation requiredStage : requiredAll) {
+        boolean matches(Set<Identifier> activeStages, WorldAwakenedStageRegistry stageRegistry) {
+            for (Identifier requiredStage : requiredAll) {
                 if (!containsStage(activeStages, stageRegistry, requiredStage)) {
                     return false;
                 }
             }
             if (!requiredAny.isEmpty()) {
                 boolean anyMatched = false;
-                for (ResourceLocation stage : requiredAny) {
+                for (Identifier stage : requiredAny) {
                     if (containsStage(activeStages, stageRegistry, stage)) {
                         anyMatched = true;
                         break;
@@ -2004,7 +2038,7 @@ public final class WorldAwakenedLootService {
                     return false;
                 }
             }
-            for (ResourceLocation stage : excluded) {
+            for (Identifier stage : excluded) {
                 if (containsStage(activeStages, stageRegistry, stage)) {
                     return false;
                 }
@@ -2012,14 +2046,14 @@ public final class WorldAwakenedLootService {
             return true;
         }
 
-        private static void readStageSet(JsonObject object, Set<ResourceLocation> collector, String... keys) {
+        private static void readStageSet(JsonObject object, Set<Identifier> collector, String... keys) {
             for (String key : keys) {
                 if (!object.has(key)) {
                     continue;
                 }
                 JsonElement raw = object.get(key);
                 if (raw.isJsonPrimitive()) {
-                    ResourceLocation parsed = ResourceLocation.tryParse(raw.getAsString());
+                    Identifier parsed = Identifier.tryParse(raw.getAsString());
                     if (parsed != null) {
                         collector.add(parsed);
                     }
@@ -2032,7 +2066,7 @@ public final class WorldAwakenedLootService {
                     if (!element.isJsonPrimitive()) {
                         continue;
                     }
-                    ResourceLocation parsed = ResourceLocation.tryParse(element.getAsString());
+                    Identifier parsed = Identifier.tryParse(element.getAsString());
                     if (parsed != null) {
                         collector.add(parsed);
                     }
@@ -2043,16 +2077,16 @@ public final class WorldAwakenedLootService {
 
     /** Rarity eligibility only; it deliberately does not alter item chance, quantity, or weight. */
     private static final class RarityFilter {
-        private final Set<ResourceLocation> anyOf;
-        private final Set<ResourceLocation> excluded;
+        private final Set<Identifier> anyOf;
+        private final Set<Identifier> excluded;
         private final OptionalInt minimumPower;
-        private final Map<ResourceLocation, Integer> rarityMinimumPowers;
+        private final Map<Identifier, Integer> rarityMinimumPowers;
 
         private RarityFilter(
-                Set<ResourceLocation> anyOf,
-                Set<ResourceLocation> excluded,
+                Set<Identifier> anyOf,
+                Set<Identifier> excluded,
                 OptionalInt minimumPower,
-                Map<ResourceLocation, Integer> rarityMinimumPowers) {
+                Map<Identifier, Integer> rarityMinimumPowers) {
             this.anyOf = anyOf;
             this.excluded = excluded;
             this.minimumPower = minimumPower;
@@ -2061,11 +2095,11 @@ public final class WorldAwakenedLootService {
 
         static RarityFilter compile(
                 Optional<JsonElement> raw,
-                Map<ResourceLocation, net.sprocketgames.worldawakened.rarity.RarityDefinition> rarities) {
+                Map<Identifier, net.sprocketgames.worldawakened.rarity.RarityDefinition> rarities) {
             if (raw.isEmpty()) return empty();
-            LinkedHashSet<ResourceLocation> anyOf = new LinkedHashSet<>();
-            LinkedHashSet<ResourceLocation> excluded = new LinkedHashSet<>();
-            Optional<ResourceLocation> minimumRarity = Optional.empty();
+            LinkedHashSet<Identifier> anyOf = new LinkedHashSet<>();
+            LinkedHashSet<Identifier> excluded = new LinkedHashSet<>();
+            Optional<Identifier> minimumRarity = Optional.empty();
             JsonElement element = raw.get();
             if (element.isJsonPrimitive()) {
                 add(element, anyOf);
@@ -2079,7 +2113,7 @@ public final class WorldAwakenedLootService {
                 add(object.get("one_of"), anyOf);
                 add(object.get("none_of"), excluded);
                 add(object.get("excluded"), excluded);
-                minimumRarity = readResourceLocation(object, "minimum_rarity", "min_rarity", "minimum");
+                minimumRarity = readIdentifier(object, "minimum_rarity", "min_rarity", "minimum");
             }
             OptionalInt minimumPower = minimumRarity
                     .map(rarities::get)
@@ -2087,7 +2121,7 @@ public final class WorldAwakenedLootService {
                     .map(net.sprocketgames.worldawakened.rarity.RarityDefinition::minimumPower)
                     .map(OptionalInt::of)
                     .orElseGet(OptionalInt::empty);
-            Map<ResourceLocation, Integer> thresholds = new LinkedHashMap<>();
+            Map<Identifier, Integer> thresholds = new LinkedHashMap<>();
             rarities.values().stream()
                     .filter(net.sprocketgames.worldawakened.rarity.RarityDefinition::enabled)
                     .forEach(definition -> thresholds.put(definition.id(), definition.minimumPower()));
@@ -2098,7 +2132,7 @@ public final class WorldAwakenedLootService {
             return new RarityFilter(Set.of(), Set.of(), OptionalInt.empty(), Map.of());
         }
 
-        boolean matches(Optional<ResourceLocation> rarity) {
+        boolean matches(Optional<Identifier> rarity) {
             if (anyOf.isEmpty() && excluded.isEmpty() && minimumPower.isEmpty()) return true;
             if (rarity.isEmpty()) return false;
             if (excluded.contains(rarity.get())) return false;
@@ -2109,10 +2143,10 @@ public final class WorldAwakenedLootService {
                     .isPresent();
         }
 
-        private static void add(JsonElement raw, Set<ResourceLocation> destination) {
+        private static void add(JsonElement raw, Set<Identifier> destination) {
             if (raw == null) return;
             if (raw.isJsonPrimitive()) {
-                ResourceLocation parsed = ResourceLocation.tryParse(raw.getAsString());
+                Identifier parsed = Identifier.tryParse(raw.getAsString());
                 if (parsed != null) destination.add(parsed);
                 return;
             }
@@ -2123,7 +2157,7 @@ public final class WorldAwakenedLootService {
     }
 
     private record TagMatcher(
-            Optional<ResourceLocation> exactTag,
+            Optional<Identifier> exactTag,
             Optional<String> namespaceWildcard) {
         static Optional<TagMatcher> compile(String raw) {
             if (raw == null || raw.isBlank()) {
@@ -2137,20 +2171,20 @@ public final class WorldAwakenedLootService {
                 }
                 return Optional.of(new TagMatcher(Optional.empty(), Optional.of(namespace)));
             }
-            ResourceLocation exact = ResourceLocation.tryParse(value);
+            Identifier exact = Identifier.tryParse(value);
             if (exact == null) {
                 return Optional.empty();
             }
             return Optional.of(new TagMatcher(Optional.of(exact), Optional.empty()));
         }
 
-        boolean matches(Set<ResourceLocation> entityTags) {
+        boolean matches(Set<Identifier> entityTags) {
             if (exactTag.isPresent()) {
                 return entityTags.contains(exactTag.get());
             }
             if (namespaceWildcard.isPresent()) {
                 String namespace = namespaceWildcard.get();
-                for (ResourceLocation tag : entityTags) {
+                for (Identifier tag : entityTags) {
                     if (tag.getNamespace().equals(namespace)) {
                         return true;
                     }

@@ -13,6 +13,7 @@ import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.SplittableRandom;
+import java.util.WeakHashMap;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
@@ -24,20 +25,16 @@ import com.mojang.logging.LogUtils;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.HoverEvent;
-import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.sprocketgames.worldawakened.progression.PlayerJourney;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.fml.ModList;
+import net.sprocketgames.worldawakened.util.LoadedMods;
 import net.sprocketgames.worldawakened.WorldAwakenedConstants;
 import net.sprocketgames.worldawakened.ascension.component.WorldAwakenedAscensionComponentRegistry;
 import net.sprocketgames.worldawakened.ascension.component.WorldAwakenedAscensionComponentType;
@@ -50,7 +47,6 @@ import net.sprocketgames.worldawakened.config.WorldAwakenedFeatureGates;
 import net.sprocketgames.worldawakened.data.definition.AscensionComponentDefinition;
 import net.sprocketgames.worldawakened.data.definition.AscensionComponentSuppressionPolicy;
 import net.sprocketgames.worldawakened.data.definition.AscensionOfferDefinition;
-import net.sprocketgames.worldawakened.data.definition.AscensionOfferMode;
 import net.sprocketgames.worldawakened.data.definition.AscensionOfferRepeatPolicy;
 import net.sprocketgames.worldawakened.data.definition.AscensionRewardRepeatPolicy;
 import net.sprocketgames.worldawakened.data.definition.AscensionRewardDefinition;
@@ -70,6 +66,11 @@ import net.sprocketgames.worldawakened.generation.WorldAwakenedGeneratedResult;
 import net.sprocketgames.worldawakened.generation.WorldAwakenedGeneratedNameResolver;
 import net.sprocketgames.worldawakened.generation.WorldAwakenedGenerationMode;
 import net.sprocketgames.worldawakened.generation.WorldAwakenedGenerationSpec;
+import net.sprocketgames.worldawakened.rarity.RarityDefinition;
+import net.sprocketgames.worldawakened.network.WorldAwakenedAscensionNoticePayload;
+import net.sprocketgames.worldawakened.network.WorldAwakenedNetwork;
+import net.sprocketgames.worldawakened.network.WorldAwakenedOpenAscensionOfferPayload;
+import net.sprocketgames.worldawakened.network.WorldAwakenedOpenAscensionOfferPayload.Choice;
 import net.sprocketgames.worldawakened.progression.WorldAwakenedPlayerProgressionSavedData;
 import net.sprocketgames.worldawakened.progression.WorldAwakenedStageRegistry;
 import net.sprocketgames.worldawakened.progression.WorldAwakenedStageService;
@@ -89,6 +90,9 @@ public final class WorldAwakenedAscensionService {
     private final WorldAwakenedStageService stageService;
     private final WorldAwakenedCompatibilityService compatibilityService;
     private final WorldAwakenedAscensionRewardEffects rewardEffects;
+    // One ephemeral view per player connection. Ownership and eligibility still come from the server.
+    private final Map<ServerPlayer, ScreenSession> screens = new WeakHashMap<>();
+    private long nextRevision;
 
     public WorldAwakenedAscensionService(
             WorldAwakenedDatapackService datapackService,
@@ -107,19 +111,60 @@ public final class WorldAwakenedAscensionService {
     }
 
     public int reconcileAllOnlinePlayers(MinecraftServer server, String reason) {
-        if (server == null || !WorldAwakenedFeatureGates.ascensionEnabled()) {
-            return 0;
-        }
+        if (server == null) return 0;
+        boolean enabled = WorldAwakenedFeatureGates.modEnabled() && WorldAwakenedFeatureGates.ascensionEnabled();
         int reconciled = 0;
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            grantEligibleOffersForPlayer(player.serverLevel(), player, "automatic_reconcile", reason);
-            reconcilePlayerRewards(player.serverLevel(), player, reason);
+            if (enabled) grantEligibleOffersForPlayer(player.level(), player, "automatic_reconcile", reason);
+            reconcilePlayerRewards(player.level(), player, reason);
+            PlayerJourney.invalidate(player);
             reconciled++;
         }
         return reconciled;
     }
 
-    public int grantEligibleOffersForStageUnlock(ServerLevel level, ServerPlayer player, ResourceLocation stageId) {
+    public void compileOffers() {
+        automaticOffers(datapackService.currentSnapshot());
+    }
+
+    private WorldAwakenedDatapackSnapshot offerSnapshot;
+    private List<AscensionOfferDefinition> automaticOffers = List.of();
+
+    private synchronized List<AscensionOfferDefinition> automaticOffers(WorldAwakenedDatapackSnapshot snapshot) {
+        if (offerSnapshot != snapshot) {
+            automaticOffers = snapshot.data().ascensionOffers().values().stream()
+                        .filter(AscensionOfferDefinition::enabled)
+                        .filter(WorldAwakenedAscensionService::hasExplicitAutomaticAvailability)
+                        .sorted(OFFER_PRIORITY)
+                        .toList();
+            offerSnapshot = snapshot;
+        }
+        return automaticOffers;
+    }
+
+    /** Resolve the same frozen choices as reconciliation, without changing any offer state. */
+    public List<Component> claimedNames(ServerPlayer player) {
+        var state = playerState(player.level(), player);
+        var snapshot = datapackService.currentSnapshot();
+        List<Component> names = new ArrayList<>();
+        for (Identifier id : state.chosenAscensionRewards()) {
+            var reward = resolveRewardDefinition(snapshot, state, id);
+            if (reward == null) {
+                names.add(Component.translatable("worldawakened.journal.missing"));
+                continue;
+            }
+            Component name = AscensionPresentation.component(reward.displayName(), AscensionPresentation.readable(id.toString()));
+            var live = resolveRewardSuppression(snapshot, state, id).liveState();
+            if (live == RewardLiveState.SUPPRESSED || live == RewardLiveState.PARTIALLY_SUPPRESSED) {
+                name = Component.translatable(live == RewardLiveState.SUPPRESSED
+                        ? "worldawakened.journal.suppressed" : "worldawakened.journal.partial", name);
+            }
+            names.add(name);
+        }
+        return List.copyOf(names);
+    }
+
+    public int grantEligibleOffersForStageUnlock(ServerLevel level, ServerPlayer player, Identifier stageId) {
         if (!WorldAwakenedFeatureGates.ascensionEnabled()) {
             return 0;
         }
@@ -127,8 +172,10 @@ public final class WorldAwakenedAscensionService {
         LinkedHashSet<ServerPlayer> targets = new LinkedHashSet<>(level.getServer().getPlayerList().getPlayers());
         if (player != null) targets.add(player);
         int granted = 0;
+        var owner = stageService.progressionOwner(player);
         for (ServerPlayer online : targets) {
-            granted += grantEligibleOffersForPlayer(level, online, stageId.toString(), "stage_unlock:" + stageId);
+            if (!owner.equals(stageService.progressionOwner(online))) continue;
+            granted += grantEligibleOffersForPlayer(online.level(), online, stageId.toString(), "stage_unlock:" + stageId);
         }
         return granted;
     }
@@ -139,11 +186,7 @@ public final class WorldAwakenedAscensionService {
         }
 
         WorldAwakenedDatapackSnapshot snapshot = datapackService.currentSnapshot();
-        List<AscensionOfferDefinition> offers = snapshot.data().ascensionOffers().values().stream()
-                .filter(AscensionOfferDefinition::enabled)
-                .filter(WorldAwakenedAscensionService::hasExplicitAutomaticAvailability)
-                .sorted(OFFER_PRIORITY)
-                .toList();
+        List<AscensionOfferDefinition> offers = automaticOffers(snapshot);
         int granted = 0;
         for (AscensionOfferDefinition offer : offers) {
             // Automatic phase availability has one stable source per offer. This keeps login/reload
@@ -157,13 +200,13 @@ public final class WorldAwakenedAscensionService {
         return granted;
     }
 
-    public GrantResult grantOfferFromRule(ServerLevel level, ServerPlayer player, ResourceLocation offerId, String ruleId) {
+    public GrantResult grantOfferFromRule(ServerLevel level, ServerPlayer player, Identifier offerId, String ruleId) {
         String sourceKey = ruleId == null || ruleId.isBlank() ? offerId.toString() : "rule:" + ruleId;
         String grantSource = ruleId == null || ruleId.isBlank() ? "rule" : "rule:" + ruleId;
         return grantOfferInternal(level, player, offerId, sourceKey, grantSource, false);
     }
 
-    public GrantResult grantOfferFromCommand(ServerLevel level, ServerPlayer player, ResourceLocation offerId) {
+    public GrantResult grantOfferFromCommand(ServerLevel level, ServerPlayer player, Identifier offerId) {
         return grantOfferInternal(level, player, offerId, "command:" + offerId, "command:/wa ascension grant_offer", true);
     }
 
@@ -179,29 +222,47 @@ public final class WorldAwakenedAscensionService {
         WorldAwakenedDatapackSnapshot snapshot = datapackService.currentSnapshot();
         WorldAwakenedAscensionOfferRuntime runtime = active.get();
         AscensionOfferDefinition offer = snapshot.data().ascensionOffers().get(runtime.offerId());
-        if (offer == null) {
+        if (offer == null || !offer.enabled()) {
             return Optional.empty();
         }
 
-        List<RewardChoiceView> choices = new ArrayList<>();
-        for (ResourceLocation rewardId : runtime.candidateRewards()) {
-            AscensionRewardDefinition reward = resolveRewardDefinition(snapshot, playerState(level, player), rewardId);
-            if (reward == null) {
-                continue;
-            }
-            choices.add(new RewardChoiceView(
-                    reward.id(),
-                    displayText(reward.displayName(), reward.id().toString()),
-                    reward.description().map(value -> displayText(value, "")).orElse(""),
-                    reward.rarity().orElse("")));
+        Map<Identifier, AscensionRewardDefinition> frozen = new LinkedHashMap<>();
+        for (var resolved : runtime.resolvedChoices()) {
+            frozen.putIfAbsent(resolved.rewardId(), resolved.definition());
         }
+        List<Choice> choices = new ArrayList<>();
+        for (Identifier rewardId : runtime.candidateRewards()) {
+            AscensionRewardDefinition reward = frozen.getOrDefault(rewardId, snapshot.data().ascensionRewards().get(rewardId));
+            if (reward != null && reward.enabled()) {
+                choices.add(AscensionPresentation.choice(reward, snapshot.data().rarities()));
+            }
+        }
+        if (choices.isEmpty()) return Optional.empty();
 
-        return Optional.of(new OpenOfferView(
+        long revision = ++nextRevision;
+        screens.put(player, new ScreenSession(revision, snapshot.generation(), runtime));
+        return Optional.of(new OpenOfferView(runtime.offerId(), new WorldAwakenedOpenAscensionOfferPayload(
                 runtime.instanceId(),
-                runtime.offerId(),
-                displayText(offer.displayName(), offer.id().toString()),
-                offer.description().map(value -> displayText(value, "")).orElse(""),
-                List.copyOf(choices)));
+                AscensionPresentation.component(offer.displayName(), AscensionPresentation.readable(offer.id().getPath())),
+                offer.description().map(value -> AscensionPresentation.component(value, "")).orElse(Component.empty()),
+                offer.theme().map(Identifier::toString).orElse(""),
+                WorldAwakenedConfigService.settings().ascensionTheme(),
+                choices, revision)));
+    }
+
+    /** A delayed click must never apply a different definition or a subsequently reopened instance. */
+    public ChooseResult chooseFromScreen(ServerPlayer player, String instanceId, Identifier rewardId, long revision) {
+        ScreenSession screen = screens.get(player);
+        if (screen == null || revision != screen.revision() || !screen.runtime().instanceId().equals(instanceId)) {
+            return new ChooseResult(ChooseStatus.REJECTED, "view_expired");
+        }
+        if (screen.generation() != datapackService.currentSnapshot().generation()) {
+            return new ChooseResult(ChooseStatus.REJECTED, "view_expired");
+        }
+        if (activePendingOffer(player.level(), player).orElse(null) != screen.runtime()) {
+            return new ChooseResult(ChooseStatus.REJECTED, "pending_instance_missing_or_stale");
+        }
+        return chooseReward(player.level(), player, instanceId, rewardId, "packet");
     }
 
     public Optional<WorldAwakenedAscensionOfferRuntime> activePendingOffer(ServerLevel level, ServerPlayer player) {
@@ -231,7 +292,7 @@ public final class WorldAwakenedAscensionService {
     public Optional<WorldAwakenedAscensionOfferRuntime> findPendingByOfferId(
             ServerLevel level,
             ServerPlayer player,
-            ResourceLocation offerId) {
+            Identifier offerId) {
         if (player == null) {
             return Optional.empty();
         }
@@ -241,7 +302,7 @@ public final class WorldAwakenedAscensionService {
                 .findFirst();
     }
 
-    public RevokeSummary revokeReward(ServerLevel level, ServerPlayer player, ResourceLocation rewardId) {
+    public RevokeSummary revokeReward(ServerLevel level, ServerPlayer player, Identifier rewardId) {
         if (player == null || rewardId == null) {
             return new RevokeSummary(0, false);
         }
@@ -250,6 +311,7 @@ public final class WorldAwakenedAscensionService {
         if (!summary.changed()) {
             return new RevokeSummary(0, false);
         }
+        PlayerJourney.changed(player);
         reconcilePlayerRewards(level, player, "ascension_revoke");
         return new RevokeSummary(summary.reopenedOffers(), summary.removedLooseRewardOnly());
     }
@@ -263,6 +325,7 @@ public final class WorldAwakenedAscensionService {
         if (!result.changed()) {
             return false;
         }
+        PlayerJourney.changed(player);
         reconcilePlayerRewards(level, player, "ascension_reopen");
         return true;
     }
@@ -276,6 +339,7 @@ public final class WorldAwakenedAscensionService {
         if (!result.changed()) {
             return false;
         }
+        PlayerJourney.changed(player);
         reconcilePlayerRewards(level, player, "ascension_clear_instance");
         return true;
     }
@@ -287,6 +351,7 @@ public final class WorldAwakenedAscensionService {
         WorldAwakenedPlayerProgressionSavedData.PlayerStageState state = playerState(level, player);
         WorldAwakenedAscensionStateEditor.ResetSummary summary = WorldAwakenedAscensionStateEditor.resetAll(state);
         if (summary.totalCleared() > 0) {
+            PlayerJourney.changed(player);
             reconcilePlayerRewards(level, player, "ascension_reset_all");
         }
         return new ResetSummary(
@@ -296,7 +361,7 @@ public final class WorldAwakenedAscensionService {
                 summary.forfeitedRewards());
     }
 
-    public SuppressionMutationResult suppressReward(ServerLevel level, ServerPlayer player, ResourceLocation rewardId) {
+    public SuppressionMutationResult suppressReward(ServerLevel level, ServerPlayer player, Identifier rewardId) {
         if (player == null || rewardId == null) {
             return new SuppressionMutationResult(false, "invalid_request", WorldAwakenedDiagnosticCodes.ASC_SUPPRESSION_TARGET_UNKNOWN, rewardId, Set.of());
         }
@@ -329,7 +394,7 @@ public final class WorldAwakenedAscensionService {
                 Set.of());
     }
 
-    public SuppressionMutationResult unsuppressReward(ServerLevel level, ServerPlayer player, ResourceLocation rewardId) {
+    public SuppressionMutationResult unsuppressReward(ServerLevel level, ServerPlayer player, Identifier rewardId) {
         if (player == null || rewardId == null) {
             return new SuppressionMutationResult(false, "invalid_request", WorldAwakenedDiagnosticCodes.ASC_SUPPRESSION_TARGET_UNKNOWN, rewardId, Set.of());
         }
@@ -364,7 +429,7 @@ public final class WorldAwakenedAscensionService {
     public SuppressionMutationResult suppressComponent(
             ServerLevel level,
             ServerPlayer player,
-            ResourceLocation rewardId,
+            Identifier rewardId,
             String requestedComponentKey) {
         return mutateComponentSuppression(level, player, rewardId, requestedComponentKey, true);
     }
@@ -372,7 +437,7 @@ public final class WorldAwakenedAscensionService {
     public SuppressionMutationResult unsuppressComponent(
             ServerLevel level,
             ServerPlayer player,
-            ResourceLocation rewardId,
+            Identifier rewardId,
             String requestedComponentKey) {
         return mutateComponentSuppression(level, player, rewardId, requestedComponentKey, false);
     }
@@ -380,7 +445,7 @@ public final class WorldAwakenedAscensionService {
     public RewardSuppressionView inspectRewardSuppression(
             ServerLevel level,
             ServerPlayer player,
-            ResourceLocation rewardId) {
+            Identifier rewardId) {
         if (player == null || rewardId == null) {
             return RewardSuppressionView.unknown(rewardId);
         }
@@ -389,7 +454,7 @@ public final class WorldAwakenedAscensionService {
         return resolveRewardSuppression(snapshot, state, rewardId);
     }
 
-    public List<String> suppressibleComponentKeys(ServerLevel level, ServerPlayer player, ResourceLocation rewardId) {
+    public List<String> suppressibleComponentKeys(ServerLevel level, ServerPlayer player, Identifier rewardId) {
         if (player == null || rewardId == null) {
             return List.of();
         }
@@ -409,7 +474,7 @@ public final class WorldAwakenedAscensionService {
                 .toList();
     }
 
-    public List<String> suppressedComponentKeys(ServerLevel level, ServerPlayer player, ResourceLocation rewardId) {
+    public List<String> suppressedComponentKeys(ServerLevel level, ServerPlayer player, Identifier rewardId) {
         if (player == null || rewardId == null) {
             return List.of();
         }
@@ -420,13 +485,17 @@ public final class WorldAwakenedAscensionService {
     }
 
     public void reconcilePlayerRewards(ServerLevel level, ServerPlayer player, String reason) {
-        if (player == null || !WorldAwakenedFeatureGates.ascensionEnabled()) {
+        if (player == null) return;
+        if (!WorldAwakenedFeatureGates.ascensionEnabled() || !WorldAwakenedFeatureGates.modEnabled()) {
+            rewardEffects.clear(player);
+            player.setHealth(Math.min(player.getHealth(), player.getMaxHealth()));
+            WorldAwakenedOwnedCarrierService.syncOwnedCarriers(player);
             return;
         }
         WorldAwakenedDatapackSnapshot snapshot = datapackService.currentSnapshot();
         WorldAwakenedPlayerProgressionSavedData.PlayerStageState state = playerState(level, player);
         rewardEffects.clear(player);
-        for (ResourceLocation rewardId : state.chosenAscensionRewards()) {
+        for (Identifier rewardId : state.chosenAscensionRewards()) {
             AscensionRewardDefinition reward = resolveRewardDefinition(snapshot, state, rewardId);
             if (reward == null) {
                 if (state.suppressedAscensionRewards().contains(rewardId)
@@ -436,14 +505,14 @@ public final class WorldAwakenedAscensionService {
                             WorldAwakenedLogCategory.PIPELINE,
                             "Suppressed ascension reference missing definition: code={} player={} reward={}",
                             WorldAwakenedDiagnosticCodes.ASC_SUPPRESSED_DEFINITION_MISSING,
-                            player.getGameProfile().getName(),
+                            player.getGameProfile().name(),
                             rewardId);
                 }
                 WorldAwakenedLog.warn(
                         LOGGER,
                         WorldAwakenedLogCategory.DATA_LOAD,
                         "Chosen ascension reward definition missing: player={} reward={}",
-                        player.getGameProfile().getName(),
+                        player.getGameProfile().name(),
                         rewardId);
                 continue;
             }
@@ -454,7 +523,7 @@ public final class WorldAwakenedAscensionService {
                         WorldAwakenedLogCategory.PIPELINE,
                         "Suppressed ascension component key missing from definition: code={} player={} reward={} component_keys={}",
                         WorldAwakenedDiagnosticCodes.ASC_SUPPRESSED_DEFINITION_MISSING,
-                        player.getGameProfile().getName(),
+                        player.getGameProfile().name(),
                         rewardId,
                         suppressionView.missingSuppressedComponentKeys());
             }
@@ -469,25 +538,27 @@ public final class WorldAwakenedAscensionService {
                         WorldAwakenedLogCategory.PIPELINE,
                         "Skipped ascension reward due invalid suppression state: code={} player={} reward={} detail={}",
                         suppressionView.rejectionCode(),
-                        player.getGameProfile().getName(),
+                        player.getGameProfile().name(),
                         rewardId,
                         suppressionView.rejectionDetail());
                 effectiveSuppressedComponentKeys = Set.of();
             }
             rewardEffects.apply(player, reward, effectiveSuppressedComponentKeys);
         }
+        // Clamp once, after all max-health modifiers have been restored.
+        player.setHealth(Math.min(player.getHealth(), player.getMaxHealth()));
         WorldAwakenedOwnedCarrierService.syncOwnedCarriers(player);
         WorldAwakenedLog.debug(
                 LOGGER,
                 WorldAwakenedLogCategory.PIPELINE,
                 "Reconciled ascension rewards for {} reason={} chosen={} suppressed_rewards={}",
-                player.getGameProfile().getName(),
+                player.getGameProfile().name(),
                 reason,
                 state.chosenAscensionRewards().size(),
                 state.suppressedAscensionRewards().size());
     }
 
-    public ChooseResult chooseReward(ServerLevel level, ServerPlayer player, String instanceId, ResourceLocation rewardId, String source) {
+    public ChooseResult chooseReward(ServerLevel level, ServerPlayer player, String instanceId, Identifier rewardId, String source) {
         if (player == null || instanceId == null || instanceId.isBlank() || rewardId == null) {
             return new ChooseResult(ChooseStatus.REJECTED, "invalid_request");
         }
@@ -497,7 +568,7 @@ public final class WorldAwakenedAscensionService {
 
         WorldAwakenedPlayerProgressionSavedData.PlayerStageState state = playerState(level, player);
         WorldAwakenedAscensionOfferRuntime runtime = state.pendingAscensionOfferInstances().get(instanceId);
-        if (runtime == null) {
+        if (runtime == null || runtime.resolved() || state.resolvedAscensionOfferInstances().containsKey(instanceId)) {
             return new ChooseResult(ChooseStatus.REJECTED, "pending_instance_missing_or_stale");
         }
         if (!runtime.candidateRewards().contains(rewardId)) {
@@ -506,8 +577,9 @@ public final class WorldAwakenedAscensionService {
 
         WorldAwakenedDatapackSnapshot snapshot = datapackService.currentSnapshot();
         AscensionOfferDefinition offer = snapshot.data().ascensionOffers().get(runtime.offerId());
-        AscensionRewardDefinition reward = resolveRewardDefinition(snapshot, state, rewardId);
-        if (offer == null || reward == null || !reward.enabled()) {
+        AscensionRewardDefinition reward = runtime.resolvedChoice(rewardId)
+                .orElse(snapshot.data().ascensionRewards().get(rewardId));
+        if (offer == null || !offer.enabled() || reward == null || !reward.enabled()) {
             return new ChooseResult(ChooseStatus.REJECTED, "offer_or_reward_missing");
         }
         if (!rewardStillEligible(level, player, offer, reward, state, snapshot.data().ascensionRewards())) {
@@ -515,12 +587,13 @@ public final class WorldAwakenedAscensionService {
         }
         snapshot = datapackService.pinSnapshot(snapshot, "ascension.choose_reward");
 
-        Set<ResourceLocation> forfeitedRewards = runtime.candidateRewards().stream()
+        Set<Identifier> forfeitedRewards = runtime.candidateRewards().stream()
                 .filter(candidate -> !candidate.equals(rewardId))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         long now = System.currentTimeMillis();
 
         state.pendingAscensionOfferInstances().remove(instanceId);
+        PlayerJourney.changed(player);
         state.resolvedAscensionOfferInstances().put(instanceId, runtime.resolve(rewardId, now));
         state.chosenAscensionRewards().add(rewardId);
         state.forfeitedAscensionRewards().addAll(forfeitedRewards);
@@ -531,19 +604,21 @@ public final class WorldAwakenedAscensionService {
         state.markDirty();
 
         reconcilePlayerRewards(level, player, "ascension_choose");
-        player.sendSystemMessage(Component.literal("You chose ")
-                .append(displayComponent(reward.displayName(), player.serverLevel(), reward.id().toString()).withStyle(ChatFormatting.AQUA)));
+        screens.remove(player);
+        player.sendSystemMessage(Component.translatable("worldawakened.ascension.chosen",
+                AscensionPresentation.component(reward.displayName(), AscensionPresentation.readable(reward.id().getPath()))
+                        .copy().withStyle(ChatFormatting.AQUA)));
 
         Optional<WorldAwakenedAscensionOfferRuntime> nextPending = activePendingRuntime(state);
         if (nextPending.isPresent() && WorldAwakenedCommonConfig.REMIND_PENDING_OFFERS.get()) {
-            notifyOfferAvailable(player, nextPending.get().offerId(), true, snapshot);
+            notifyOfferAvailable(player, nextPending.get().offerId(), false, snapshot);
         }
 
         WorldAwakenedLog.debug(
                 LOGGER,
                 WorldAwakenedLogCategory.PIPELINE,
                 "Accepted ascension choice player={} instance={} reward={} source={}",
-                player.getGameProfile().getName(),
+                player.getGameProfile().name(),
                 instanceId,
                 rewardId,
                 source);
@@ -553,7 +628,7 @@ public final class WorldAwakenedAscensionService {
     private SuppressionMutationResult mutateComponentSuppression(
             ServerLevel level,
             ServerPlayer player,
-            ResourceLocation rewardId,
+            Identifier rewardId,
             String requestedComponentKey,
             boolean suppress) {
         if (player == null || rewardId == null || requestedComponentKey == null || requestedComponentKey.isBlank()) {
@@ -714,7 +789,7 @@ public final class WorldAwakenedAscensionService {
     private RewardSuppressionView resolveRewardSuppression(
             WorldAwakenedDatapackSnapshot snapshot,
             WorldAwakenedPlayerProgressionSavedData.PlayerStageState state,
-            ResourceLocation rewardId) {
+            Identifier rewardId) {
         boolean owned = state.chosenAscensionRewards().contains(rewardId);
         Set<String> configuredSuppressedComponentKeys = new LinkedHashSet<>(
                 state.suppressedAscensionComponentsByReward().getOrDefault(rewardId, Set.of()));
@@ -884,14 +959,14 @@ public final class WorldAwakenedAscensionService {
         return List.copyOf(entries);
     }
 
-    private static String componentTimestampTarget(ResourceLocation rewardId, String componentKey) {
+    private static String componentTimestampTarget(Identifier rewardId, String componentKey) {
         return "component|" + rewardId + "|" + componentKey;
     }
 
     private GrantResult grantOfferInternal(
             ServerLevel level,
             ServerPlayer player,
-            ResourceLocation offerId,
+            Identifier offerId,
             String sourceProgressionKey,
             String grantSource,
             boolean bypassEligibility) {
@@ -940,6 +1015,7 @@ public final class WorldAwakenedAscensionService {
                 System.currentTimeMillis(),
                 selection.candidates(), selection.resolvedChoices());
         state.pendingAscensionOfferInstances().put(instanceId, runtime);
+        PlayerJourney.changed(player);
         refreshSummarySets(state);
         state.markDirty();
 
@@ -953,7 +1029,7 @@ public final class WorldAwakenedAscensionService {
                 "Granted ascension offer {} instance={} to {} source={} reason={}",
                 offerId,
                 instanceId,
-                player.getGameProfile().getName(),
+                player.getGameProfile().name(),
                 grantSource,
                 selection.detail());
         return new GrantResult(offerId, instanceId, GrantStatus.GRANTED, selection.detail());
@@ -969,14 +1045,14 @@ public final class WorldAwakenedAscensionService {
 
     static boolean hasOfferInstance(
             WorldAwakenedPlayerProgressionSavedData.PlayerStageState state,
-            ResourceLocation offerId) {
+            Identifier offerId) {
         return state.pendingAscensionOfferInstances().values().stream().anyMatch(runtime -> runtime.offerId().equals(offerId))
                 || state.resolvedAscensionOfferInstances().values().stream().anyMatch(runtime -> runtime.offerId().equals(offerId));
     }
 
     private static String existingOfferInstanceId(
             WorldAwakenedPlayerProgressionSavedData.PlayerStageState state,
-            ResourceLocation offerId) {
+            Identifier offerId) {
         return state.pendingAscensionOfferInstances().values().stream()
                 .filter(runtime -> runtime.offerId().equals(offerId))
                 .map(WorldAwakenedAscensionOfferRuntime::instanceId)
@@ -988,9 +1064,16 @@ public final class WorldAwakenedAscensionService {
                         .orElse(""));
     }
 
+    void remindPendingOnLogin(ServerPlayer player) {
+        if (!WorldAwakenedFeatureGates.ascensionEnabled() || !WorldAwakenedCommonConfig.REMIND_PENDING_OFFERS.get()) return;
+        WorldAwakenedPlayerProgressionSavedData.get(player.level()).getIfPresent(player.getUUID())
+                .flatMap(WorldAwakenedAscensionService::activePendingRuntime)
+                .ifPresent(runtime -> notifyOfferAvailable(player, runtime.offerId(), false, datapackService.currentSnapshot()));
+    }
+
     private void notifyOfferAvailable(
             ServerPlayer player,
-            ResourceLocation offerId,
+            Identifier offerId,
             boolean queued,
             WorldAwakenedDatapackSnapshot pinnedSnapshot) {
         if (!WorldAwakenedCommonConfig.SHOW_ASCENSION_NOTIFICATIONS.get()) {
@@ -998,18 +1081,11 @@ public final class WorldAwakenedAscensionService {
         }
         WorldAwakenedDatapackSnapshot snapshot = datapackService.pinSnapshot(pinnedSnapshot, "ascension.notify_offer");
         AscensionOfferDefinition offer = snapshot.data().ascensionOffers().get(offerId);
-        MutableComponent offerTitle = offer == null
-                ? Component.literal(offerId.toString())
-                : displayComponent(offer.displayName(), player.serverLevel(), offer.id().toString());
-        MutableComponent message = Component.literal(queued ? "Queued ascension offer available: " : "Ascension offer available: ")
-                .append(offerTitle.withStyle(ChatFormatting.AQUA))
-                .append(Component.literal(" "))
-                .append(Component.literal("[Open]").withStyle(Style.EMPTY
-                        .withColor(ChatFormatting.GOLD)
-                        .withUnderlined(true)
-                        .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("Open this offer")))
-                        .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/wa ascension open"))));
-        player.sendSystemMessage(message);
+        if (offer == null || !offer.enabled()) return;
+        WorldAwakenedNetwork.sendAscensionNotice(player, new WorldAwakenedAscensionNoticePayload(
+                AscensionPresentation.component(offer.displayName(), AscensionPresentation.readable(offerId.getPath())),
+                offer.theme().map(Identifier::toString).orElse(""),
+                WorldAwakenedConfigService.settings().ascensionTheme(), queued));
     }
 
     private CandidateSelection selectCandidates(
@@ -1023,7 +1099,7 @@ public final class WorldAwakenedAscensionService {
         if (generated.isPresent()) {
             return generated.get();
         }
-        Map<ResourceLocation, AscensionRewardDefinition> rewardDefinitions = snapshot.data().ascensionRewards();
+        Map<Identifier, AscensionRewardDefinition> rewardDefinitions = snapshot.data().ascensionRewards();
         List<AscensionRewardDefinition> pool = resolveOfferPool(offer, rewardDefinitions);
         if (pool.isEmpty()) {
             return new CandidateSelection(List.of(), List.of(), "no_reward_pool");
@@ -1040,7 +1116,7 @@ public final class WorldAwakenedAscensionService {
         }
 
         int choiceCount = Math.max(1, offer.choiceCount());
-        List<ResourceLocation> selected = switch (offer.offerMode()) {
+        List<Identifier> selected = switch (offer.offerMode()) {
             case EXPLICIT_LIST -> eligible.stream()
                     .limit(choiceCount)
                     .map(AscensionRewardDefinition::id)
@@ -1077,16 +1153,24 @@ public final class WorldAwakenedAscensionService {
             return Optional.empty();
         }
 
+        return Optional.of(generateChoices(pool, snapshot.data().configuredEffects(), snapshot.data().rarities(),
+                instanceId, offer.choiceCount(), WorldAwakenedConfigService.settings().maximumGeneratedAscensionNameDescriptors()));
+    }
+
+    // Shared by grants and isolated editor previews. This step has no player or save access.
+    static CandidateSelection generateChoices(EffectGenerationPoolDefinition pool,
+            Map<Identifier, ConfiguredEffectDefinition> definitions, Map<Identifier, RarityDefinition> rarities,
+            String instanceId, int choiceCount, int maximumNameDescriptors) {
         List<WorldAwakenedEffectCandidate> candidates = new ArrayList<>();
-        for (ResourceLocation effectId : pool.configuredEffects()) {
-            ConfiguredEffectDefinition effect = snapshot.data().configuredEffects().get(effectId);
+        for (Identifier effectId : pool.configuredEffects()) {
+            ConfiguredEffectDefinition effect = definitions.get(effectId);
             if (effect == null || !effect.enabled() || effect.scope() != WorldAwakenedEffectScope.ASCENSION) continue;
             candidates.add(new WorldAwakenedEffectCandidate(
                     effect.id(), effect.effectType(), effect.parameters(), effect.power(), effect.nameDescriptor(), effect.selectionWeight(),
                     effect.allowRepeat(), Set.copyOf(effect.excludes())));
         }
         if (candidates.isEmpty()) {
-            return Optional.of(new CandidateSelection(List.of(), List.of(), "no_generated_effect_candidates"));
+            return new CandidateSelection(List.of(), List.of(), "no_generated_effect_candidates");
         }
 
         Map<Integer, Integer> sizes = new LinkedHashMap<>();
@@ -1094,24 +1178,23 @@ public final class WorldAwakenedAscensionService {
             sizes.put(size.size(), size.weight());
         }
         List<WorldAwakenedAscensionOfferRuntime.ResolvedChoice> resolvedChoices = new ArrayList<>();
-        List<ResourceLocation> candidateIds = new ArrayList<>();
-        for (int index = 0; index < Math.max(1, offer.choiceCount()); index++) {
+        List<Identifier> candidateIds = new ArrayList<>();
+        for (int index = 0; index < Math.max(1, choiceCount); index++) {
             String choiceSeed = instanceId + ":" + index;
             Optional<WorldAwakenedGeneratedResult> result = WorldAwakenedEffectGenerationService.generate(
-                    choiceSeed, candidates, WorldAwakenedGenerationSpec.generated(sizes), snapshot.data().rarities(), seed(choiceSeed));
+                    choiceSeed, candidates, WorldAwakenedGenerationSpec.generated(sizes), rarities, seed(choiceSeed));
             if (result.isEmpty()) continue;
-            ResourceLocation rewardId = ResourceLocation.fromNamespaceAndPath(
+            Identifier rewardId = Identifier.fromNamespaceAndPath(
                     WorldAwakenedConstants.MOD_ID, "generated/" + instanceId + "/" + index);
-            AscensionRewardDefinition reward = generatedRewardDefinition(
-                    rewardId, result.get(), WorldAwakenedConfigService.settings().maximumGeneratedAscensionNameDescriptors());
+            AscensionRewardDefinition reward = generatedRewardDefinition(rewardId, result.get(), maximumNameDescriptors);
             candidateIds.add(rewardId);
             resolvedChoices.add(new WorldAwakenedAscensionOfferRuntime.ResolvedChoice(rewardId, reward));
         }
-        return Optional.of(new CandidateSelection(
-                List.copyOf(candidateIds), List.copyOf(resolvedChoices), "generated_count=" + candidateIds.size()));
+        return new CandidateSelection(
+                List.copyOf(candidateIds), List.copyOf(resolvedChoices), "generated_count=" + candidateIds.size());
     }
 
-    private static boolean chooseGeneratedSource(EffectGenerationPoolDefinition pool, String instanceId) {
+    static boolean chooseGeneratedSource(EffectGenerationPoolDefinition pool, String instanceId) {
         int curated = Math.max(0, pool.curatedSourceWeight());
         int generated = Math.max(0, pool.generatedSourceWeight());
         if (generated <= 0) return false;
@@ -1120,13 +1203,13 @@ public final class WorldAwakenedAscensionService {
     }
 
     static AscensionRewardDefinition generatedRewardDefinition(
-            ResourceLocation rewardId, WorldAwakenedGeneratedResult result, int maximumNameDescriptors) {
+            Identifier rewardId, WorldAwakenedGeneratedResult result, int maximumNameDescriptors) {
         List<AscensionComponentDefinition> components = result.effects().stream()
                 .map(effect -> new AscensionComponentDefinition(
                         effect.effectType(), true, 0, effect.parameters(), List.of(), List.of(), List.of(),
                         false, Optional.empty(), AscensionComponentSuppressionPolicy.REWARD_ONLY))
                 .toList();
-        String rarity = result.rarityId().map(ResourceLocation::toString).orElse("generated");
+        Optional<String> rarity = result.rarityId().map(Identifier::toString);
         List<String> descriptors = WorldAwakenedGeneratedNameResolver.resolve(result.effects().stream()
                 .map(effect -> new WorldAwakenedGeneratedNameResolver.DescriptorCandidate(
                         effect.configuredEffectId(), effect.power(), effect.nameDescriptor()))
@@ -1138,11 +1221,20 @@ public final class WorldAwakenedAscensionService {
                 true,
                 components,
                 new AscensionRewardDefinition.RewardPresentation(
-                        new JsonPrimitive(generatedName.isBlank() ? "Generated Ascension" : generatedName),
-                        Optional.of(new JsonPrimitive("A generated permanent adaptation.")),
-                        Optional.empty(), Optional.of(rarity), List.of("generated"), Optional.empty()),
+                        generatedName.isBlank()
+                                ? generatedText("worldawakened.ascension.generated", "Generated Ascension")
+                                : new JsonPrimitive(generatedName),
+                        Optional.of(generatedText("worldawakened.ascension.generated.desc", "A generated permanent adaptation.")),
+                        Optional.empty(), rarity, List.of("generated"), Optional.empty()),
                 new AscensionRewardDefinition.RewardWeights(Optional.empty(), Optional.empty()),
                 new AscensionRewardDefinition.RewardConstraints(Optional.empty(), List.of(), List.of(), List.of(), 1));
+    }
+
+    private static JsonObject generatedText(String key, String fallback) {
+        JsonObject text = new JsonObject();
+        text.addProperty("translate", key);
+        text.addProperty("fallback", fallback);
+        return text;
     }
 
     private boolean offerEligibleForGrant(
@@ -1166,7 +1258,7 @@ public final class WorldAwakenedAscensionService {
             AscensionOfferDefinition offer,
             AscensionRewardDefinition reward,
             WorldAwakenedPlayerProgressionSavedData.PlayerStageState state,
-            Map<ResourceLocation, AscensionRewardDefinition> rewardDefinitions) {
+            Map<Identifier, AscensionRewardDefinition> rewardDefinitions) {
         if (!reward.enabled()) {
             return false;
         }
@@ -1176,7 +1268,7 @@ public final class WorldAwakenedAscensionService {
 
         if (reward.uniqueGroup().isPresent()) {
             String uniqueGroup = reward.uniqueGroup().get();
-            for (ResourceLocation chosenRewardId : state.chosenAscensionRewards()) {
+            for (Identifier chosenRewardId : state.chosenAscensionRewards()) {
                 AscensionRewardDefinition chosen = resolveStoredRewardDefinition(state, rewardDefinitions, chosenRewardId);
                 if (chosen != null && chosen.uniqueGroup().isPresent() && uniqueGroup.equals(chosen.uniqueGroup().get())) {
                     return false;
@@ -1211,8 +1303,8 @@ public final class WorldAwakenedAscensionService {
 
     private static AscensionRewardDefinition resolveStoredRewardDefinition(
             WorldAwakenedPlayerProgressionSavedData.PlayerStageState state,
-            Map<ResourceLocation, AscensionRewardDefinition> rewardDefinitions,
-            ResourceLocation rewardId) {
+            Map<Identifier, AscensionRewardDefinition> rewardDefinitions,
+            Identifier rewardId) {
         for (WorldAwakenedAscensionOfferRuntime runtime : state.pendingAscensionOfferInstances().values()) {
             Optional<AscensionRewardDefinition> resolved = runtime.resolvedChoice(rewardId);
             if (resolved.isPresent()) return resolved.get();
@@ -1226,7 +1318,7 @@ public final class WorldAwakenedAscensionService {
 
     static boolean rewardBlockedByOfferReusePolicy(
             AscensionOfferDefinition offer,
-            ResourceLocation rewardId,
+            Identifier rewardId,
             WorldAwakenedPlayerProgressionSavedData.PlayerStageState state) {
         if (offer.rewardRepeatPolicy() != AscensionRewardRepeatPolicy.ALLOW_ALL
                 && state.chosenAscensionRewards().contains(rewardId)) {
@@ -1242,14 +1334,14 @@ public final class WorldAwakenedAscensionService {
     private boolean evaluateConditions(
             ServerLevel level,
             ServerPlayer player,
-            ResourceLocation objectId,
+            Identifier objectId,
             String scope,
             List<JsonElement> conditions,
             WorldAwakenedPlayerProgressionSavedData.PlayerStageState state,
             boolean applyChance) {
         RuleDefinition synthetic = new RuleDefinition(
                 1,
-                ResourceLocation.fromNamespaceAndPath(WorldAwakenedConstants.MOD_ID, "ascension/" + scope + "/" + objectId.getPath()),
+                Identifier.fromNamespaceAndPath(WorldAwakenedConstants.MOD_ID, "ascension/" + scope + "/" + objectId.getPath()),
                 true,
                 0,
                 conditions,
@@ -1277,24 +1369,22 @@ public final class WorldAwakenedAscensionService {
             ServerLevel level,
             ServerPlayer player,
             WorldAwakenedPlayerProgressionSavedData.PlayerStageState state) {
-        Set<ResourceLocation> pendingOfferDefinitions = state.pendingAscensionOfferInstances().values().stream()
+        Set<Identifier> pendingOfferDefinitions = state.pendingAscensionOfferInstances().values().stream()
                 .map(WorldAwakenedAscensionOfferRuntime::offerId)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
 
-        Optional<ResourceLocation> biomeId = Optional.empty();
+        Optional<Identifier> biomeId = Optional.empty();
         OptionalDouble localDifficulty = OptionalDouble.empty();
         OptionalDouble distance = OptionalDouble.empty();
         if (player != null) {
             BlockPos pos = player.blockPosition();
             Optional<ResourceKey<Biome>> key = level.getBiome(pos).unwrapKey();
-            biomeId = key.map(ResourceKey::location);
+            biomeId = key.map(ResourceKey::identifier);
             localDifficulty = OptionalDouble.of(level.getCurrentDifficultyAt(pos).getEffectiveDifficulty());
-            distance = OptionalDouble.of(player.position().distanceTo(Vec3.atCenterOf(level.getSharedSpawnPos())));
+            distance = OptionalDouble.of(player.position().distanceTo(Vec3.atCenterOf(level.getRespawnData().pos())));
         }
 
-        Set<String> loadedMods = ModList.get().getMods().stream()
-                .map(mod -> mod.getModId().toLowerCase(Locale.ROOT))
-                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Set<String> loadedMods = LoadedMods.IDS;
         Map<String, Boolean> toggles = new LinkedHashMap<>();
         toggles.put("general.enable_mod", WorldAwakenedCommonConfig.ENABLE_MOD.get());
         toggles.put("general.debug_logging", WorldAwakenedCommonConfig.DEBUG_LOGGING.get());
@@ -1304,8 +1394,8 @@ public final class WorldAwakenedAscensionService {
         toggles.put("compat.apotheosis.allow_world_tier_conditions", WorldAwakenedCommonConfig.ALLOW_WORLD_TIER_CONDITIONS.get());
         toggles.put("compat.apotheosis.allow_world_tier_stage_unlocks", WorldAwakenedCommonConfig.ALLOW_WORLD_TIER_STAGE_UNLOCKS.get());
 
-        Set<ResourceLocation> worldStages = stageService.getUnlockedStages(level);
-        Set<ResourceLocation> playerStages = stageService.getUnlockedStages(level, player);
+        Set<Identifier> worldStages = stageService.getUnlockedStages(level);
+        Set<Identifier> playerStages = stageService.getUnlockedStages(level, player);
         WorldAwakenedCompatibilityService.ApotheosisTierResolution apotheosisTier =
                 compatibilityService.resolveApotheosisWorldTier(
                         level,
@@ -1315,7 +1405,7 @@ public final class WorldAwakenedAscensionService {
         return new WorldAwakenedRuleMatchContext(
                 "ascension",
                 Optional.empty(),
-                level.dimension().location(),
+                level.dimension().identifier(),
                 biomeId,
                 Optional.empty(),
                 Set.of(),
@@ -1325,7 +1415,7 @@ public final class WorldAwakenedAscensionService {
                 false,
                 false,
                 false,
-                OptionalLong.of(Math.max(0L, level.getDayTime() / 24000L)),
+                OptionalLong.of(Math.max(0L, level.getOverworldClockTime() / 24000L)),
                 distance,
                 level.getServer().getPlayerCount(),
                 localDifficulty,
@@ -1352,7 +1442,7 @@ public final class WorldAwakenedAscensionService {
     private boolean evaluateApotheosisTierFilters(
             ServerLevel level,
             ServerPlayer player,
-            ResourceLocation offerId,
+            Identifier offerId,
             Optional<JsonElement> rawFilter) {
         Optional<WorldAwakenedApotheosisTierFilter> filter = WorldAwakenedApotheosisTierFilter.compile(rawFilter);
         if (filter.isEmpty()) {
@@ -1381,12 +1471,12 @@ public final class WorldAwakenedAscensionService {
             return true;
         }
         JsonObject filter = stageFilters.get().getAsJsonObject();
-        Set<ResourceLocation> active = stageService.getActiveStages(level, player);
+        Set<Identifier> active = stageService.getActiveStages(level, player);
         WorldAwakenedStageRegistry registry = stageService.stageRegistry();
 
         if (filter.has("all_of") && filter.get("all_of").isJsonArray()) {
             for (JsonElement entry : filter.getAsJsonArray("all_of")) {
-                ResourceLocation stageId = parseResourceLocation(entry);
+                Identifier stageId = parseIdentifier(entry);
                 if (stageId == null || !hasStage(active, registry, stageId)) {
                     return false;
                 }
@@ -1395,7 +1485,7 @@ public final class WorldAwakenedAscensionService {
         if (filter.has("any_of") && filter.get("any_of").isJsonArray()) {
             boolean any = false;
             for (JsonElement entry : filter.getAsJsonArray("any_of")) {
-                ResourceLocation stageId = parseResourceLocation(entry);
+                Identifier stageId = parseIdentifier(entry);
                 if (stageId != null && hasStage(active, registry, stageId)) {
                     any = true;
                     break;
@@ -1407,7 +1497,7 @@ public final class WorldAwakenedAscensionService {
         }
         if (filter.has("none_of") && filter.get("none_of").isJsonArray()) {
             for (JsonElement entry : filter.getAsJsonArray("none_of")) {
-                ResourceLocation stageId = parseResourceLocation(entry);
+                Identifier stageId = parseIdentifier(entry);
                 if (stageId != null && hasStage(active, registry, stageId)) {
                     return false;
                 }
@@ -1416,11 +1506,11 @@ public final class WorldAwakenedAscensionService {
         return true;
     }
 
-    private List<AscensionRewardDefinition> resolveOfferPool(
+    static List<AscensionRewardDefinition> resolveOfferPool(
             AscensionOfferDefinition offer,
-            Map<ResourceLocation, AscensionRewardDefinition> rewardDefinitions) {
-        LinkedHashMap<ResourceLocation, AscensionRewardDefinition> pool = new LinkedHashMap<>();
-        for (ResourceLocation rewardId : offer.candidateRewards()) {
+            Map<Identifier, AscensionRewardDefinition> rewardDefinitions) {
+        LinkedHashMap<Identifier, AscensionRewardDefinition> pool = new LinkedHashMap<>();
+        for (Identifier rewardId : offer.candidateRewards()) {
             AscensionRewardDefinition reward = rewardDefinitions.get(rewardId);
             if (reward != null && reward.enabled()) {
                 pool.put(reward.id(), reward);
@@ -1445,12 +1535,12 @@ public final class WorldAwakenedAscensionService {
         return List.copyOf(pool.values());
     }
 
-    private static List<ResourceLocation> weightedSample(List<AscensionRewardDefinition> rewards, int count, String seedKey) {
+    static List<Identifier> weightedSample(List<AscensionRewardDefinition> rewards, int count, String seedKey) {
         if (rewards.isEmpty()) {
             return List.of();
         }
         List<AscensionRewardDefinition> pool = new ArrayList<>(rewards);
-        List<ResourceLocation> selected = new ArrayList<>();
+        List<Identifier> selected = new ArrayList<>();
         SplittableRandom random = new SplittableRandom(seed(seedKey));
         while (!pool.isEmpty() && selected.size() < count) {
             double total = 0.0D;
@@ -1483,7 +1573,7 @@ public final class WorldAwakenedAscensionService {
         return seed;
     }
 
-    private static String normalizeSourceKey(ResourceLocation offerId, String sourceProgressionKey) {
+    private static String normalizeSourceKey(Identifier offerId, String sourceProgressionKey) {
         if (sourceProgressionKey == null || sourceProgressionKey.isBlank()) {
             return offerId.toString();
         }
@@ -1497,7 +1587,7 @@ public final class WorldAwakenedAscensionService {
 
     private static Optional<WorldAwakenedAscensionOfferRuntime> findRuntimeByOfferAndSource(
             WorldAwakenedPlayerProgressionSavedData.PlayerStageState state,
-            ResourceLocation offerId,
+            Identifier offerId,
             String sourceKey) {
         return state.pendingAscensionOfferInstances().values().stream()
                 .filter(runtime -> runtime.offerId().equals(offerId) && runtime.sourceKey().equals(sourceKey))
@@ -1526,7 +1616,7 @@ public final class WorldAwakenedAscensionService {
     private static AscensionRewardDefinition resolveRewardDefinition(
             WorldAwakenedDatapackSnapshot snapshot,
             WorldAwakenedPlayerProgressionSavedData.PlayerStageState state,
-            ResourceLocation rewardId) {
+            Identifier rewardId) {
         if (state != null) {
             for (WorldAwakenedAscensionOfferRuntime runtime : state.pendingAscensionOfferInstances().values()) {
                 Optional<AscensionRewardDefinition> resolved = runtime.resolvedChoice(rewardId);
@@ -1548,17 +1638,17 @@ public final class WorldAwakenedAscensionService {
         WorldAwakenedAscensionStateEditor.rebuildSummarySets(state);
     }
 
-    private static ResourceLocation parseResourceLocation(JsonElement element) {
+    private static Identifier parseIdentifier(JsonElement element) {
         if (element == null || !element.isJsonPrimitive()) {
             return null;
         }
         String raw = element.getAsString();
-        ResourceLocation parsed = ResourceLocation.tryParse(raw);
+        Identifier parsed = Identifier.tryParse(raw);
         if (parsed != null) {
             return parsed;
         }
         if (!raw.contains(":")) {
-            return ResourceLocation.tryParse(WorldAwakenedConstants.MOD_ID + ":" + raw);
+            return Identifier.tryParse(WorldAwakenedConstants.MOD_ID + ":" + raw);
         }
         return null;
     }
@@ -1579,81 +1669,30 @@ public final class WorldAwakenedAscensionService {
         }
     }
 
-    private static boolean hasStage(Set<ResourceLocation> activeStages, WorldAwakenedStageRegistry registry, ResourceLocation requested) {
-        Optional<ResourceLocation> canonical = registry.resolveCanonicalId(requested);
+    private static boolean hasStage(Set<Identifier> activeStages, WorldAwakenedStageRegistry registry, Identifier requested) {
+        Optional<Identifier> canonical = registry.resolveCanonicalId(requested);
         if (canonical.isPresent()) {
             return activeStages.contains(canonical.get());
         }
         return activeStages.contains(requested);
     }
 
-    private static String displayText(JsonElement element, String fallback) {
-        if (element == null || element.isJsonNull()) {
-            return fallback;
-        }
-        if (element.isJsonPrimitive()) {
-            String value = element.getAsString();
-            return value.isBlank() ? fallback : value;
-        }
-        if (element.isJsonObject()) {
-            JsonObject object = element.getAsJsonObject();
-            if (object.has("text") && object.get("text").isJsonPrimitive()) {
-                String text = object.getAsJsonPrimitive("text").getAsString();
-                if (!text.isBlank()) {
-                    return text;
-                }
-            }
-            if (object.has("translate") && object.get("translate").isJsonPrimitive()) {
-                String key = object.getAsJsonPrimitive("translate").getAsString();
-                if (!key.isBlank()) {
-                    return key;
-                }
-            }
-        }
-        return fallback.isBlank() ? element.toString() : fallback;
-    }
-
-    private static MutableComponent displayComponent(JsonElement element, ServerLevel level, String fallback) {
-        if (element == null || element.isJsonNull()) {
-            return Component.literal(fallback);
-        }
-        if (element.isJsonPrimitive()) {
-            String value = element.getAsString();
-            return Component.literal(value.isBlank() ? fallback : value);
-        }
-        try {
-            MutableComponent parsed = Component.Serializer.fromJson(element, level.registryAccess());
-            if (parsed != null) {
-                return parsed;
-            }
-        } catch (Exception ignored) {
-        }
-        return Component.literal(displayText(element, fallback));
-    }
-
-    private record CandidateSelection(
-            List<ResourceLocation> candidates,
+    record CandidateSelection(
+            List<Identifier> candidates,
             List<WorldAwakenedAscensionOfferRuntime.ResolvedChoice> resolvedChoices,
             String detail) {
     }
 
-    public record OpenOfferView(
-            String instanceId,
-            ResourceLocation offerId,
-            String title,
-            String description,
-            List<RewardChoiceView> rewards) {
+    private record ScreenSession(long revision, long generation, WorldAwakenedAscensionOfferRuntime runtime) {
     }
 
-    public record RewardChoiceView(
-            ResourceLocation rewardId,
-            String title,
-            String description,
-            String rarity) {
+    public record OpenOfferView(Identifier offerId, WorldAwakenedOpenAscensionOfferPayload payload) {
+        public String instanceId() { return payload.instanceId(); }
+        public String title() { return payload.title(); }
     }
 
     public record GrantResult(
-            ResourceLocation offerId,
+            Identifier offerId,
             String instanceId,
             GrantStatus status,
             String detail) {
@@ -1679,7 +1718,7 @@ public final class WorldAwakenedAscensionService {
             boolean changed,
             String detail,
             String diagnosticCode,
-            ResourceLocation rewardId,
+            Identifier rewardId,
             Set<String> componentKeys) {
     }
 
@@ -1695,7 +1734,7 @@ public final class WorldAwakenedAscensionService {
     }
 
     public record RewardSuppressionView(
-            ResourceLocation rewardId,
+            Identifier rewardId,
             boolean owned,
             boolean rewardSuppressed,
             RewardLiveState liveState,
@@ -1705,7 +1744,7 @@ public final class WorldAwakenedAscensionService {
             String rejectionCode,
             String rejectionDetail,
             boolean groupedSuppressionActive) {
-        static RewardSuppressionView unknown(ResourceLocation rewardId) {
+        static RewardSuppressionView unknown(Identifier rewardId) {
             return new RewardSuppressionView(
                     rewardId,
                     false,

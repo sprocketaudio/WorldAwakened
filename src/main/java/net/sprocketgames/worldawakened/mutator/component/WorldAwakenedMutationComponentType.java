@@ -5,12 +5,12 @@ import java.util.Set;
 
 import com.google.gson.JsonObject;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 public record WorldAwakenedMutationComponentType(
-        ResourceLocation id,
+        Identifier id,
         boolean allowDuplicates,
-        Set<ResourceLocation> incompatibleWith,
+        Set<Identifier> incompatibleWith,
         ParameterValidator parameterValidator) {
     @FunctionalInterface
     public interface ParameterValidator {

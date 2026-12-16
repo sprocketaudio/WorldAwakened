@@ -20,6 +20,6 @@ public final class WorldAwakenedOwnedClientVisualCarrierEventHandlers {
 
     private static boolean cameraOwnedByLocalPlayer(ViewportEvent event) {
         Minecraft minecraft = Minecraft.getInstance();
-        return minecraft.player != null && event.getCamera().getEntity() == minecraft.player;
+        return minecraft.player != null && event.getCamera().entity() == minecraft.player;
     }
 }

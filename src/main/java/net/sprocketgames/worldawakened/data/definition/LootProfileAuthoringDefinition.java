@@ -6,15 +6,15 @@ import java.util.Optional;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.codec.WorldAwakenedJsonCodecs;
 
 /** Friendly native-editor metadata which compiles into the canonical loot resolver. */
 public record LootProfileAuthoringDefinition(
         Optional<String> displayName,
         Optional<String> description,
-        List<ResourceLocation> targetEntities,
-        List<ResourceLocation> eligibleDimensions,
+        List<Identifier> targetEntities,
+        List<Identifier> eligibleDimensions,
         double itemChance,
         Optional<LootBonusXpDefinition> bonusXp) {
     public static final LootProfileAuthoringDefinition EMPTY = new LootProfileAuthoringDefinition(

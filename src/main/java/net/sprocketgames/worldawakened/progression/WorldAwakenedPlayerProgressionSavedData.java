@@ -10,20 +10,22 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
 
-import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
+import net.sprocketgames.worldawakened.data.WorldAwakenedNbt;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
+import net.sprocketgames.worldawakened.WorldAwakenedConstants;
 import net.sprocketgames.worldawakened.ascension.WorldAwakenedAscensionOfferRuntime;
 
 public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
-    private static final String DATA_NAME = "worldawakened_player_progression";
-    private static final SavedData.Factory<WorldAwakenedPlayerProgressionSavedData> FACTORY = new SavedData.Factory<>(
+    static final SavedDataType<WorldAwakenedPlayerProgressionSavedData> TYPE = new SavedDataType<>(
+            WorldAwakenedConstants.id("player_progression"),
             WorldAwakenedPlayerProgressionSavedData::new,
-            WorldAwakenedPlayerProgressionSavedData::load);
+            CompoundTag.CODEC.xmap(WorldAwakenedPlayerProgressionSavedData::fromTag, WorldAwakenedPlayerProgressionSavedData::toTag));
     private static final Map<ServerLevel, WorldAwakenedPlayerProgressionSavedData> TRANSIENT_FALLBACK =
             Collections.synchronizedMap(new WeakHashMap<>());
 
@@ -39,7 +41,7 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
                     storageLevel,
                     ignored -> new WorldAwakenedPlayerProgressionSavedData());
         }
-        return storageLevel.getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return storageLevel.getDataStorage().computeIfAbsent(TYPE);
     }
 
     private static ServerLevel canonicalStorageLevel(ServerLevel level) {
@@ -49,18 +51,14 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
         return level;
     }
 
-    private static WorldAwakenedPlayerProgressionSavedData load(CompoundTag tag, HolderLookup.Provider provider) {
-        return fromTag(tag);
-    }
-
     static WorldAwakenedPlayerProgressionSavedData fromTag(CompoundTag tag) {
         WorldAwakenedPlayerProgressionSavedData data = new WorldAwakenedPlayerProgressionSavedData();
-        ListTag players = tag.getList(KEY_PLAYERS, Tag.TAG_COMPOUND);
+        ListTag players = tag.getListOrEmpty(KEY_PLAYERS);
         for (Tag rawEntry : players) {
             if (!(rawEntry instanceof CompoundTag entry)) {
                 continue;
             }
-            String rawUuid = entry.getString(KEY_PLAYER_UUID);
+            String rawUuid = entry.getStringOr(KEY_PLAYER_UUID, "");
             UUID playerId;
             try {
                 playerId = UUID.fromString(rawUuid);
@@ -86,12 +84,6 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
                     players.add(playerTag);
                 });
         tag.put(KEY_PLAYERS, players);
-        return tag;
-    }
-
-    @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider provider) {
-        tag.merge(toTag());
         return tag;
     }
 
@@ -143,30 +135,34 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
 
         private final WorldAwakenedPlayerProgressionSavedData owner;
 
-        private final Set<ResourceLocation> unlockedStages = new LinkedHashSet<>();
-        private final Map<ResourceLocation, Long> unlockTimestamps = new LinkedHashMap<>();
-        private final Map<ResourceLocation, String> unlockSources = new LinkedHashMap<>();
-        private final Map<String, ResourceLocation> activeGroupStages = new LinkedHashMap<>();
+        public final net.sprocketgames.worldawakened.narrative.NarrativeInbox narratives =
+                new net.sprocketgames.worldawakened.narrative.NarrativeInbox(this::markDirty);
+        final Set<Identifier> discoveries=new LinkedHashSet<>(),readDiscoveries=new LinkedHashSet<>(),journalFlags=new LinkedHashSet<>();
+        final JournalReads journal = new JournalReads();
+        private final Set<Identifier> unlockedStages = new LinkedHashSet<>();
+        private final Map<Identifier, Long> unlockTimestamps = new LinkedHashMap<>();
+        private final Map<Identifier, String> unlockSources = new LinkedHashMap<>();
+        private final Map<String, Identifier> activeGroupStages = new LinkedHashMap<>();
 
-        private final Set<ResourceLocation> visitedDimensions = new LinkedHashSet<>();
+        private final Set<Identifier> visitedDimensions = new LinkedHashSet<>();
         private final Map<String, Long> triggerCooldowns = new LinkedHashMap<>();
         private final Set<String> consumedOneShotTriggers = new LinkedHashSet<>();
         private final Map<String, Integer> triggerCounters = new LinkedHashMap<>();
         private final Map<String, Long> ruleCooldowns = new LinkedHashMap<>();
         private final Set<String> consumedRules = new LinkedHashSet<>();
         private final Set<String> debugInspectionFlags = new LinkedHashSet<>();
-        private final Set<ResourceLocation> pendingAscensionOffers = new LinkedHashSet<>();
-        private final Set<ResourceLocation> resolvedAscensionOffers = new LinkedHashSet<>();
-        private final Set<ResourceLocation> chosenAscensionRewards = new LinkedHashSet<>();
-        private final Set<ResourceLocation> forfeitedAscensionRewards = new LinkedHashSet<>();
+        private final Set<Identifier> pendingAscensionOffers = new LinkedHashSet<>();
+        private final Set<Identifier> resolvedAscensionOffers = new LinkedHashSet<>();
+        private final Set<Identifier> chosenAscensionRewards = new LinkedHashSet<>();
+        private final Set<Identifier> forfeitedAscensionRewards = new LinkedHashSet<>();
         private final Map<String, WorldAwakenedAscensionOfferRuntime> pendingAscensionOfferInstances = new LinkedHashMap<>();
         private final Map<String, WorldAwakenedAscensionOfferRuntime> resolvedAscensionOfferInstances = new LinkedHashMap<>();
-        private final Map<String, Set<ResourceLocation>> forfeitedAscensionRewardsByOffer = new LinkedHashMap<>();
-        private final Map<ResourceLocation, Long> ascensionRewardUnlockTimestamps = new LinkedHashMap<>();
-        private final Map<ResourceLocation, String> ascensionRewardSources = new LinkedHashMap<>();
-        private final Set<ResourceLocation> suppressedAscensionRewards = new LinkedHashSet<>();
-        private final Map<ResourceLocation, Set<String>> suppressedAscensionComponentsByReward = new LinkedHashMap<>();
-        private final Map<ResourceLocation, Long> ascensionRewardSuppressionTimestamps = new LinkedHashMap<>();
+        private final Map<String, Set<Identifier>> forfeitedAscensionRewardsByOffer = new LinkedHashMap<>();
+        private final Map<Identifier, Long> ascensionRewardUnlockTimestamps = new LinkedHashMap<>();
+        private final Map<Identifier, String> ascensionRewardSources = new LinkedHashMap<>();
+        private final Set<Identifier> suppressedAscensionRewards = new LinkedHashSet<>();
+        private final Map<Identifier, Set<String>> suppressedAscensionComponentsByReward = new LinkedHashMap<>();
+        private final Map<Identifier, Long> ascensionRewardSuppressionTimestamps = new LinkedHashMap<>();
         private final Map<String, Long> ascensionComponentSuppressionTimestamps = new LinkedHashMap<>();
         private double challengeModifier = 1.0D;
         private long challengeCooldownUntilMillis = 0L;
@@ -179,6 +175,13 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
         }
 
         private void readFromTag(CompoundTag tag) {
+            discoveries.clear();readDiscoveries.clear();journalFlags.clear();
+            discoveries.addAll(WorldAwakenedProgressionNbt.readIdentifierSet(tag,"discovered_mutators"));
+            readDiscoveries.addAll(WorldAwakenedProgressionNbt.readIdentifierSet(tag,"read_mutators"));
+            readDiscoveries.retainAll(discoveries);
+            journalFlags.addAll(WorldAwakenedProgressionNbt.readIdentifierSet(tag,"journal_flags"));
+            journal.load(tag);
+            narratives.load(tag);
             unlockedStages.clear();
             unlockTimestamps.clear();
             unlockSources.clear();
@@ -209,23 +212,23 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
             challengeUpdatedAtMillis = 0L;
             challengeUpdatedBy = "";
 
-            unlockedStages.addAll(WorldAwakenedProgressionNbt.readResourceLocationSet(tag, KEY_UNLOCKED_STAGES));
+            unlockedStages.addAll(WorldAwakenedProgressionNbt.readIdentifierSet(tag, KEY_UNLOCKED_STAGES));
             unlockTimestamps.putAll(WorldAwakenedProgressionNbt.readStageLongMap(tag, KEY_UNLOCK_TIMESTAMPS));
             unlockSources.putAll(WorldAwakenedProgressionNbt.readStageStringMap(tag, KEY_UNLOCK_SOURCES));
             activeGroupStages.putAll(WorldAwakenedProgressionNbt.readStringStageMap(tag, KEY_ACTIVE_GROUP_STAGES));
-            visitedDimensions.addAll(WorldAwakenedProgressionNbt.readResourceLocationSet(tag, KEY_VISITED_DIMENSIONS));
+            visitedDimensions.addAll(WorldAwakenedProgressionNbt.readIdentifierSet(tag, KEY_VISITED_DIMENSIONS));
             triggerCooldowns.putAll(WorldAwakenedProgressionNbt.readStringLongMap(tag, KEY_TRIGGER_COOLDOWNS));
             consumedOneShotTriggers.addAll(WorldAwakenedProgressionNbt.readStringSet(tag, KEY_CONSUMED_ONE_SHOT_TRIGGERS));
             triggerCounters.putAll(WorldAwakenedProgressionNbt.readStringIntMap(tag, KEY_TRIGGER_COUNTERS));
             ruleCooldowns.putAll(WorldAwakenedProgressionNbt.readStringLongMap(tag, KEY_RULE_COOLDOWNS));
             consumedRules.addAll(WorldAwakenedProgressionNbt.readStringSet(tag, KEY_CONSUMED_RULES));
             debugInspectionFlags.addAll(WorldAwakenedProgressionNbt.readStringSet(tag, KEY_DEBUG_FLAGS));
-            pendingAscensionOffers.addAll(WorldAwakenedProgressionNbt.readResourceLocationSet(tag, KEY_PENDING_ASCENSION_OFFERS));
-            resolvedAscensionOffers.addAll(WorldAwakenedProgressionNbt.readResourceLocationSet(tag, KEY_RESOLVED_ASCENSION_OFFERS));
-            chosenAscensionRewards.addAll(WorldAwakenedProgressionNbt.readResourceLocationSet(tag, KEY_CHOSEN_ASCENSION_REWARDS));
-            forfeitedAscensionRewards.addAll(WorldAwakenedProgressionNbt.readResourceLocationSet(tag, KEY_FORFEITED_ASCENSION_REWARDS));
+            pendingAscensionOffers.addAll(WorldAwakenedProgressionNbt.readIdentifierSet(tag, KEY_PENDING_ASCENSION_OFFERS));
+            resolvedAscensionOffers.addAll(WorldAwakenedProgressionNbt.readIdentifierSet(tag, KEY_RESOLVED_ASCENSION_OFFERS));
+            chosenAscensionRewards.addAll(WorldAwakenedProgressionNbt.readIdentifierSet(tag, KEY_CHOSEN_ASCENSION_REWARDS));
+            forfeitedAscensionRewards.addAll(WorldAwakenedProgressionNbt.readIdentifierSet(tag, KEY_FORFEITED_ASCENSION_REWARDS));
 
-            ListTag pendingRuntime = tag.getList(KEY_PENDING_ASCENSION_OFFER_INSTANCES, Tag.TAG_COMPOUND);
+            ListTag pendingRuntime = tag.getListOrEmpty(KEY_PENDING_ASCENSION_OFFER_INSTANCES);
             for (Tag raw : pendingRuntime) {
                 if (!(raw instanceof CompoundTag entry)) {
                     continue;
@@ -234,7 +237,7 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
                         .ifPresent(runtime -> pendingAscensionOfferInstances.put(runtime.instanceId(), runtime));
             }
 
-            ListTag resolvedRuntime = tag.getList(KEY_RESOLVED_ASCENSION_OFFER_INSTANCES, Tag.TAG_COMPOUND);
+            ListTag resolvedRuntime = tag.getListOrEmpty(KEY_RESOLVED_ASCENSION_OFFER_INSTANCES);
             for (Tag raw : resolvedRuntime) {
                 if (!(raw instanceof CompoundTag entry)) {
                     continue;
@@ -243,16 +246,16 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
                         .ifPresent(runtime -> resolvedAscensionOfferInstances.put(runtime.instanceId(), runtime));
             }
 
-            ListTag forfeitedByOffer = tag.getList(KEY_FORFEITED_ASCENSION_REWARDS_BY_OFFER, Tag.TAG_COMPOUND);
+            ListTag forfeitedByOffer = tag.getListOrEmpty(KEY_FORFEITED_ASCENSION_REWARDS_BY_OFFER);
             for (Tag raw : forfeitedByOffer) {
                 if (!(raw instanceof CompoundTag entry)) {
                     continue;
                 }
-                String instanceId = entry.getString("instance_id");
+                String instanceId = entry.getStringOr("instance_id", "");
                 if (instanceId.isBlank()) {
                     continue;
                 }
-                Set<ResourceLocation> rewards = WorldAwakenedProgressionNbt.readResourceLocationSet(entry, "rewards");
+                Set<Identifier> rewards = WorldAwakenedProgressionNbt.readIdentifierSet(entry, "rewards");
                 if (!rewards.isEmpty()) {
                     forfeitedAscensionRewardsByOffer.put(instanceId, rewards);
                 }
@@ -260,20 +263,20 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
 
             ascensionRewardUnlockTimestamps.putAll(WorldAwakenedProgressionNbt.readStageLongMap(tag, KEY_ASCENSION_REWARD_UNLOCK_TIMESTAMPS));
             ascensionRewardSources.putAll(WorldAwakenedProgressionNbt.readStageStringMap(tag, KEY_ASCENSION_REWARD_SOURCES));
-            suppressedAscensionRewards.addAll(WorldAwakenedProgressionNbt.readResourceLocationSet(tag, KEY_SUPPRESSED_ASCENSION_REWARDS));
+            suppressedAscensionRewards.addAll(WorldAwakenedProgressionNbt.readIdentifierSet(tag, KEY_SUPPRESSED_ASCENSION_REWARDS));
             suppressedAscensionComponentsByReward.putAll(readSuppressedComponents(tag, KEY_SUPPRESSED_ASCENSION_COMPONENTS));
             ascensionRewardSuppressionTimestamps.putAll(
                     WorldAwakenedProgressionNbt.readStageLongMap(tag, KEY_ASCENSION_REWARD_SUPPRESSION_TIMESTAMPS));
             ascensionComponentSuppressionTimestamps.putAll(
                     WorldAwakenedProgressionNbt.readStringLongMap(tag, KEY_ASCENSION_COMPONENT_SUPPRESSION_TIMESTAMPS));
-            challengeModifier = tag.contains(KEY_CHALLENGE_MODIFIER) ? tag.getDouble(KEY_CHALLENGE_MODIFIER) : 1.0D;
-            challengeCooldownUntilMillis = tag.getLong(KEY_CHALLENGE_COOLDOWN_UNTIL_MILLIS);
-            challengeChangeCount = tag.getInt(KEY_CHALLENGE_CHANGE_COUNT);
-            challengeUpdatedAtMillis = tag.getLong(KEY_CHALLENGE_UPDATED_AT_MILLIS);
-            challengeUpdatedBy = tag.getString(KEY_CHALLENGE_UPDATED_BY);
+            challengeModifier = tag.getDoubleOr(KEY_CHALLENGE_MODIFIER, 1.0D);
+            challengeCooldownUntilMillis = tag.getLongOr(KEY_CHALLENGE_COOLDOWN_UNTIL_MILLIS, 0L);
+            challengeChangeCount = tag.getIntOr(KEY_CHALLENGE_CHANGE_COUNT, 0);
+            challengeUpdatedAtMillis = tag.getLongOr(KEY_CHALLENGE_UPDATED_AT_MILLIS, 0L);
+            challengeUpdatedBy = tag.getStringOr(KEY_CHALLENGE_UPDATED_BY, "");
 
             if (pendingAscensionOfferInstances.isEmpty() && !pendingAscensionOffers.isEmpty()) {
-                for (ResourceLocation offerId : pendingAscensionOffers) {
+                for (Identifier offerId : pendingAscensionOffers) {
                     String legacyInstanceId = syntheticLegacyInstanceId(offerId, "legacy_pending");
                     pendingAscensionOfferInstances.putIfAbsent(
                             legacyInstanceId,
@@ -286,7 +289,7 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
                 }
             }
             if (resolvedAscensionOfferInstances.isEmpty() && !resolvedAscensionOffers.isEmpty()) {
-                for (ResourceLocation offerId : resolvedAscensionOffers) {
+                for (Identifier offerId : resolvedAscensionOffers) {
                     String legacyInstanceId = syntheticLegacyInstanceId(offerId, "legacy_resolved");
                     resolvedAscensionOfferInstances.putIfAbsent(
                             legacyInstanceId,
@@ -321,8 +324,8 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
             resolvedAscensionOfferInstances.putAll(migratedResolved);
 
             if (!remappedIds.isEmpty()) {
-                LinkedHashMap<String, Set<ResourceLocation>> migratedForfeits = new LinkedHashMap<>();
-                for (Map.Entry<String, Set<ResourceLocation>> entry : forfeitedAscensionRewardsByOffer.entrySet()) {
+                LinkedHashMap<String, Set<Identifier>> migratedForfeits = new LinkedHashMap<>();
+                for (Map.Entry<String, Set<Identifier>> entry : forfeitedAscensionRewardsByOffer.entrySet()) {
                     String mappedId = remappedIds.getOrDefault(entry.getKey(), entry.getKey());
                     migratedForfeits.computeIfAbsent(mappedId, ignored -> new LinkedHashSet<>()).addAll(entry.getValue());
                 }
@@ -361,7 +364,7 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
                     + "|"
                     + runtime.candidateRewards()
                     + "|"
-                    + runtime.chosenRewardId().map(ResourceLocation::toString).orElse("")
+                    + runtime.chosenRewardId().map(Identifier::toString).orElse("")
                     + "|"
                     + runtime.resolvedAtMillis().orElse(0L);
             int salt = 0;
@@ -373,18 +376,18 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
             return candidate;
         }
 
-        private static String syntheticLegacyInstanceId(ResourceLocation offerId, String suffix) {
+        private static String syntheticLegacyInstanceId(Identifier offerId, String suffix) {
             return WorldAwakenedAscensionOfferRuntime.stableOpaqueInstanceId(offerId + "|" + suffix);
         }
 
-        private static Map<ResourceLocation, Set<String>> readSuppressedComponents(CompoundTag tag, String key) {
-            Map<ResourceLocation, Set<String>> values = new LinkedHashMap<>();
-            ListTag entries = tag.getList(key, Tag.TAG_COMPOUND);
+        private static Map<Identifier, Set<String>> readSuppressedComponents(CompoundTag tag, String key) {
+            Map<Identifier, Set<String>> values = new LinkedHashMap<>();
+            ListTag entries = tag.getListOrEmpty(key);
             for (Tag raw : entries) {
                 if (!(raw instanceof CompoundTag entry)) {
                     continue;
                 }
-                ResourceLocation rewardId = ResourceLocation.tryParse(entry.getString("reward_id"));
+                Identifier rewardId = WorldAwakenedNbt.readIdentifier(entry.get("reward_id")).orElse(null);
                 if (rewardId == null) {
                     continue;
                 }
@@ -396,7 +399,7 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
             return values;
         }
 
-        private static void writeSuppressedComponents(CompoundTag tag, String key, Map<ResourceLocation, Set<String>> values) {
+        private static void writeSuppressedComponents(CompoundTag tag, String key, Map<Identifier, Set<String>> values) {
             ListTag entries = new ListTag();
             values.entrySet().stream()
                     .sorted(Map.Entry.comparingByKey())
@@ -413,22 +416,27 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
         }
 
         private void writeToTag(CompoundTag tag) {
+            WorldAwakenedProgressionNbt.writeIdentifierSet(tag,"discovered_mutators",discoveries);
+            WorldAwakenedProgressionNbt.writeIdentifierSet(tag,"read_mutators",readDiscoveries);
+            WorldAwakenedProgressionNbt.writeIdentifierSet(tag,"journal_flags",journalFlags);
+            journal.save(tag);
+            narratives.save(tag);
             rebuildAscensionSummarySets();
-            WorldAwakenedProgressionNbt.writeResourceLocationSet(tag, KEY_UNLOCKED_STAGES, unlockedStages);
+            WorldAwakenedProgressionNbt.writeIdentifierSet(tag, KEY_UNLOCKED_STAGES, unlockedStages);
             WorldAwakenedProgressionNbt.writeStageLongMap(tag, KEY_UNLOCK_TIMESTAMPS, unlockTimestamps);
             WorldAwakenedProgressionNbt.writeStageStringMap(tag, KEY_UNLOCK_SOURCES, unlockSources);
             WorldAwakenedProgressionNbt.writeStringStageMap(tag, KEY_ACTIVE_GROUP_STAGES, activeGroupStages);
-            WorldAwakenedProgressionNbt.writeResourceLocationSet(tag, KEY_VISITED_DIMENSIONS, visitedDimensions);
+            WorldAwakenedProgressionNbt.writeIdentifierSet(tag, KEY_VISITED_DIMENSIONS, visitedDimensions);
             WorldAwakenedProgressionNbt.writeStringLongMap(tag, KEY_TRIGGER_COOLDOWNS, triggerCooldowns);
             WorldAwakenedProgressionNbt.writeStringSet(tag, KEY_CONSUMED_ONE_SHOT_TRIGGERS, consumedOneShotTriggers);
             WorldAwakenedProgressionNbt.writeStringIntMap(tag, KEY_TRIGGER_COUNTERS, triggerCounters);
             WorldAwakenedProgressionNbt.writeStringLongMap(tag, KEY_RULE_COOLDOWNS, ruleCooldowns);
             WorldAwakenedProgressionNbt.writeStringSet(tag, KEY_CONSUMED_RULES, consumedRules);
             WorldAwakenedProgressionNbt.writeStringSet(tag, KEY_DEBUG_FLAGS, debugInspectionFlags);
-            WorldAwakenedProgressionNbt.writeResourceLocationSet(tag, KEY_PENDING_ASCENSION_OFFERS, pendingAscensionOffers);
-            WorldAwakenedProgressionNbt.writeResourceLocationSet(tag, KEY_RESOLVED_ASCENSION_OFFERS, resolvedAscensionOffers);
-            WorldAwakenedProgressionNbt.writeResourceLocationSet(tag, KEY_CHOSEN_ASCENSION_REWARDS, chosenAscensionRewards);
-            WorldAwakenedProgressionNbt.writeResourceLocationSet(tag, KEY_FORFEITED_ASCENSION_REWARDS, forfeitedAscensionRewards);
+            WorldAwakenedProgressionNbt.writeIdentifierSet(tag, KEY_PENDING_ASCENSION_OFFERS, pendingAscensionOffers);
+            WorldAwakenedProgressionNbt.writeIdentifierSet(tag, KEY_RESOLVED_ASCENSION_OFFERS, resolvedAscensionOffers);
+            WorldAwakenedProgressionNbt.writeIdentifierSet(tag, KEY_CHOSEN_ASCENSION_REWARDS, chosenAscensionRewards);
+            WorldAwakenedProgressionNbt.writeIdentifierSet(tag, KEY_FORFEITED_ASCENSION_REWARDS, forfeitedAscensionRewards);
 
             ListTag pendingRuntime = new ListTag();
             pendingAscensionOfferInstances.values().forEach(runtime -> pendingRuntime.add(runtime.toTag()));
@@ -444,14 +452,14 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
                     .forEach(entry -> {
                         CompoundTag value = new CompoundTag();
                         value.putString("instance_id", entry.getKey());
-                        WorldAwakenedProgressionNbt.writeResourceLocationSet(value, "rewards", entry.getValue());
+                        WorldAwakenedProgressionNbt.writeIdentifierSet(value, "rewards", entry.getValue());
                         forfeitedByOffer.add(value);
                     });
             tag.put(KEY_FORFEITED_ASCENSION_REWARDS_BY_OFFER, forfeitedByOffer);
 
             WorldAwakenedProgressionNbt.writeStageLongMap(tag, KEY_ASCENSION_REWARD_UNLOCK_TIMESTAMPS, ascensionRewardUnlockTimestamps);
             WorldAwakenedProgressionNbt.writeStageStringMap(tag, KEY_ASCENSION_REWARD_SOURCES, ascensionRewardSources);
-            WorldAwakenedProgressionNbt.writeResourceLocationSet(tag, KEY_SUPPRESSED_ASCENSION_REWARDS, suppressedAscensionRewards);
+            WorldAwakenedProgressionNbt.writeIdentifierSet(tag, KEY_SUPPRESSED_ASCENSION_REWARDS, suppressedAscensionRewards);
             writeSuppressedComponents(tag, KEY_SUPPRESSED_ASCENSION_COMPONENTS, suppressedAscensionComponentsByReward);
             WorldAwakenedProgressionNbt.writeStageLongMap(
                     tag,
@@ -483,7 +491,7 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
                 runtime.chosenRewardId().ifPresent(chosenAscensionRewards::add);
             }
 
-            LinkedHashSet<ResourceLocation> mergedForfeited = new LinkedHashSet<>(forfeitedAscensionRewards);
+            LinkedHashSet<Identifier> mergedForfeited = new LinkedHashSet<>(forfeitedAscensionRewards);
             forfeitedAscensionRewardsByOffer.values().forEach(mergedForfeited::addAll);
             forfeitedAscensionRewards.clear();
             forfeitedAscensionRewards.addAll(mergedForfeited);
@@ -503,7 +511,7 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
                 return true;
             }
             if (target.startsWith("reward|")) {
-                ResourceLocation rewardId = ResourceLocation.tryParse(target.substring("reward|".length()));
+                Identifier rewardId = Identifier.tryParse(target.substring("reward|".length()));
                 return rewardId == null || !chosenAscensionRewards.contains(rewardId);
             }
             if (target.startsWith("component|")) {
@@ -511,7 +519,7 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
                 if (divider <= "component|".length()) {
                     return true;
                 }
-                ResourceLocation rewardId = ResourceLocation.tryParse(target.substring("component|".length(), divider));
+                Identifier rewardId = Identifier.tryParse(target.substring("component|".length(), divider));
                 String componentKey = target.substring(divider + 1);
                 if (rewardId == null || componentKey.isBlank()) {
                     return true;
@@ -522,26 +530,26 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
         }
 
         @Override
-        public Set<ResourceLocation> unlockedStages() {
+        public Set<Identifier> unlockedStages() {
             return unlockedStages;
         }
 
         @Override
-        public Map<ResourceLocation, Long> unlockTimestamps() {
+        public Map<Identifier, Long> unlockTimestamps() {
             return unlockTimestamps;
         }
 
         @Override
-        public Map<ResourceLocation, String> unlockSources() {
+        public Map<Identifier, String> unlockSources() {
             return unlockSources;
         }
 
         @Override
-        public Map<String, ResourceLocation> activeGroupStages() {
+        public Map<String, Identifier> activeGroupStages() {
             return activeGroupStages;
         }
 
-        public Set<ResourceLocation> visitedDimensions() {
+        public Set<Identifier> visitedDimensions() {
             return visitedDimensions;
         }
 
@@ -573,19 +581,19 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
             return debugInspectionFlags;
         }
 
-        public Set<ResourceLocation> pendingAscensionOffers() {
+        public Set<Identifier> pendingAscensionOffers() {
             return pendingAscensionOffers;
         }
 
-        public Set<ResourceLocation> resolvedAscensionOffers() {
+        public Set<Identifier> resolvedAscensionOffers() {
             return resolvedAscensionOffers;
         }
 
-        public Set<ResourceLocation> chosenAscensionRewards() {
+        public Set<Identifier> chosenAscensionRewards() {
             return chosenAscensionRewards;
         }
 
-        public Set<ResourceLocation> forfeitedAscensionRewards() {
+        public Set<Identifier> forfeitedAscensionRewards() {
             return forfeitedAscensionRewards;
         }
 
@@ -597,27 +605,27 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
             return resolvedAscensionOfferInstances;
         }
 
-        public Map<String, Set<ResourceLocation>> forfeitedAscensionRewardsByOffer() {
+        public Map<String, Set<Identifier>> forfeitedAscensionRewardsByOffer() {
             return forfeitedAscensionRewardsByOffer;
         }
 
-        public Map<ResourceLocation, Long> ascensionRewardUnlockTimestamps() {
+        public Map<Identifier, Long> ascensionRewardUnlockTimestamps() {
             return ascensionRewardUnlockTimestamps;
         }
 
-        public Map<ResourceLocation, String> ascensionRewardSources() {
+        public Map<Identifier, String> ascensionRewardSources() {
             return ascensionRewardSources;
         }
 
-        public Set<ResourceLocation> suppressedAscensionRewards() {
+        public Set<Identifier> suppressedAscensionRewards() {
             return suppressedAscensionRewards;
         }
 
-        public Map<ResourceLocation, Set<String>> suppressedAscensionComponentsByReward() {
+        public Map<Identifier, Set<String>> suppressedAscensionComponentsByReward() {
             return suppressedAscensionComponentsByReward;
         }
 
-        public Map<ResourceLocation, Long> ascensionRewardSuppressionTimestamps() {
+        public Map<Identifier, Long> ascensionRewardSuppressionTimestamps() {
             return ascensionRewardSuppressionTimestamps;
         }
 

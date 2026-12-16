@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.rules.runtime.WorldAwakenedRejectionReason;
 import net.sprocketgames.worldawakened.rules.runtime.WorldAwakenedRuntimeLayer;
 
@@ -59,11 +59,11 @@ public record WorldAwakenedValidationSummary(
             }
         }
 
-        public boolean hasErrorFor(String objectType, net.minecraft.resources.ResourceLocation objectId, String sourcePath) {
+        public boolean hasErrorFor(String objectType, net.minecraft.resources.Identifier objectId, String sourcePath) {
             return errorKeys.contains(key(objectType, objectId, sourcePath));
         }
 
-        public void addTrace(WorldAwakenedRuntimeLayer layer, String objectType, ResourceLocation objectId, String sourcePath, String detail) {
+        public void addTrace(WorldAwakenedRuntimeLayer layer, String objectType, Identifier objectId, String sourcePath, String detail) {
             traceEvents.add(new WorldAwakenedTraceEvent(
                     Instant.now(),
                     layer,
@@ -77,7 +77,7 @@ public record WorldAwakenedValidationSummary(
         public void addRejectedTrace(
                 WorldAwakenedRuntimeLayer layer,
                 String objectType,
-                ResourceLocation objectId,
+                Identifier objectId,
                 String sourcePath,
                 WorldAwakenedRejectionReason reason,
                 String detail) {
@@ -91,7 +91,7 @@ public record WorldAwakenedValidationSummary(
                     Optional.of(reason)));
         }
 
-        private static String key(String objectType, net.minecraft.resources.ResourceLocation objectId, String sourcePath) {
+        private static String key(String objectType, net.minecraft.resources.Identifier objectId, String sourcePath) {
             String id = objectId == null ? "<none>" : objectId.toString();
             String source = sourcePath == null ? "<none>" : sourcePath;
             return objectType + "|" + id + "|" + source;

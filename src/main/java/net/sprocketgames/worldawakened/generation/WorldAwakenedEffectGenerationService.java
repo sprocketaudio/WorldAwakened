@@ -2,13 +2,12 @@ package net.sprocketgames.worldawakened.generation;
 
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.SplittableRandom;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.rarity.RarityDefinition;
 import net.sprocketgames.worldawakened.rarity.WorldAwakenedRarityResolver;
 
@@ -24,7 +23,7 @@ public final class WorldAwakenedEffectGenerationService {
             String instanceId,
             List<WorldAwakenedEffectCandidate> candidates,
             WorldAwakenedGenerationSpec spec,
-            Map<ResourceLocation, RarityDefinition> rarities,
+            Map<Identifier, RarityDefinition> rarities,
             long seed) {
         if (instanceId == null || instanceId.isBlank() || candidates == null || spec == null) return Optional.empty();
         SplittableRandom random = new SplittableRandom(seed);
@@ -48,7 +47,7 @@ public final class WorldAwakenedEffectGenerationService {
         if (selected.size() != targetSize) return Optional.empty();
         List<WorldAwakenedGeneratedEffect> effects = selected.stream().map(WorldAwakenedEffectCandidate::resolve).toList();
         int totalPower = effects.stream().mapToInt(WorldAwakenedGeneratedEffect::power).sum();
-        List<ResourceLocation> provenance = selected.stream().map(WorldAwakenedEffectCandidate::id).toList();
+        List<Identifier> provenance = selected.stream().map(WorldAwakenedEffectCandidate::id).toList();
         return Optional.of(new WorldAwakenedGeneratedResult(instanceId, WorldAwakenedGenerationMode.GENERATED,
                 effects, totalPower, WorldAwakenedRarityResolver.resolve(totalPower, rarities), provenance));
     }

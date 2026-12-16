@@ -13,6 +13,7 @@ import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.living.FinalizeSpawnEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
@@ -32,12 +33,12 @@ public final class WorldAwakenedMutatorEventHandlers {
         if (!WorldAwakenedFeatureGates.modEnabled() || !WorldAwakenedFeatureGates.mutatorsEnabled()) {
             return;
         }
-        if (!(event.getEntity() instanceof Mob mob)) {
+        if (!(event.getEntity() instanceof Mob mob) || MobAbilities.isSpawnFromAbility(mob)) {
             return;
         }
         WorldAwakenedMutationProvenance.markPendingSpawnOrigin(
                 mob.getPersistentData(),
-                WorldAwakenedMobSpawnOrigin.fromMobSpawnType(event.getSpawnType()));
+                WorldAwakenedMobSpawnOrigin.fromEntitySpawnReason(event.getSpawnType()));
     }
 
     public void onEntityJoinLevel(EntityJoinLevelEvent event) {
@@ -50,57 +51,75 @@ public final class WorldAwakenedMutatorEventHandlers {
         if (!(event.getLevel() instanceof ServerLevel level)) {
             return;
         }
-        if (!(event.getEntity() instanceof Mob mob) || !mob.isAlive()) {
+        if (!(event.getEntity() instanceof Mob mob) || !mob.isAlive() || MobAbilities.isSpawnFromAbility(mob)) {
             return;
         }
         if (!event.loadedFromDisk()) {
             WorldAwakenedMobSpawnOrigin spawnOrigin =
                     WorldAwakenedMutationProvenance.consumePendingSpawnOrigin(mob.getPersistentData());
             mutatorService.onMobSpawn(level, mob, spawnOrigin);
+        } else {
+            MobParticles.refresh(mob);
         }
-        mutatorService.reconcileMutationName(mob);
-        // Always re-sync visual state when a mob enters a tracked level, including disk-loaded entities.
-        WorldAwakenedNetwork.sendGlowStyleStateToTracking(mob);
+        if (mob.getPersistentData().contains(WorldAwakenedMutationProvenance.WA_MUTATION_IDS)) {
+            mutatorService.reconcileMutationName(mob);
+        }
+        // StartTracking sends the style once to each actual observer.
     }
 
     public void onEntityTickPost(EntityTickEvent.Post event) {
-        if (!WorldAwakenedFeatureGates.modEnabled() || !WorldAwakenedFeatureGates.mutatorsEnabled()) {
-            return;
+        if (!(event.getEntity() instanceof Mob mob) || !(mob.level() instanceof ServerLevel level)) return;
+        int phase = Math.floorMod(mob.tickCount + mob.getId(), MobCombatTraits.AURA_INTERVAL);
+        boolean pulse = phase == 0 || phase == MobCombatTraits.AURA_WINDUP;
+        boolean particles = mob.hasData(MobParticles.TYPE);
+        if ((!particles && !pulse) || !mob.isAlive() || !WorldAwakenedFeatureGates.modEnabled()
+                || !WorldAwakenedFeatureGates.mutatorsEnabled()) return;
+        if (particles) mutatorService.onMobTick(level, mob);
+        if (pulse) MobCombatTraits.auraTick(level, mob, phase);
+    }
+
+    public void onEffectApplicable(MobEffectEvent.Applicable event) {
+        if (event.getEntity() instanceof Mob mob && mob.level() instanceof ServerLevel
+                && WorldAwakenedFeatureGates.modEnabled() && WorldAwakenedFeatureGates.mutatorsEnabled()) {
+            MobCombatTraits.resistEffect(mob, event);
         }
-        if (!(event.getEntity() instanceof Mob mob) || !mob.isAlive()) {
-            return;
-        }
-        if (!(mob.level() instanceof ServerLevel level)) {
-            return;
-        }
-        mutatorService.onMobTick(level, mob);
     }
 
     public void onLivingDamagePre(LivingDamageEvent.Pre event) {
-        if (!WorldAwakenedFeatureGates.modEnabled() || !WorldAwakenedFeatureGates.mutatorsEnabled()) {
-            return;
+        LivingEntity target = event.getEntity();
+        if (!(target.level() instanceof ServerLevel) || event.getNewDamage() <= 0
+                || !WorldAwakenedFeatureGates.modEnabled() || !WorldAwakenedFeatureGates.mutatorsEnabled()) return;
+        DamageSource source = event.getSource();
+        Mob attacker = attackingMob(source);
+        float damage = event.getNewDamage();
+        if (attacker != null && attacker != target && attacker.isAlive() && !MobCombatTraits.secondary()
+                && !DEATH_EXPLOSION_ACTIVE.get() && !source.is(net.minecraft.world.damagesource.DamageTypes.THORNS)) {
+            damage = MobCombatTraits.of(attacker).outgoing(source, damage);
+            if (WorldAwakenedMutationCombatState.hasDamageDealtAbility(attacker.getPersistentData())) {
+                preDamageHealth.put(target, Math.max(0.0F, target.getHealth()));
+            }
         }
-        Mob attacker = attackingMob(event.getSource());
-        if (attacker == null || !WorldAwakenedMutationCombatState.hasDamageDealtAbility(attacker.getPersistentData())) {
-            return;
-        }
-        preDamageHealth.put(event.getEntity(), Math.max(0.0F, event.getEntity().getHealth()));
+        damage = MobCombatTraits.of(target).incoming(source, damage);
+        if (damage != event.getNewDamage()) event.setNewDamage(damage);
     }
 
     public void onLivingDamagePost(LivingDamageEvent.Post event) {
         LivingEntity target = event.getEntity();
+        if (MobCombatTraits.secondary() || DEATH_EXPLOSION_ACTIVE.get()) return;
         Float healthBeforeDamage = preDamageHealth.remove(target);
-        if (!WorldAwakenedFeatureGates.modEnabled() || !WorldAwakenedFeatureGates.mutatorsEnabled()) {
-            return;
+        if (!(target.level() instanceof ServerLevel level) || !(event.getHealthDamage() > 0)
+                || !WorldAwakenedFeatureGates.modEnabled() || !WorldAwakenedFeatureGates.mutatorsEnabled()) return;
+        DamageSource source = event.getSource();
+        if (source.is(net.minecraft.world.damagesource.DamageTypes.THORNS)) return;
+        net.sprocketgames.worldawakened.progression.FieldNotes.combat(target,source);
+        Mob attacker = attackingMob(source);
+        if (attacker != null && attacker != target && attacker.isAlive()) {
+            MobCombatTraits.of(attacker).onHit(level, attacker, target);
+            if (WorldAwakenedMutationCombatState.hasDamageDealtAbility(attacker.getPersistentData())) {
+                mutatorService.onMobDamageDealt(attacker, target, creditedDamage(event.getHealthDamage(), healthBeforeDamage));
+            }
         }
-        Mob attacker = attackingMob(event.getSource());
-        if (attacker == null || !attacker.isAlive()) {
-            return;
-        }
-        if (target.level().isClientSide() || event.getNewDamage() <= 0.0F) {
-            return;
-        }
-        mutatorService.onMobDamageDealt(attacker, target, creditedDamage(event.getNewDamage(), healthBeforeDamage));
+        if (target instanceof Mob defender) MobCombatTraits.of(defender).retaliate(level, defender, source);
     }
 
     static float creditedDamage(float finalDamage, Float healthBeforeDamage) {
@@ -155,6 +174,8 @@ public final class WorldAwakenedMutatorEventHandlers {
         if (!(event.getTarget() instanceof Mob mob) || !mob.isAlive()) {
             return;
         }
-        WorldAwakenedNetwork.sendGlowStyleState(player, mob);
+        if (mob.getPersistentData().contains(WorldAwakenedGlowStyleState.WA_GLOW_STYLE)) {
+            WorldAwakenedNetwork.sendGlowStyleState(player, mob);
+        }
     }
 }

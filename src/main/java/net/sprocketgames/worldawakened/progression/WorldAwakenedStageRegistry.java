@@ -11,7 +11,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.definition.StageDefinition;
 
 public final class WorldAwakenedStageRegistry {
@@ -19,20 +19,22 @@ public final class WorldAwakenedStageRegistry {
             .comparingInt(StageDefinition::sortIndex)
             .thenComparing(stage -> stage.id().toString());
 
-    private final Map<ResourceLocation, StageDefinition> stagesById;
-    private final Map<ResourceLocation, ResourceLocation> canonicalIdsByAlias;
+    private final Map<Identifier, StageDefinition> stagesById;
+    private final Map<Identifier, Identifier> canonicalIdsByAlias;
     private final Map<String, List<StageDefinition>> stagesByGroup;
     private final List<StageDefinition> orderedStages;
+    private final List<StageDefinition> defaults;
 
     private WorldAwakenedStageRegistry(
-            Map<ResourceLocation, StageDefinition> stagesById,
-            Map<ResourceLocation, ResourceLocation> canonicalIdsByAlias,
+            Map<Identifier, StageDefinition> stagesById,
+            Map<Identifier, Identifier> canonicalIdsByAlias,
             Map<String, List<StageDefinition>> stagesByGroup,
             List<StageDefinition> orderedStages) {
         this.stagesById = stagesById;
         this.canonicalIdsByAlias = canonicalIdsByAlias;
         this.stagesByGroup = stagesByGroup;
         this.orderedStages = orderedStages;
+        this.defaults = orderedStages.stream().filter(StageDefinition::enabled).filter(StageDefinition::defaultUnlocked).toList();
     }
 
     public static WorldAwakenedStageRegistry empty() {
@@ -43,7 +45,7 @@ public final class WorldAwakenedStageRegistry {
                 List.of());
     }
 
-    public static WorldAwakenedStageRegistry from(Map<ResourceLocation, StageDefinition> stageDefinitions) {
+    public static WorldAwakenedStageRegistry from(Map<Identifier, StageDefinition> stageDefinitions) {
         if (stageDefinitions.isEmpty()) {
             return empty();
         }
@@ -52,13 +54,13 @@ public final class WorldAwakenedStageRegistry {
                 .sorted(DISPLAY_ORDER)
                 .toList();
 
-        Map<ResourceLocation, StageDefinition> byId = new LinkedHashMap<>();
-        Map<ResourceLocation, Set<ResourceLocation>> aliasOwners = new LinkedHashMap<>();
+        Map<Identifier, StageDefinition> byId = new LinkedHashMap<>();
+        Map<Identifier, Set<Identifier>> aliasOwners = new LinkedHashMap<>();
         Map<String, List<StageDefinition>> byGroup = new LinkedHashMap<>();
 
         for (StageDefinition stage : ordered) {
             byId.put(stage.id(), stage);
-            for (ResourceLocation alias : stage.aliases()) {
+            for (Identifier alias : stage.aliases()) {
                 if (alias != null) {
                     aliasOwners.computeIfAbsent(alias, ignored -> new LinkedHashSet<>()).add(stage.id());
                 }
@@ -71,9 +73,9 @@ public final class WorldAwakenedStageRegistry {
             frozenGroups.put(entry.getKey(), List.copyOf(entry.getValue()));
         }
 
-        Map<ResourceLocation, ResourceLocation> aliases = new LinkedHashMap<>();
+        Map<Identifier, Identifier> aliases = new LinkedHashMap<>();
         aliasOwners.entrySet().stream()
-                .sorted(Map.Entry.comparingByKey(Comparator.comparing(ResourceLocation::toString)))
+                .sorted(Map.Entry.comparingByKey(Comparator.comparing(Identifier::toString)))
                 .filter(entry -> !byId.containsKey(entry.getKey()))
                 .filter(entry -> entry.getValue().size() == 1)
                 .forEach(entry -> aliases.put(entry.getKey(), entry.getValue().iterator().next()));
@@ -85,7 +87,7 @@ public final class WorldAwakenedStageRegistry {
                 List.copyOf(ordered));
     }
 
-    public Optional<ResourceLocation> resolveCanonicalId(ResourceLocation requestedStageId) {
+    public Optional<Identifier> resolveCanonicalId(Identifier requestedStageId) {
         if (requestedStageId == null) {
             return Optional.empty();
         }
@@ -95,15 +97,19 @@ public final class WorldAwakenedStageRegistry {
         return Optional.ofNullable(canonicalIdsByAlias.get(requestedStageId));
     }
 
-    public Optional<StageDefinition> definition(ResourceLocation canonicalStageId) {
+    public Optional<StageDefinition> definition(Identifier canonicalStageId) {
         if (canonicalStageId == null) {
             return Optional.empty();
         }
         return Optional.ofNullable(stagesById.get(canonicalStageId));
     }
 
-    public Optional<StageDefinition> resolveDefinition(ResourceLocation requestedStageId) {
+    public Optional<StageDefinition> resolveDefinition(Identifier requestedStageId) {
         return resolveCanonicalId(requestedStageId).flatMap(this::definition);
+    }
+
+    List<StageDefinition> defaultStages() {
+        return defaults;
     }
 
     public List<StageDefinition> orderedStages() {
@@ -117,18 +123,18 @@ public final class WorldAwakenedStageRegistry {
         return stagesByGroup.getOrDefault(groupId, List.of());
     }
 
-    public Set<ResourceLocation> canonicalStageIds() {
+    public Set<Identifier> canonicalStageIds() {
         return stagesById.keySet();
     }
 
 
-    public Set<ResourceLocation> inactiveStageIds(Collection<ResourceLocation> unlockedStages) {
+    public Set<Identifier> inactiveStageIds(Collection<Identifier> unlockedStages) {
         if (unlockedStages == null || unlockedStages.isEmpty()) {
             return Set.of();
         }
         return unlockedStages.stream()
                 .filter(stageId -> resolveCanonicalId(stageId).isEmpty())
-                .sorted(Comparator.comparing(ResourceLocation::toString))
+                .sorted(Comparator.comparing(Identifier::toString))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
@@ -139,33 +145,33 @@ public final class WorldAwakenedStageRegistry {
      * while unlocked. A missing saved group cursor is a legacy-state fallback
      * only; it is resolved within that group, never across all stages.
      */
-    public Set<ResourceLocation> activeStageIds(
-            Collection<ResourceLocation> unlockedStages,
-            Map<String, ResourceLocation> activeGroupStages) {
+    public Set<Identifier> activeStageIds(
+            Collection<Identifier> unlockedStages,
+            Map<String, Identifier> activeGroupStages) {
         if (unlockedStages == null || unlockedStages.isEmpty()) {
             return Set.of();
         }
-        Set<ResourceLocation> unlocked = unlockedStages.stream()
+        Set<Identifier> unlocked = unlockedStages.stream()
                 .map(this::resolveCanonicalId)
                 .flatMap(Optional::stream)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
-        Map<String, ResourceLocation> cursors = activeGroupStages == null
+        Map<String, Identifier> cursors = activeGroupStages == null
                 ? Map.of()
                 : activeGroupStages.entrySet().stream()
                         .map(entry -> resolveCanonicalId(entry.getValue())
                                 .map(canonical -> Map.entry(entry.getKey(), canonical)))
                         .flatMap(Optional::stream)
                         .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (left, right) -> left, LinkedHashMap::new));
-        LinkedHashSet<ResourceLocation> active = new LinkedHashSet<>();
+        LinkedHashSet<Identifier> active = new LinkedHashSet<>();
 
-        for (ResourceLocation stageId : unlocked) {
+        for (Identifier stageId : unlocked) {
             StageDefinition stage = stagesById.get(stageId);
             if (stage != null && stage.progressionGroup().isEmpty()) {
                 active.add(stageId);
             }
         }
         for (Map.Entry<String, List<StageDefinition>> entry : stagesByGroup.entrySet()) {
-            ResourceLocation cursor = cursors.get(entry.getKey());
+            Identifier cursor = cursors.get(entry.getKey());
             if (cursor != null && unlocked.contains(cursor) && stagesById.containsKey(cursor)) {
                 active.add(cursor);
                 continue;

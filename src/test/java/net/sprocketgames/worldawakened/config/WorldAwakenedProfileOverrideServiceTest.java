@@ -1,5 +1,6 @@
 package net.sprocketgames.worldawakened.config;
 
+import static net.sprocketgames.worldawakened.SavedDataTestSupport.roundTrip;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -20,7 +21,7 @@ import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.sprocketgames.worldawakened.data.definition.MobMutatorDefinition;
@@ -31,6 +32,7 @@ import net.sprocketgames.worldawakened.data.definition.StageDefinition;
 import net.sprocketgames.worldawakened.data.definition.StageUnlockPolicy;
 import net.sprocketgames.worldawakened.data.definition.SourceScope;
 import net.sprocketgames.worldawakened.data.definition.TriggerRuleDefinition;
+import net.sprocketgames.worldawakened.data.definition.RuleDefinition;
 import net.sprocketgames.worldawakened.data.load.WorldAwakenedCompiledData;
 import net.sprocketgames.worldawakened.data.load.WorldAwakenedDatapackSnapshot;
 import net.sprocketgames.worldawakened.debug.WorldAwakenedValidationSummary;
@@ -39,8 +41,8 @@ import net.sprocketgames.worldawakened.generation.EffectGenerationPoolDefinition
 import net.sprocketgames.worldawakened.spawning.selector.WorldAwakenedDataDrivenBossClassifier;
 
 class WorldAwakenedProfileOverrideServiceTest {
-    private static final ResourceLocation POOL_ID = ResourceLocation.parse("test:pool");
-    private static final ResourceLocation MUTATOR_ID = ResourceLocation.parse("test:mutator");
+    private static final Identifier POOL_ID = Identifier.parse("test:pool");
+    private static final Identifier MUTATOR_ID = Identifier.parse("test:mutator");
 
     @AfterEach
     void reset() {
@@ -51,9 +53,7 @@ class WorldAwakenedProfileOverrideServiceTest {
     void savedOverridesRoundTripThroughNbt() {
         WorldAwakenedProfileOverrideSavedData data = new WorldAwakenedProfileOverrideSavedData();
         data.put(pool(0.25D));
-        CompoundTag tag = data.save(new CompoundTag(), null);
-
-        WorldAwakenedProfileOverrideSavedData restored = WorldAwakenedProfileOverrideSavedData.fromTag(tag);
+        WorldAwakenedProfileOverrideSavedData restored = roundTrip(WorldAwakenedProfileOverrideSavedData.TYPE, data);
 
         assertEquals(1L, restored.revision());
         assertEquals(0.25D, restored.mutationPools().get(POOL_ID).mutationChance());
@@ -61,7 +61,7 @@ class WorldAwakenedProfileOverrideServiceTest {
 
     @Test
     void ascensionChoiceAndOfferAuthoringRoundTripTogether() {
-        ResourceLocation stageId = ResourceLocation.parse("test:stirring");
+        Identifier stageId = Identifier.parse("test:stirring");
         AscensionRewardDefinition reward = ascensionReward("test:steady_heart");
         AscensionOfferDefinition offer = ascensionOffer("test:first_choice", stageId, reward.id());
         WorldAwakenedProfileOverrideSavedData data = new WorldAwakenedProfileOverrideSavedData();
@@ -69,10 +69,11 @@ class WorldAwakenedProfileOverrideServiceTest {
         data.replaceAuthoring(Map.of(stageId, stage(stageId, 10)), Map.of(), Map.of(), Map.of(),
                 Map.of(reward.id(), reward), Map.of(offer.id(), offer), Map.of(), Map.of());
         WorldAwakenedProfileOverrideSavedData restored = WorldAwakenedProfileOverrideSavedData.fromTag(
-                data.save(new CompoundTag(), null));
+                data.toTag());
 
         assertEquals(reward.id(), restored.ascensionRewards().get(reward.id()).id());
         assertEquals(List.of(reward.id()), restored.ascensionOffers().get(offer.id()).candidateRewards());
+        assertEquals("pack:moon", restored.ascensionOffers().get(offer.id()).theme().orElseThrow().toString());
         assertEquals(1L, restored.revision());
     }
 
@@ -83,7 +84,7 @@ class WorldAwakenedProfileOverrideServiceTest {
 
         data.replaceAuthoring(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(mutator.id(), mutator), Map.of());
         WorldAwakenedProfileOverrideSavedData restored = WorldAwakenedProfileOverrideSavedData.fromTag(
-                data.save(new CompoundTag(), null));
+                data.toTag());
 
         assertEquals(mutator.id(), restored.mobMutators().get(mutator.id()).id());
         assertEquals(1L, restored.revision());
@@ -100,7 +101,7 @@ class WorldAwakenedProfileOverrideServiceTest {
                 Map.of(effect.id(), effect), Map.of(generation.id(), generation));
 
         WorldAwakenedProfileOverrideSavedData restored = WorldAwakenedProfileOverrideSavedData.fromTag(
-                data.save(new CompoundTag(), null));
+                data.toTag());
 
         assertEquals(7, restored.configuredEffects().get(effect.id()).selectionWeight());
         assertEquals(List.of(effect.id()), restored.effectGenerationPools().get(generation.id()).configuredEffects());
@@ -111,7 +112,7 @@ class WorldAwakenedProfileOverrideServiceTest {
         ServerLevel level = mock(ServerLevel.class); MinecraftServer server = mock(MinecraftServer.class);
         when(level.getServer()).thenReturn(server); when(server.overworld()).thenReturn(level);
         when(level.getDataStorage()).thenReturn(null);
-        ResourceLocation stageId = ResourceLocation.parse("worldawakened:defaults/stirring");
+        Identifier stageId = Identifier.parse("worldawakened:defaults/stirring");
         AscensionRewardDefinition reward = ascensionReward("worldawakened:defaults/vital_spark");
         AscensionOfferDefinition offer = ascensionOffer("worldawakened:world/first_choice", stageId, reward.id());
         WorldAwakenedDatapackSnapshot source = ascensionSnapshot(stage(stageId, 10), reward);
@@ -121,6 +122,35 @@ class WorldAwakenedProfileOverrideServiceTest {
 
         assertTrue(result.accepted(), result.message());
         assertTrue(WorldAwakenedProfileOverrideService.state().ascensionOffers().containsKey(offer.id()));
+    }
+
+    @Test
+    void themedOverrideRespectsDatapackRuleGrantsWithoutAddingOrRemovingTriggers() {
+        ServerLevel level = mock(ServerLevel.class);
+        MinecraftServer server = mock(MinecraftServer.class);
+        when(level.getServer()).thenReturn(server);
+        when(server.overworld()).thenReturn(level);
+        when(level.getDataStorage()).thenReturn(null);
+        var reward = ascensionReward("test:reward");
+        var json = JsonParser.parseString("""
+                {"id":"test:offer","display_name":"Trial","candidate_rewards":["test:reward"],"choice_count":1}
+                """).getAsJsonObject();
+        var original = AscensionOfferDefinition.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow();
+        json.addProperty("theme", "pack:embers");
+        var themed = AscensionOfferDefinition.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow();
+        var rule = RuleDefinition.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("""
+                {"id":"test:grant","conditions":[],"execution_scope":"player",
+                 "actions":[{"type":"worldawakened:grant_ascension_offer","parameters":{"offer":"test:offer"}}]}
+                """)).getOrThrow();
+        WorldAwakenedCompiledData data = new WorldAwakenedCompiledData(Map.of(), Map.of(), Map.of(rule.id(), rule),
+                Map.of(reward.id(), reward), Map.of(original.id(), original), Map.of(), Map.of(), Map.of(), Map.of(),
+                Map.of(), Map.of(), WorldAwakenedDataDrivenBossClassifier.fromMaps(List.of()));
+        var source = new WorldAwakenedDatapackSnapshot(1L, Instant.EPOCH, data, WorldAwakenedValidationSummary.empty());
+        var result = WorldAwakenedProfileOverrideService.applyAuthoring(level, 0L, Map.of(), Map.of(), Map.of(),
+                Map.of(), Map.of(themed.id(), themed), source);
+        assertTrue(result.accepted(), result.message());
+        assertTrue(WorldAwakenedProfileOverrideService.state().triggerRules().isEmpty());
+        assertEquals(themed, WorldAwakenedProfileOverrideService.state().ascensionOffers().get(themed.id()));
     }
 
     @Test
@@ -186,22 +216,22 @@ class WorldAwakenedProfileOverrideServiceTest {
 
     @Test
     void unifiedSelectionAndCuratedCombinationRoundTripThroughNbt() {
-        ResourceLocation secondId = ResourceLocation.parse("test:second");
+        Identifier secondId = Identifier.parse("test:second");
         JsonObject first = new JsonObject(); first.addProperty("id", MUTATOR_ID.toString()); first.addProperty("weight", 3);
         JsonObject second = new JsonObject(); second.addProperty("id", secondId.toString()); second.addProperty("weight", 1);
         var combination = new MutationPoolDefinition.CuratedCombination(
-                ResourceLocation.parse("test:rare_pair"), 7, List.of(MUTATOR_ID, secondId),
-                List.of(ResourceLocation.parse("minecraft:zombie")));
+                Identifier.parse("test:rare_pair"), 7, List.of(MUTATOR_ID, secondId),
+                List.of(Identifier.parse("minecraft:zombie")));
         MutationPoolDefinition unified = new MutationPoolDefinition(1, POOL_ID, true,
                 new MutationPoolDefinition.MutationSelection(10, 0.11D, 0.02D, 2,
                         MutationPoolDefinition.CombinationMode.CURATED, List.of(combination)),
                 false, false, List.of(), Optional.empty(), Optional.empty(), List.of(), List.of(),
-                List.of(ResourceLocation.parse("minecraft:zombie")), List.of(first, second));
+                List.of(Identifier.parse("minecraft:zombie")), List.of(first, second));
         WorldAwakenedProfileOverrideSavedData data = new WorldAwakenedProfileOverrideSavedData();
         data.put(unified);
 
         MutationPoolDefinition restored = WorldAwakenedProfileOverrideSavedData.fromTag(
-                data.save(new CompoundTag(), null)).mutationPools().get(POOL_ID);
+                data.toTag()).mutationPools().get(POOL_ID);
 
         assertEquals(0.02D, restored.additionalMutationChance());
         assertEquals(MutationPoolDefinition.CombinationMode.CURATED, restored.combinationMode());
@@ -243,7 +273,7 @@ class WorldAwakenedProfileOverrideServiceTest {
         var disabledResult = WorldAwakenedProfileOverrideService.apply(level, 0L, disabled, source);
         MutationPoolDefinition disabledCompiled = WorldAwakenedProfileOverrideService.overlay(source)
                 .data().mutationPools().get(POOL_ID);
-        CompoundTag persisted = WorldAwakenedProfileOverrideSavedData.get(level).save(new CompoundTag(), null);
+        CompoundTag persisted = WorldAwakenedProfileOverrideSavedData.get(level).toTag();
         MutationPoolDefinition persistedPool = WorldAwakenedProfileOverrideSavedData.fromTag(persisted)
                 .mutationPools().get(POOL_ID);
         var enabledResult = WorldAwakenedProfileOverrideService.apply(level, 1L, withEnabled(persistedPool, true), source);
@@ -295,14 +325,14 @@ class WorldAwakenedProfileOverrideServiceTest {
 
     @Test
     void directPhaseMutationConfigurationsRetainOrderedPoolGates() {
-        ResourceLocation first = ResourceLocation.parse("test:first");
-        ResourceLocation second = ResourceLocation.parse("test:second");
-        ResourceLocation firstPool = ResourceLocation.parse("test:first_pool");
-        ResourceLocation secondPool = ResourceLocation.parse("test:second_pool");
-        Map<ResourceLocation, MutationPoolDefinition> pools = new java.util.LinkedHashMap<>();
+        Identifier first = Identifier.parse("test:first");
+        Identifier second = Identifier.parse("test:second");
+        Identifier firstPool = Identifier.parse("test:first_pool");
+        Identifier secondPool = Identifier.parse("test:second_pool");
+        Map<Identifier, MutationPoolDefinition> pools = new java.util.LinkedHashMap<>();
         pools.put(firstPool, pool(firstPool));
         pools.put(secondPool, pool(secondPool));
-        var configuration = new WorldAwakenedPhaseMutationConfigurationDefinition(ResourceLocation.parse("test:ordered"),
+        var configuration = new WorldAwakenedPhaseMutationConfigurationDefinition(Identifier.parse("test:ordered"),
                 "Ordered phases", "", true, List.of(), List.of(
                         new WorldAwakenedPhaseMutationConfigurationDefinition.Tier(second, secondPool),
                         new WorldAwakenedPhaseMutationConfigurationDefinition.Tier(first, firstPool)));
@@ -316,19 +346,19 @@ class WorldAwakenedProfileOverrideServiceTest {
 
     @Test
     void phaseConfigurationKeepsSpecialisedMobsAheadOfDefaultMobs() {
-        ResourceLocation stageId = ResourceLocation.parse("test:gathering_storm");
-        ResourceLocation laterStage = ResourceLocation.parse("test:fracture");
-        ResourceLocation defaultPool = ResourceLocation.parse("test:default_mobs");
-        ResourceLocation specialisedPool = ResourceLocation.parse("test:skeletons");
-        ResourceLocation laterPool = ResourceLocation.parse("test:later_default");
-        ResourceLocation zombie = ResourceLocation.parse("minecraft:zombie");
-        ResourceLocation skeleton = ResourceLocation.parse("minecraft:skeleton");
-        Map<ResourceLocation, MutationPoolDefinition> pools = new java.util.LinkedHashMap<>();
+        Identifier stageId = Identifier.parse("test:gathering_storm");
+        Identifier laterStage = Identifier.parse("test:fracture");
+        Identifier defaultPool = Identifier.parse("test:default_mobs");
+        Identifier specialisedPool = Identifier.parse("test:skeletons");
+        Identifier laterPool = Identifier.parse("test:later_default");
+        Identifier zombie = Identifier.parse("minecraft:zombie");
+        Identifier skeleton = Identifier.parse("minecraft:skeleton");
+        Map<Identifier, MutationPoolDefinition> pools = new java.util.LinkedHashMap<>();
         pools.put(defaultPool, pool(defaultPool, List.of(zombie, skeleton)));
         pools.put(specialisedPool, pool(specialisedPool, List.of(skeleton)));
         pools.put(laterPool, pool(laterPool, List.of(zombie, skeleton)));
         var configuration = new WorldAwakenedPhaseMutationConfigurationDefinition(
-                ResourceLocation.parse("worldawakened:world/phase_mutations"), "Phase configs", "", true, List.of(), List.of(
+                Identifier.parse("worldawakened:world/phase_mutations"), "Phase configs", "", true, List.of(), List.of(
                         phaseAssignment(stageId, defaultPool, "Default Mobs", true),
                         phaseAssignment(stageId, specialisedPool, "Skeletons", false),
                         phaseAssignment(laterStage, laterPool, "Default Mobs", true)));
@@ -347,18 +377,18 @@ class WorldAwakenedProfileOverrideServiceTest {
         ServerLevel level = mock(ServerLevel.class); MinecraftServer server = mock(MinecraftServer.class);
         when(level.getServer()).thenReturn(server); when(server.overworld()).thenReturn(level);
         when(level.getDataStorage()).thenReturn(null); when(server.levelKeys()).thenReturn(java.util.Set.of());
-        ResourceLocation stageId = ResourceLocation.parse("test:phase");
-        ResourceLocation poolId = ResourceLocation.parse("test:phase_pool");
+        Identifier stageId = Identifier.parse("test:phase");
+        Identifier poolId = Identifier.parse("test:phase_pool");
         StageDefinition stage = stage(stageId, 10);
         MutationPoolDefinition pool = pool(poolId);
         var configuration = new WorldAwakenedPhaseMutationConfigurationDefinition(
-                ResourceLocation.parse("worldawakened:world/phase_mutations"), "Phase configs", "", true, List.of(),
+                Identifier.parse("worldawakened:world/phase_mutations"), "Phase configs", "", true, List.of(),
                 List.of(phaseAssignment(stageId, poolId, "Default Mobs", true)));
         WorldAwakenedDatapackSnapshot source = snapshot(Map.of(stageId, stage), Map.of(poolId, pool));
 
         var result = WorldAwakenedProfileOverrideService.applyAuthoring(level, 0L, Map.of(), Map.of(), Map.of(),
                 Map.of(configuration.id(), configuration), Map.of(), Map.of(), Map.of(), Map.of(), source);
-        CompoundTag saved = WorldAwakenedProfileOverrideSavedData.get(level).save(new CompoundTag(), null);
+        CompoundTag saved = WorldAwakenedProfileOverrideSavedData.get(level).toTag();
         WorldAwakenedProfileOverrideSavedData reloaded = WorldAwakenedProfileOverrideSavedData.fromTag(saved);
 
         assertTrue(result.accepted(), result.message());
@@ -386,7 +416,7 @@ class WorldAwakenedProfileOverrideServiceTest {
     @Test
     void supportedAuthoredStageTriggersValidateAndInvalidScopeFails() {
         MinecraftServer server = mock(MinecraftServer.class);
-        ResourceLocation stageId = ResourceLocation.parse("test:awakening");
+        Identifier stageId = Identifier.parse("test:awakening");
         StageDefinition stage = stage(stageId, 10);
         List<TriggerRuleDefinition> valid = List.of(
                 trigger("day", "world_day_milestone", SourceScope.WORLD, condition("world_day_gte", "value", 3), stageId),
@@ -396,7 +426,7 @@ class WorldAwakenedProfileOverrideServiceTest {
                         condition("advancement_completed", "advancement", "minecraft:story/mine_diamond"), stageId),
                 trigger("mob", "entity_killed", SourceScope.PLAYER,
                         condition("entity_type", "entity", "minecraft:zombie"), stageId));
-        Map<ResourceLocation, TriggerRuleDefinition> triggers = valid.stream().collect(java.util.stream.Collectors.toMap(
+        Map<Identifier, TriggerRuleDefinition> triggers = valid.stream().collect(java.util.stream.Collectors.toMap(
                 TriggerRuleDefinition::id, value -> value));
 
         List<String> validErrors = WorldAwakenedProfileOverrideService.validateAuthoring(server, Map.of(stageId, stage),
@@ -414,7 +444,7 @@ class WorldAwakenedProfileOverrideServiceTest {
     void copiedStandardBecomesIndependentAuthoredContentAndCanBeReplacedByEmptyProfile() {
         ServerLevel level = mock(ServerLevel.class); MinecraftServer server = mock(MinecraftServer.class);
         when(level.getServer()).thenReturn(server); when(server.overworld()).thenReturn(level); when(level.getDataStorage()).thenReturn(null);
-        ResourceLocation stageId = ResourceLocation.parse("worldawakened:defaults/stages/stirring");
+        Identifier stageId = Identifier.parse("worldawakened:defaults/stages/stirring");
         MobMutatorDefinition mutator = mock(MobMutatorDefinition.class);
         WorldAwakenedCompiledData standard = new WorldAwakenedCompiledData(Map.of(stageId, stage(stageId, 10)),
                 Map.of(), Map.of(), Map.of(), Map.of(), Map.of(MUTATOR_ID, mutator), Map.of(POOL_ID, pool(0.1D)),
@@ -447,7 +477,7 @@ class WorldAwakenedProfileOverrideServiceTest {
                 false, false, List.of(), Optional.empty(), Optional.empty(), List.of(), List.of(), List.of(), List.of(mutator));
     }
 
-    private static MutationPoolDefinition pool(ResourceLocation id) {
+    private static MutationPoolDefinition pool(Identifier id) {
         JsonObject mutator = new JsonObject(); mutator.addProperty("id", MUTATOR_ID.toString()); mutator.addProperty("weight", 1);
         return new MutationPoolDefinition(1, id, true,
                 new MutationPoolDefinition.MutationSelection(1, 0.1D, 0.0D, 1,
@@ -455,11 +485,11 @@ class WorldAwakenedProfileOverrideServiceTest {
                 List.of(), Optional.empty(), Optional.empty(), List.of(), List.of(), List.of(), List.of(mutator));
     }
 
-    private static MutationPoolDefinition pool(ResourceLocation id, List<ResourceLocation> entities) {
+    private static MutationPoolDefinition pool(Identifier id, List<Identifier> entities) {
         MutationPoolDefinition source = pool(id);
         return new MutationPoolDefinition(source.schemaVersion(), source.id(), source.enabled(), source.selection(),
                 source.allowFromSpawner(), source.allowFromTrialSpawner(), source.conditions(), source.stageFilters(),
-                source.apotheosisTierFilters(), List.of(ResourceLocation.parse("minecraft:overworld")),
+                source.apotheosisTierFilters(), List.of(Identifier.parse("minecraft:overworld")),
                 source.eligibleBiomes(), entities, source.mutators());
     }
 
@@ -470,10 +500,10 @@ class WorldAwakenedProfileOverrideServiceTest {
                 source.eligibleEntities(), source.mutators());
     }
 
-    private static WorldAwakenedPhaseMutationConfigurationDefinition.Tier phaseAssignment(ResourceLocation stageId,
-            ResourceLocation poolId, String name, boolean defaultConfiguration) {
+    private static WorldAwakenedPhaseMutationConfigurationDefinition.Tier phaseAssignment(Identifier stageId,
+            Identifier poolId, String name, boolean defaultConfiguration) {
         return new WorldAwakenedPhaseMutationConfigurationDefinition.Tier(stageId, poolId,
-                Optional.of(ResourceLocation.parse("minecraft:overworld")), name, defaultConfiguration, true);
+                Optional.of(Identifier.parse("minecraft:overworld")), name, defaultConfiguration, true);
     }
 
     private static List<String> gates(MutationPoolDefinition pool) {
@@ -484,16 +514,16 @@ class WorldAwakenedProfileOverrideServiceTest {
         }).toList();
     }
 
-    private static StageDefinition stage(ResourceLocation id, int order) {
+    private static StageDefinition stage(Identifier id, int order) {
         return new StageDefinition(1, id, List.of(), JsonParser.parseString("\"" + id.getPath() + "\""), Optional.empty(),
                 Optional.empty(), Optional.empty(), order, true, true, List.of(), Optional.empty(), Optional.of("test"),
                 StageUnlockPolicy.CUMULATIVE, false);
     }
 
     private static TriggerRuleDefinition trigger(String id, String type, SourceScope scope, JsonElement condition,
-            ResourceLocation stageId) {
-        return new TriggerRuleDefinition(1, ResourceLocation.parse("test:" + id), true, 100,
-                ResourceLocation.parse("worldawakened:" + type), scope,
+            Identifier stageId) {
+        return new TriggerRuleDefinition(1, Identifier.parse("test:" + id), true, 100,
+                Identifier.parse("worldawakened:" + type), scope,
                 List.of(condition, condition("stage_locked", "stage", stageId.toString())),
                 List.of(condition("unlock_stage", "stage", stageId.toString())), Optional.empty(), true);
     }
@@ -511,8 +541,8 @@ class WorldAwakenedProfileOverrideServiceTest {
         return new WorldAwakenedDatapackSnapshot(1L, Instant.EPOCH, data, WorldAwakenedValidationSummary.empty());
     }
 
-    private static WorldAwakenedDatapackSnapshot snapshot(Map<ResourceLocation, StageDefinition> stages,
-            Map<ResourceLocation, MutationPoolDefinition> pools) {
+    private static WorldAwakenedDatapackSnapshot snapshot(Map<Identifier, StageDefinition> stages,
+            Map<Identifier, MutationPoolDefinition> pools) {
         WorldAwakenedCompiledData data = new WorldAwakenedCompiledData(stages, Map.of(), Map.of(), Map.of(), Map.of(),
                 Map.of(MUTATOR_ID, mock(MobMutatorDefinition.class)), pools, Map.of(), Map.of(), Map.of(),
                 Map.of(), WorldAwakenedDataDrivenBossClassifier.fromMaps(List.of()));
@@ -564,10 +594,10 @@ class WorldAwakenedProfileOverrideServiceTest {
         return AscensionRewardDefinition.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow();
     }
 
-    private static AscensionOfferDefinition ascensionOffer(String id, ResourceLocation stageId, ResourceLocation rewardId) {
+    private static AscensionOfferDefinition ascensionOffer(String id, Identifier stageId, Identifier rewardId) {
         JsonElement json = JsonParser.parseString("""
                 {"schema_version":1,"id":"%s","display_name":"First Choice","description":"Choose one.","enabled":true,
-                "trigger_conditions":[],"stage_filters":{"all_of":["%s"]},"candidate_rewards":["%s"],
+                "theme":"pack:moon","trigger_conditions":[],"stage_filters":{"all_of":["%s"]},"candidate_rewards":["%s"],
                 "candidate_reward_tags":[],"offer_mode":"explicit_list","weighting_rules":{},"choice_count":1,
                 "selection_count":1,"ui_priority":0,"allow_duplicates_across_players":true,
                 "offer_repeat_policy":"once_per_player","reward_repeat_policy":"block_all"}

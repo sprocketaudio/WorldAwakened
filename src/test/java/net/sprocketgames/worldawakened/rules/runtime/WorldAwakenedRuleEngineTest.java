@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.definition.ExecutionScope;
 import net.sprocketgames.worldawakened.data.definition.RuleDefinition;
 import net.sprocketgames.worldawakened.data.definition.StageDefinition;
@@ -249,8 +249,8 @@ class WorldAwakenedRuleEngineTest {
     }
 
     private static WorldAwakenedRuleMatchContext context(
-            Set<ResourceLocation> worldStages,
-            Set<ResourceLocation> playerStages,
+            Set<Identifier> worldStages,
+            Set<Identifier> playerStages,
             WorldAwakenedRuleStateSnapshot worldRuleState,
             WorldAwakenedRuleStateSnapshot playerRuleState) {
         return new ContextBuilder(worldStages, playerStages, worldRuleState, playerRuleState).build();
@@ -300,14 +300,14 @@ class WorldAwakenedRuleEngineTest {
         return JsonParser.parseString(rawJson);
     }
 
-    private static ResourceLocation id(String id) {
+    private static Identifier id(String id) {
         String[] parts = id.split(":", 2);
-        return ResourceLocation.fromNamespaceAndPath(parts[0], parts[1]);
+        return Identifier.fromNamespaceAndPath(parts[0], parts[1]);
     }
 
     private static final class ContextBuilder {
-        private final Set<ResourceLocation> worldStages;
-        private final Set<ResourceLocation> playerStages;
+        private final Set<Identifier> worldStages;
+        private final Set<Identifier> playerStages;
         private final WorldAwakenedRuleStateSnapshot worldRuleState;
         private final WorldAwakenedRuleStateSnapshot playerRuleState;
         private OptionalDouble playerDistance = OptionalDouble.of(256.0D);
@@ -320,8 +320,8 @@ class WorldAwakenedRuleEngineTest {
                 "compat.apotheosis.allow_world_tier_conditions", true);
 
         private ContextBuilder(
-                Set<ResourceLocation> worldStages,
-                Set<ResourceLocation> playerStages,
+                Set<Identifier> worldStages,
+                Set<Identifier> playerStages,
                 WorldAwakenedRuleStateSnapshot worldRuleState,
                 WorldAwakenedRuleStateSnapshot playerRuleState) {
             this.worldStages = worldStages;

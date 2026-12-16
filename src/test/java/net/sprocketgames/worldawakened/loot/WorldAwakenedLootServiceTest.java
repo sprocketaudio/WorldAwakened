@@ -23,11 +23,13 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
+import net.sprocketgames.worldawakened.data.definition.LootReplaceMode;
+
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import com.mojang.serialization.JsonOps;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.definition.LootProfileDefinition;
 import net.sprocketgames.worldawakened.data.load.WorldAwakenedCompiledData;
 import net.sprocketgames.worldawakened.data.load.WorldAwakenedDatapackService;
@@ -43,6 +45,28 @@ import net.sprocketgames.worldawakened.spawning.selector.WorldAwakenedDataDriven
 
 class WorldAwakenedLootServiceTest {
     @Test
+    void qualityOnlyBoostsAdditiveRollsWithinBounds() {
+        for (LootReplaceMode mode : List.of(LootReplaceMode.ADD_BONUS_POOL, LootReplaceMode.INJECT)) {
+            assertEquals(0, WorldAwakenedLootService.adjustedChance(0, 1, mode));
+            assertEquals(.125, WorldAwakenedLootService.adjustedChance(.1, .25, mode), 1e-9);
+            assertEquals(.4, WorldAwakenedLootService.adjustedChance(.2, 2, mode), 1e-9);
+            assertEquals(1, WorldAwakenedLootService.adjustedChance(.9, 1, mode));
+        }
+        for (LootReplaceMode mode : List.of(LootReplaceMode.REPLACE_ENTRIES, LootReplaceMode.REMOVE_ENTRIES)) {
+            assertEquals(.15, WorldAwakenedLootService.adjustedChance(.15, 1, mode));
+        }
+    }
+
+    @Test
+    void pressureExperiencePreservesZeroAndFractionalChanceWithoutOverflow() {
+        assertEquals(0, WorldAwakenedLootService.boostedXp(0, 1, 0));
+        assertEquals(1, WorldAwakenedLootService.boostedXp(1, .1, .11));
+        assertEquals(2, WorldAwakenedLootService.boostedXp(1, .1, .09));
+        assertEquals(10, WorldAwakenedLootService.boostedXp(5, 1.8, .8));
+        assertEquals(Integer.MAX_VALUE, WorldAwakenedLootService.boostedXp(Integer.MAX_VALUE, .5, .1));
+    }
+
+    @Test
     void evaluateDebugContextMatchesInjectProfile() {
         LootProfileDefinition profile = decodeProfile("""
                 {
@@ -57,9 +81,9 @@ class WorldAwakenedLootServiceTest {
                 """);
         WorldAwakenedLootService service = newService(profile);
 
-        ResourceLocation lootTable = ResourceLocation.parse("minecraft:chests/simple_dungeon");
+        Identifier lootTable = Identifier.parse("minecraft:chests/simple_dungeon");
         WorldAwakenedLootService.LootContextSnapshot context = new WorldAwakenedLootService.LootContextSnapshot(
-                ResourceLocation.parse("worldawakened:debug_loot_evaluate"),
+                Identifier.parse("worldawakened:debug_loot_evaluate"),
                 WorldAwakenedLootService.LootTargetType.LOOT_TABLE,
                 lootTable,
                 Optional.of(lootTable),
@@ -70,7 +94,7 @@ class WorldAwakenedLootServiceTest {
                 Set.of(),
                 Optional.empty(),
                 Optional.empty(),
-                ResourceLocation.parse("minecraft:overworld"),
+                Identifier.parse("minecraft:overworld"),
                 Optional.empty(),
                 Optional.empty(),
                 OptionalLong.of(12L),
@@ -114,9 +138,9 @@ class WorldAwakenedLootServiceTest {
                 """);
         WorldAwakenedLootService service = newService(profile);
 
-        ResourceLocation lootTable = ResourceLocation.parse("minecraft:chests/simple_dungeon");
+        Identifier lootTable = Identifier.parse("minecraft:chests/simple_dungeon");
         WorldAwakenedLootService.LootContextSnapshot context = new WorldAwakenedLootService.LootContextSnapshot(
-                ResourceLocation.parse("worldawakened:debug_loot_evaluate"),
+                Identifier.parse("worldawakened:debug_loot_evaluate"),
                 WorldAwakenedLootService.LootTargetType.LOOT_TABLE,
                 lootTable,
                 Optional.of(lootTable),
@@ -127,7 +151,7 @@ class WorldAwakenedLootServiceTest {
                 Set.of(),
                 Optional.empty(),
                 Optional.empty(),
-                ResourceLocation.parse("minecraft:overworld"),
+                Identifier.parse("minecraft:overworld"),
                 Optional.empty(),
                 Optional.empty(),
                 OptionalLong.of(12L),
@@ -149,7 +173,7 @@ class WorldAwakenedLootServiceTest {
                 context,
                 Optional.empty(),
                 java.util.List.of(new WorldAwakenedLootService.RewardItem(
-                        ResourceLocation.parse("minecraft:stick"),
+                        Identifier.parse("minecraft:stick"),
                         1)));
 
         assertFalse(result.skipped());
@@ -163,16 +187,16 @@ class WorldAwakenedLootServiceTest {
     @Test
     void standardLootBandsFollowTheActivePhaseNotCumulativeUnlockHistory() throws IOException {
         Path root = projectRoot().resolve(Path.of("src", "main", "resources", "data", "worldawakened"));
-        Map<ResourceLocation, StageDefinition> stages = new LinkedHashMap<>();
-        List<ResourceLocation> order = List.of(
-                ResourceLocation.parse("worldawakened:defaults/dormant"),
-                ResourceLocation.parse("worldawakened:defaults/stirring"),
-                ResourceLocation.parse("worldawakened:defaults/unease"),
-                ResourceLocation.parse("worldawakened:defaults/nether_reached"),
-                ResourceLocation.parse("worldawakened:defaults/gathering_storm"),
-                ResourceLocation.parse("worldawakened:defaults/end_reached"),
-                ResourceLocation.parse("worldawakened:defaults/world_awakened"));
-        for (ResourceLocation id : order) {
+        Map<Identifier, StageDefinition> stages = new LinkedHashMap<>();
+        List<Identifier> order = List.of(
+                Identifier.parse("worldawakened:defaults/dormant"),
+                Identifier.parse("worldawakened:defaults/stirring"),
+                Identifier.parse("worldawakened:defaults/unease"),
+                Identifier.parse("worldawakened:defaults/nether_reached"),
+                Identifier.parse("worldawakened:defaults/gathering_storm"),
+                Identifier.parse("worldawakened:defaults/end_reached"),
+                Identifier.parse("worldawakened:defaults/world_awakened"));
+        for (Identifier id : order) {
             Path file = root.resolve("stages/defaults/" + id.getPath().substring("defaults/".length()) + ".json");
             StageDefinition stage = StageDefinition.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(Files.readString(file)))
                     .result().orElseThrow();
@@ -188,7 +212,7 @@ class WorldAwakenedLootServiceTest {
 
         for (int index = 0; index < order.size(); index++) {
             WorldAwakenedStageStateEngine.unlockStage(registry, state, order.get(index), "test", index + 1L);
-            Set<ResourceLocation> active = registry.activeStageIds(state.unlockedStages(), state.activeGroupStages());
+            Set<Identifier> active = registry.activeStageIds(state.unlockedStages(), state.activeGroupStages());
             String expected = switch (index) {
                 case 1, 2 -> "worldawakened:defaults/early_mutation_bonus";
                 case 3, 4 -> "worldawakened:defaults/midgame_mutation_bonus";
@@ -226,9 +250,9 @@ class WorldAwakenedLootServiceTest {
                 """);
         WorldAwakenedLootService service = newService(profile);
         WorldAwakenedLootService.LootContextSnapshot rare = entityContext(
-                WorldAwakenedStageRegistry.empty(), Set.of(), Optional.of(ResourceLocation.parse("worldawakened:rare")));
+                WorldAwakenedStageRegistry.empty(), Set.of(), Optional.of(Identifier.parse("worldawakened:rare")));
         WorldAwakenedLootService.LootContextSnapshot common = entityContext(
-                WorldAwakenedStageRegistry.empty(), Set.of(), Optional.of(ResourceLocation.parse("worldawakened:common")));
+                WorldAwakenedStageRegistry.empty(), Set.of(), Optional.of(Identifier.parse("worldawakened:common")));
 
         WorldAwakenedLootService.LootRunResult rareResult = service.evaluateDebugContext(rare, Optional.empty(), List.of());
         WorldAwakenedLootService.LootRunResult commonResult = service.evaluateDebugContext(common, Optional.empty(), List.of());
@@ -252,10 +276,10 @@ class WorldAwakenedLootServiceTest {
                   ]
                 }
                 """);
-        ResourceLocation common = ResourceLocation.parse("wa_test:common");
-        ResourceLocation rare = ResourceLocation.parse("wa_test:rare");
-        ResourceLocation epic = ResourceLocation.parse("wa_test:epic");
-        Map<ResourceLocation, RarityDefinition> rarities = Map.of(
+        Identifier common = Identifier.parse("wa_test:common");
+        Identifier rare = Identifier.parse("wa_test:rare");
+        Identifier epic = Identifier.parse("wa_test:epic");
+        Map<Identifier, RarityDefinition> rarities = Map.of(
                 common, new RarityDefinition(1, common, true, new JsonPrimitive("Common"), 0),
                 rare, new RarityDefinition(1, rare, true, new JsonPrimitive("Rare"), 20),
                 epic, new RarityDefinition(1, epic, true, new JsonPrimitive("Epic"), 35));
@@ -279,7 +303,7 @@ class WorldAwakenedLootServiceTest {
     }
 
     private static WorldAwakenedLootService newService(
-            Map<ResourceLocation, RarityDefinition> rarities,
+            Map<Identifier, RarityDefinition> rarities,
             LootProfileDefinition... profiles) {
         WorldAwakenedDatapackService datapackService = mock(WorldAwakenedDatapackService.class);
         WorldAwakenedStageService stageService = mock(WorldAwakenedStageService.class);
@@ -297,19 +321,19 @@ class WorldAwakenedLootServiceTest {
     }
 
     private static WorldAwakenedLootService.LootContextSnapshot entityContext(
-            WorldAwakenedStageRegistry registry, Set<ResourceLocation> activeStages) {
+            WorldAwakenedStageRegistry registry, Set<Identifier> activeStages) {
         return entityContext(registry, activeStages, Optional.empty());
     }
 
     private static WorldAwakenedLootService.LootContextSnapshot entityContext(
-            WorldAwakenedStageRegistry registry, Set<ResourceLocation> activeStages,
-            Optional<ResourceLocation> rarity) {
-        ResourceLocation zombie = ResourceLocation.parse("minecraft:zombie");
+            WorldAwakenedStageRegistry registry, Set<Identifier> activeStages,
+            Optional<Identifier> rarity) {
+        Identifier zombie = Identifier.parse("minecraft:zombie");
         return new WorldAwakenedLootService.LootContextSnapshot(
-                ResourceLocation.parse("worldawakened:debug_loot_evaluate"),
-                WorldAwakenedLootService.LootTargetType.ENTITY, zombie, Optional.of(ResourceLocation.parse("minecraft:entities/zombie")),
+                Identifier.parse("worldawakened:debug_loot_evaluate"),
+                WorldAwakenedLootService.LootTargetType.ENTITY, zombie, Optional.of(Identifier.parse("minecraft:entities/zombie")),
                 Optional.of(zombie), Set.of(), false, true, Set.of(), rarity, Optional.empty(), Optional.empty(),
-                ResourceLocation.parse("minecraft:overworld"), Optional.empty(), Optional.empty(), OptionalLong.of(12L),
+                Identifier.parse("minecraft:overworld"), Optional.empty(), Optional.empty(), OptionalLong.of(12L),
                 activeStages, Set.of(), registry, false, Optional.empty(), Set.of(), false, OptionalDouble.empty(), Optional.empty(),
                 Set.of("minecraft"), Map.of("loot.enable_loot_evolution", true), "standard-phase-test", true);
     }
@@ -319,9 +343,9 @@ class WorldAwakenedLootServiceTest {
     }
 
     private static WorldAwakenedDatapackSnapshot snapshotWithProfiles(
-            Map<ResourceLocation, RarityDefinition> rarities,
+            Map<Identifier, RarityDefinition> rarities,
             LootProfileDefinition... profiles) {
-        Map<ResourceLocation, LootProfileDefinition> lootProfiles = new LinkedHashMap<>();
+        Map<Identifier, LootProfileDefinition> lootProfiles = new LinkedHashMap<>();
         for (LootProfileDefinition profile : profiles) {
             lootProfiles.put(profile.id(), profile);
         }
@@ -363,14 +387,14 @@ class WorldAwakenedLootServiceTest {
     }
 
     private static final class InMemoryStageState implements WorldAwakenedMutableStageState {
-        private final Set<ResourceLocation> unlockedStages = new LinkedHashSet<>();
-        private final Map<ResourceLocation, Long> timestamps = new LinkedHashMap<>();
-        private final Map<ResourceLocation, String> sources = new LinkedHashMap<>();
-        private final Map<String, ResourceLocation> activeGroups = new LinkedHashMap<>();
-        @Override public Set<ResourceLocation> unlockedStages() { return unlockedStages; }
-        @Override public Map<ResourceLocation, Long> unlockTimestamps() { return timestamps; }
-        @Override public Map<ResourceLocation, String> unlockSources() { return sources; }
-        @Override public Map<String, ResourceLocation> activeGroupStages() { return activeGroups; }
+        private final Set<Identifier> unlockedStages = new LinkedHashSet<>();
+        private final Map<Identifier, Long> timestamps = new LinkedHashMap<>();
+        private final Map<Identifier, String> sources = new LinkedHashMap<>();
+        private final Map<String, Identifier> activeGroups = new LinkedHashMap<>();
+        @Override public Set<Identifier> unlockedStages() { return unlockedStages; }
+        @Override public Map<Identifier, Long> unlockTimestamps() { return timestamps; }
+        @Override public Map<Identifier, String> unlockSources() { return sources; }
+        @Override public Map<String, Identifier> activeGroupStages() { return activeGroups; }
         @Override public void markDirty() { }
     }
 }

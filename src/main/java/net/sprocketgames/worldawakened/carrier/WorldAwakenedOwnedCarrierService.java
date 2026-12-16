@@ -2,7 +2,7 @@ package net.sprocketgames.worldawakened.carrier;
 
 import java.util.Map;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 
@@ -14,16 +14,16 @@ public final class WorldAwakenedOwnedCarrierService {
         return entity.getData(WorldAwakenedOwnedCarrierAttachments.ACTIVE_CARRIERS).clear();
     }
 
-    public static boolean applyOwnedCarrier(LivingEntity entity, ResourceLocation stableKey, ResourceLocation carrierId) {
+    public static boolean applyOwnedCarrier(LivingEntity entity, Identifier stableKey, Identifier carrierId) {
         return entity.getData(WorldAwakenedOwnedCarrierAttachments.ACTIVE_CARRIERS).put(stableKey, carrierId);
     }
 
-    public static boolean hasCarrier(LivingEntity entity, ResourceLocation carrierId) {
+    public static boolean hasCarrier(LivingEntity entity, Identifier carrierId) {
         WorldAwakenedOwnedCarrierState state = entity.getExistingDataOrNull(WorldAwakenedOwnedCarrierAttachments.ACTIVE_CARRIERS);
         return state != null && state.hasCarrier(carrierId);
     }
 
-    public static Map<ResourceLocation, ResourceLocation> snapshot(LivingEntity entity) {
+    public static Map<Identifier, Identifier> snapshot(LivingEntity entity) {
         WorldAwakenedOwnedCarrierState state = entity.getExistingDataOrNull(WorldAwakenedOwnedCarrierAttachments.ACTIVE_CARRIERS);
         return state == null ? Map.of() : state.snapshot();
     }

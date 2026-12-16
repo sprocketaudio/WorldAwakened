@@ -3,22 +3,23 @@ package net.sprocketgames.worldawakened.progression.trigger;
 import java.util.Optional;
 import java.util.Set;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 public record WorldAwakenedTriggerMatchContext(
-        ResourceLocation triggerType,
-        Optional<ResourceLocation> targetedRuleId,
+        Identifier triggerType,
+        Optional<Identifier> targetedRuleId,
         boolean hasPlayerContext,
-        ResourceLocation dimensionId,
-        Optional<ResourceLocation> advancementId,
-        Optional<ResourceLocation> entityId,
-        Set<ResourceLocation> entityTags,
+        Identifier dimensionId,
+        Optional<Identifier> advancementId,
+        Optional<Identifier> entityId,
+        Set<Identifier> entityTags,
         boolean bossFlagMapMatch,
-        Optional<ResourceLocation> manualTriggerId,
+        Optional<Identifier> manualTriggerId,
         long nowMillis,
-        Set<ResourceLocation> worldStageSnapshot,
-        Set<ResourceLocation> playerStageSnapshot,
+        Set<Identifier> worldStageSnapshot,
+        Set<Identifier> playerStageSnapshot,
         WorldAwakenedTriggerStateSnapshot worldTriggerStateSnapshot,
         WorldAwakenedTriggerStateSnapshot playerTriggerStateSnapshot,
-        long worldDay) {
+        long worldDay,
+        Optional<Identifier> targetId) {
 }

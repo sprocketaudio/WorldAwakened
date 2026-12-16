@@ -1,11 +1,11 @@
 # AGENTS.md
 
 ## Purpose
-This repository is building **World Awakened**, a Minecraft 1.21.1 + NeoForge framework for server-authoritative, data-driven world progression and difficulty scaling.
+This repository is building **World Awakened**, a Minecraft 26.1.2 + NeoForge framework on Java 25 for server-authoritative, data-driven world progression and difficulty scaling.
 
 This file defines how coding agents should operate in this repo.
 
-- Last updated: 2026-10-19
+- Last updated: 2026-12-15
 - Documentation index/read order: [docs/README.md](docs/README.md)
 
 ## Documentation Intake Before Any Task
@@ -81,7 +81,7 @@ If there is a conflict, follow this priority:
 2. Phase 1: Stage core + persistence + stage command baseline
 3. Phase 2: Trigger engine + unlock flow
 4. Phase 3: Rule engine core + deterministic active-rule introspection + optional world-context condition evaluation before downstream systems + single-pass stage propagation guarantee + debug trace ID support
-5. Phase 4: Ascension Choice System + minimal GUI/network flow + selection validation
+5. Phase 4: Ascension Choice System + themed reward cards and acknowledged selection + selection validation
 6. Phase 5: Mutators + mutation pools + spawn-time application + inspect tools + spawn-time performance budgets (`max_mutators_per_spawn`, `max_components_per_mutator`)
 7. Phase 6: Spawn pressure controls with hard guardrails + rule-event performance limits (`maximum_rules_evaluated_per_event`, `maximum_actions_per_rule`) + shared effective-scalar provider for global/optional challenge modifiers
 8. Phase 7: Loot evolution integration + Apotheosis-sensitive loot safety behavior
@@ -168,6 +168,7 @@ When behavior changes, update:
 15. [docs/wiki/README.md](docs/wiki/README.md) and affected files under `docs/wiki/` for friendly operator/author/testing/troubleshooting guidance
 16. [README.md](README.md) for user-facing scope/status changes
 17. [AGENTS.md](AGENTS.md) for contributor/agent workflow expectation changes
+18. [docs/ASCENSION_THEMES.md](docs/ASCENSION_THEMES.md) for Ascension theme resources, animations, preview and controls
 
 ## Documentation Currency Rule
 - Treat documentation sync as mandatory, not optional cleanup.
@@ -215,7 +216,7 @@ Phase 0 is complete (contracts/codecs + reload + validation foundation + initial
 Phase 1 is complete (stage core + persistence + stage command baseline).  
 Phase 2 is complete (trigger engine + unlock flow baseline).  
 Phase 3 is complete (rule engine core + deterministic active-rule introspection + optional world-context evaluation + single-pass stage propagation + debug trace IDs).  
-Phase 4 is complete (ascension runtime offers + queue semantics + minimal GUI/network flow + server-authoritative selection validation + login/respawn reconciliation + ascension command/inspect surface).  
+Phase 4 is complete (ascension runtime offers + queue semantics + themed reward cards and acknowledged selection + server-authoritative selection validation + login/respawn reconciliation + ascension command/inspect surface).
 Phase 5 is complete (mutators + mutation pools + spawn-time application + inspect/debug surfaces + spawn-time guardrails).  
 Phase 6 is complete (spawn pressure controls + rule-event guardrails + shared effective-scalar provider).  
 Phase 7 is complete (loot evolution integration + Apotheosis-sensitive loot safety behavior + loot debug evaluate/force surfaces).  

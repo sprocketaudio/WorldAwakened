@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonObject;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.definition.AscensionOfferDefinition;
 import net.sprocketgames.worldawakened.data.definition.AscensionOfferRepeatPolicy;
 import net.sprocketgames.worldawakened.data.definition.AscensionRewardRepeatPolicy;
@@ -37,7 +37,7 @@ class WorldAwakenedAscensionServiceTest {
 
     @Test
     void generatedChoiceNameIsFrozenInPersistedOfferRuntime() {
-        ResourceLocation rewardId = id("worldawakened:generated/wao_named/0");
+        Identifier rewardId = id("worldawakened:generated/wao_named/0");
         WorldAwakenedGeneratedResult result = generatedResult(List.of(effect("vitality", 4, "Vitality")));
         var generated = WorldAwakenedAscensionService.generatedRewardDefinition(rewardId, result, 3);
         WorldAwakenedAscensionOfferRuntime runtime = WorldAwakenedAscensionOfferRuntime.pending(
@@ -54,8 +54,8 @@ class WorldAwakenedAscensionServiceTest {
     void rewardReusePolicyBlocksChosenAndForfeitedRewardsWhenDisabled() {
         WorldAwakenedPlayerProgressionSavedData.PlayerStageState state = new WorldAwakenedPlayerProgressionSavedData()
                 .getOrCreate(UUID.randomUUID());
-        ResourceLocation chosen = id("testpack:chosen_reward");
-        ResourceLocation forfeited = id("testpack:forfeited_reward");
+        Identifier chosen = id("testpack:chosen_reward");
+        Identifier forfeited = id("testpack:forfeited_reward");
         state.chosenAscensionRewards().add(chosen);
         state.forfeitedAscensionRewards().add(forfeited);
 
@@ -70,8 +70,8 @@ class WorldAwakenedAscensionServiceTest {
     void rewardReusePolicyAlwaysBlocksChosenRewardsAndAllowsForfeitedRewardsWhenEnabled() {
         WorldAwakenedPlayerProgressionSavedData.PlayerStageState state = new WorldAwakenedPlayerProgressionSavedData()
                 .getOrCreate(UUID.randomUUID());
-        ResourceLocation chosen = id("testpack:chosen_reward");
-        ResourceLocation forfeited = id("testpack:forfeited_reward");
+        Identifier chosen = id("testpack:chosen_reward");
+        Identifier forfeited = id("testpack:forfeited_reward");
         state.chosenAscensionRewards().add(chosen);
         state.forfeitedAscensionRewards().add(forfeited);
 
@@ -85,8 +85,8 @@ class WorldAwakenedAscensionServiceTest {
     void rewardReusePolicyAllowAllAllowsChosenAndForfeitedRewards() {
         WorldAwakenedPlayerProgressionSavedData.PlayerStageState state = new WorldAwakenedPlayerProgressionSavedData()
                 .getOrCreate(UUID.randomUUID());
-        ResourceLocation chosen = id("testpack:chosen_reward");
-        ResourceLocation forfeited = id("testpack:forfeited_reward");
+        Identifier chosen = id("testpack:chosen_reward");
+        Identifier forfeited = id("testpack:forfeited_reward");
         state.chosenAscensionRewards().add(chosen);
         state.forfeitedAscensionRewards().add(forfeited);
 
@@ -123,8 +123,8 @@ class WorldAwakenedAscensionServiceTest {
     void pendingAndResolvedInstancesBothCountAsExistingOffers() {
         WorldAwakenedPlayerProgressionSavedData.PlayerStageState state = new WorldAwakenedPlayerProgressionSavedData()
                 .getOrCreate(UUID.randomUUID());
-        ResourceLocation offerId = id("testpack:test_offer");
-        ResourceLocation rewardId = id("testpack:fresh_reward");
+        Identifier offerId = id("testpack:test_offer");
+        Identifier rewardId = id("testpack:fresh_reward");
         WorldAwakenedAscensionOfferRuntime pending = WorldAwakenedAscensionOfferRuntime.pending(
                 "wao_pending1", offerId, "phase:a", 1L, List.of(rewardId));
         state.pendingAscensionOfferInstances().put(pending.instanceId(), pending);
@@ -164,14 +164,14 @@ class WorldAwakenedAscensionServiceTest {
                         repeatPolicy));
     }
 
-    private static ResourceLocation id(String value) {
+    private static Identifier id(String value) {
         String[] parts = value.split(":", 2);
-        return ResourceLocation.fromNamespaceAndPath(parts[0], parts[1]);
+        return Identifier.fromNamespaceAndPath(parts[0], parts[1]);
     }
 
     private static String generatedName(WorldAwakenedGeneratedResult result, int limit) {
-        return WorldAwakenedAscensionService.generatedRewardDefinition(id("testpack:generated"), result, limit)
-                .displayName().getAsString();
+        var definition = WorldAwakenedAscensionService.generatedRewardDefinition(id("testpack:generated"), result, limit);
+        return AscensionPresentation.component(definition.displayName(), "").getString();
     }
 
     private static WorldAwakenedGeneratedResult generatedResult(List<WorldAwakenedGeneratedEffect> effects) {

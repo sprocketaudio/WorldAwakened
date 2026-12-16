@@ -20,12 +20,13 @@ import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.biome.Biome;
-import net.neoforged.fml.ModList;
+import net.sprocketgames.worldawakened.util.LoadedMods;
+import net.sprocketgames.worldawakened.debug.RuntimeMetrics;
 import net.sprocketgames.worldawakened.ascension.WorldAwakenedAscensionService;
 import net.sprocketgames.worldawakened.compat.WorldAwakenedCompatibilityService;
 import net.sprocketgames.worldawakened.config.WorldAwakenedCommonConfig;
@@ -84,23 +85,26 @@ public final class WorldAwakenedRuleService {
     }
 
     public WorldAwakenedRuleRunResult evaluate(RuleEventContext context) {
-        String traceId = nextTraceId();
-        List<WorldAwakenedRuleEngine.CompiledRule> compiledRules = compiledRules();
-        if (compiledRules.isEmpty()) {
-            return WorldAwakenedRuleRunResult.empty(traceId);
+        long start = System.nanoTime();
+        try {
+            return evaluateEvent(context);
+        } finally {
+            RuntimeMetrics.RULES.record(start);
         }
+    }
 
-        List<WorldAwakenedRuleEngine.CompiledRule> candidateRules;
-        if (context.targetedRuleId().isPresent()) {
-            ResourceLocation targetId = context.targetedRuleId().get();
-            candidateRules = compiledRules.stream()
-                    .filter(rule -> rule.id().equals(targetId))
-                    .toList();
-        } else {
-            candidateRules = compiledRules;
-        }
+    private WorldAwakenedRuleRunResult evaluateEvent(RuleEventContext context) {
+        String traceId = nextTraceId();
+        CachedCompiledRules compiled = compiledIndex();
+        int bucket = (context.player() == null ? 0 : 1) | (context.entity() == null ? 0 : 2);
+        List<WorldAwakenedRuleEngine.CompiledRule> candidateRules = context.targetedRuleId().isPresent()
+                ? compiled.byId().getOrDefault(context.targetedRuleId().get(), List.of())
+                : compiled.byContext().get(bucket);
+        if (candidateRules.isEmpty()) return WorldAwakenedRuleRunResult.empty(traceId);
+
         int maxRulesPerEvent = Math.max(1, WorldAwakenedCommonConfig.MAXIMUM_RULES_EVALUATED_PER_EVENT.get());
         if (candidateRules.size() > maxRulesPerEvent) {
+            RuntimeMetrics.cappedRules.increment();
             String scopeBucket = context.player() == null ? "world" : "player";
             WorldAwakenedLog.warn(
                     LOGGER,
@@ -119,12 +123,14 @@ public final class WorldAwakenedRuleService {
         RuleStateSnapshots snapshots = readSnapshots(context.level(), context.player());
 
         WorldAwakenedRuleMatchContext matchContext = buildMatchContext(context, snapshots);
-        WorldAwakenedRuleEvaluation evaluation = WorldAwakenedRuleEngine.evaluate(
+        WorldAwakenedRuleEvaluation evaluation = WorldAwakenedRuleEngine.evaluateOrdered(
                 candidateRules,
                 stageRegistry,
                 matchContext,
                 true);
 
+        RuntimeMetrics.evaluations.add(evaluation.evaluatedRules());
+        RuntimeMetrics.matched.add(evaluation.matchedRules().size());
         if (evaluation.matchedRules().isEmpty()) {
             debugTrace(traceId, context.eventType(), evaluation);
             return new WorldAwakenedRuleRunResult(traceId, evaluation.evaluatedRules(), 0, 0, 0, 0, 0, 0, 0);
@@ -161,6 +167,7 @@ public final class WorldAwakenedRuleService {
             boolean markConsumed = false;
             List<WorldAwakenedRuleEngine.CompiledAction> actionsToRun = matched.rule().actions();
             if (actionsToRun.size() > maxActionsPerRule) {
+                RuntimeMetrics.cappedActions.increment();
                 WorldAwakenedLog.warn(
                         LOGGER,
                         WorldAwakenedLogCategory.PIPELINE,
@@ -211,6 +218,10 @@ public final class WorldAwakenedRuleService {
                         target.ruleState().consumedRules().add(matched.stateKey());
                         target.ruleState().markDirty();
                         consumed++;
+                    }
+                    case GRANT_NARRATIVE -> {
+                        if (target.scopedPlayer() != null && action.resourceRef().isPresent())
+                            net.sprocketgames.worldawakened.narrative.Narratives.deliver(target.scopedPlayer(), action.resourceRef().get());
                     }
                     case GRANT_ASCENSION_OFFER -> {
                         if (action.resourceRef().isEmpty() || context.player() == null) {
@@ -269,7 +280,7 @@ public final class WorldAwakenedRuleService {
                 level,
                 player,
                 null,
-                level.dimension().location(),
+                level.dimension().identifier(),
                 Set.of(),
                 false,
                 false,
@@ -282,7 +293,7 @@ public final class WorldAwakenedRuleService {
         RuleStateSnapshots snapshots = readSnapshots(level, player);
         WorldAwakenedRuleMatchContext matchContext = buildMatchContext(inspectContext, snapshots);
         WorldAwakenedRuleEvaluation evaluation = WorldAwakenedRuleEngine.evaluate(
-                compiledRules(),
+                compiledIndex().rules(),
                 stageService.stageRegistry(),
                 matchContext,
                 false);
@@ -309,16 +320,21 @@ public final class WorldAwakenedRuleService {
         return List.copyOf(views);
     }
 
-    private List<WorldAwakenedRuleEngine.CompiledRule> compiledRules() {
+    public List<Integer> ruleBucketSizes() {
+        return compiledIndex().byContext().stream().map(List::size).toList();
+    }
+
+    private CachedCompiledRules compiledIndex() {
         WorldAwakenedDatapackSnapshot snapshot = datapackService.currentSnapshot();
         CachedCompiledRules cached = cache.get();
         if (cached.generation() == snapshot.generation()) {
-            return cached.rules();
+            return cached;
         }
 
         List<WorldAwakenedRuleEngine.CompiledRule> compiled = WorldAwakenedRuleEngine.compile(snapshot.data().rules().values());
-        cache.set(new CachedCompiledRules(snapshot.generation(), compiled));
-        return compiled;
+        CachedCompiledRules index = new CachedCompiledRules(snapshot.generation(), compiled);
+        cache.set(index);
+        return index;
     }
 
     private RuleStateSnapshots readSnapshots(ServerLevel level, ServerPlayer player) {
@@ -331,8 +347,7 @@ public final class WorldAwakenedRuleService {
             return new RuleStateSnapshots(worldSnapshot, WorldAwakenedRuleStateSnapshot.empty());
         }
 
-        WorldAwakenedPlayerProgressionSavedData playerData = WorldAwakenedPlayerProgressionSavedData.get(level);
-        WorldAwakenedPlayerProgressionSavedData.PlayerStageState playerState = playerData.getOrCreate(player.getUUID());
+        var playerState = stageService.progressionState(level, player);
         WorldAwakenedRuleStateSnapshot playerSnapshot = new WorldAwakenedRuleStateSnapshot(
                 Map.copyOf(playerState.ruleCooldowns()),
                 Set.copyOf(playerState.consumedRules()));
@@ -342,22 +357,22 @@ public final class WorldAwakenedRuleService {
     private WorldAwakenedRuleMatchContext buildMatchContext(
             RuleEventContext context,
             RuleStateSnapshots snapshots) {
-        Optional<ResourceLocation> biomeId = resolveBiome(context.level(), context.player(), context.entity());
+        Optional<Identifier> biomeId = resolveBiome(context.level(), context.player(), context.entity());
         OptionalDouble localDifficulty = resolveLocalDifficulty(context.level(), context.player(), context.entity());
         OptionalDouble playerDistanceFromSpawn = resolvePlayerDistanceFromSpawn(context.level(), context.player());
-        Optional<ResourceLocation> entityTypeId = context.entity() == null
+        Optional<Identifier> entityTypeId = context.entity() == null
                 ? Optional.empty()
                 : Optional.of(BuiltInRegistries.ENTITY_TYPE.getKey(context.entity().getType()));
 
-        Set<ResourceLocation> ownedRewards = Set.of();
-        Set<ResourceLocation> pendingOffers = Set.of();
+        Set<Identifier> ownedRewards = Set.of();
+        Set<Identifier> pendingOffers = Set.of();
         if (context.player() != null) {
             WorldAwakenedPlayerProgressionSavedData playerData = WorldAwakenedPlayerProgressionSavedData.get(context.level());
             WorldAwakenedPlayerProgressionSavedData.PlayerStageState state = playerData.getOrCreate(context.player().getUUID());
             ownedRewards = Set.copyOf(state.chosenAscensionRewards());
             pendingOffers = Set.copyOf(state.pendingAscensionOffers());
         }
-        WorldAwakenedInvasionService.InvasionContextSnapshot invasionContext = invasionService.contextSnapshot(context.level());
+        WorldAwakenedInvasionService.InvasionContextSnapshot invasionContext = invasionService.gameplayContext(context.level(), context.player());
         WorldAwakenedCompatibilityService.ApotheosisTierResolution apotheosisTier =
                 compatibilityService.resolveApotheosisWorldTier(
                         context.level(),
@@ -377,7 +392,7 @@ public final class WorldAwakenedRuleService {
                 context.entity() != null,
                 context.entityIsBoss(),
                 context.entityIsMutated(),
-                OptionalLong.of(Math.max(0L, context.level().getDayTime() / 24000L)),
+                OptionalLong.of(Math.max(0L, context.level().getOverworldClockTime() / 24000L)),
                 playerDistanceFromSpawn,
                 context.level().getServer().getPlayerCount(),
                 localDifficulty,
@@ -389,7 +404,7 @@ public final class WorldAwakenedRuleService {
                 snapshots.playerSnapshot(),
                 ownedRewards,
                 pendingOffers,
-                loadedMods(),
+                LoadedMods.IDS,
                 configToggles(),
                 invasionContext.invasionActive(),
                 invasionContext.profileId(),
@@ -401,13 +416,13 @@ public final class WorldAwakenedRuleService {
                         : Optional.of(apotheosisTier.detail()));
     }
 
-    private static Optional<ResourceLocation> resolveBiome(ServerLevel level, ServerPlayer player, Entity entity) {
+    private static Optional<Identifier> resolveBiome(ServerLevel level, ServerPlayer player, Entity entity) {
         BlockPos pos = resolveContextPos(player, entity);
         if (pos == null) {
             return Optional.empty();
         }
         Optional<ResourceKey<Biome>> key = level.getBiome(pos).unwrapKey();
-        return key.map(ResourceKey::location);
+        return key.map(ResourceKey::identifier);
     }
 
     private static OptionalDouble resolveLocalDifficulty(ServerLevel level, ServerPlayer player, Entity entity) {
@@ -422,7 +437,7 @@ public final class WorldAwakenedRuleService {
         if (player == null) {
             return OptionalDouble.empty();
         }
-        BlockPos spawn = level.getSharedSpawnPos();
+        BlockPos spawn = level.getRespawnData().pos();
         double distance = player.position().distanceTo(net.minecraft.world.phys.Vec3.atCenterOf(spawn));
         return OptionalDouble.of(distance);
     }
@@ -435,12 +450,6 @@ public final class WorldAwakenedRuleService {
             return player.blockPosition();
         }
         return null;
-    }
-
-    private static Set<String> loadedMods() {
-        LinkedHashSet<String> mods = new LinkedHashSet<>();
-        ModList.get().getMods().forEach(modInfo -> mods.add(modInfo.getModId().toLowerCase(Locale.ROOT)));
-        return Set.copyOf(mods);
     }
 
     private static Map<String, Boolean> configToggles() {
@@ -473,17 +482,15 @@ public final class WorldAwakenedRuleService {
         data.markDirty();
     }
 
-    private static LiveStateTarget resolveLiveState(RuleEventContext context, net.sprocketgames.worldawakened.data.definition.ExecutionScope scope) {
+    private LiveStateTarget resolveLiveState(RuleEventContext context, net.sprocketgames.worldawakened.data.definition.ExecutionScope scope) {
         if (scope == net.sprocketgames.worldawakened.data.definition.ExecutionScope.PLAYER) {
             if (context.player() == null) {
                 return LiveStateTarget.empty();
             }
-            WorldAwakenedPlayerProgressionSavedData playerData = WorldAwakenedPlayerProgressionSavedData.get(context.level());
-            WorldAwakenedPlayerProgressionSavedData.PlayerStageState playerState = playerData.getOrCreate(context.player().getUUID());
-            return new LiveStateTarget(playerState, playerState, context.player());
+            return new LiveStateTarget(stageService.progressionState(context.level(), context.player()), context.player());
         }
         WorldAwakenedWorldProgressionSavedData worldData = WorldAwakenedWorldProgressionSavedData.get(context.level());
-        return new LiveStateTarget(worldData, null, null);
+        return new LiveStateTarget(worldData, null);
     }
 
     private String nextTraceId() {
@@ -533,19 +540,19 @@ public final class WorldAwakenedRuleService {
             ServerLevel level,
             ServerPlayer player,
             Entity entity,
-            ResourceLocation dimensionId,
-            Set<ResourceLocation> entityTags,
+            Identifier dimensionId,
+            Set<Identifier> entityTags,
             boolean entityIsBoss,
             boolean entityIsMutated,
             long nowMillis,
             long gameTime,
-            Set<ResourceLocation> worldStageSnapshot,
-            Set<ResourceLocation> playerStageSnapshot,
-            Optional<ResourceLocation> targetedRuleId) {
+            Set<Identifier> worldStageSnapshot,
+            Set<Identifier> playerStageSnapshot,
+            Optional<Identifier> targetedRuleId) {
     }
 
     public record ActiveRuleView(
-            ResourceLocation ruleId,
+            Identifier ruleId,
             net.sprocketgames.worldawakened.data.definition.ExecutionScope executionScope,
             int priority,
             boolean eligible,
@@ -563,15 +570,26 @@ public final class WorldAwakenedRuleService {
 
     private record CachedCompiledRules(
             long generation,
-            List<WorldAwakenedRuleEngine.CompiledRule> rules) {
+            List<WorldAwakenedRuleEngine.CompiledRule> rules,
+            Map<Identifier, List<WorldAwakenedRuleEngine.CompiledRule>> byId,
+            List<List<WorldAwakenedRuleEngine.CompiledRule>> byContext) {
+        CachedCompiledRules(long generation, List<WorldAwakenedRuleEngine.CompiledRule> rules) {
+            this(generation, rules, rules.stream().collect(java.util.stream.Collectors.toUnmodifiableMap(
+                    WorldAwakenedRuleEngine.CompiledRule::id, List::of)),
+                    java.util.stream.IntStream.range(0, 4).mapToObj(bucket -> rules.stream()
+                            .filter(rule -> switch (rule.executionScope()) {
+                                case WORLD -> true;
+                                case PLAYER -> (bucket & 1) != 0;
+                                case ENTITY, SPAWN_EVENT -> (bucket & 2) != 0;
+                            }).toList()).toList());
+        }
     }
 
     private record LiveStateTarget(
             WorldAwakenedMutableRuleState ruleState,
-            WorldAwakenedPlayerProgressionSavedData.PlayerStageState playerState,
             ServerPlayer scopedPlayer) {
         private static LiveStateTarget empty() {
-            return new LiveStateTarget(null, null, null);
+            return new LiveStateTarget(null, null);
         }
     }
 }

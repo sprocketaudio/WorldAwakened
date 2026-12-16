@@ -1,0 +1,333 @@
+{
+  "textures": {
+    "card": {
+      "id": "worldawakened:textures/gui/ascension/default/card.png",
+      "width": 148,
+      "height": 200,
+      "slice": 24
+    },
+    "trim": {
+      "id": "worldawakened:textures/gui/ascension/default/trim.png",
+      "width": 64,
+      "height": 64,
+      "slice": 24
+    },
+    "border": {
+      "id": "worldawakened:textures/gui/ascension/default/border.png",
+      "width": 64,
+      "height": 64,
+      "slice": 24
+    },
+    "halo": {
+      "id": "worldawakened:textures/gui/ascension/default/halo.png"
+    },
+    "frame": {
+      "id": "worldawakened:textures/gui/ascension/default/frame.png"
+    },
+    "fallback": {
+      "id": "worldawakened:textures/gui/ascension/default/fallback.png"
+    },
+    "divider": {
+      "id": "worldawakened:textures/gui/ascension/default/divider.png"
+    },
+    "heading": {
+      "id": "worldawakened:textures/gui/ascension/default/heading.png"
+    },
+    "vignette": {
+      "id": "worldawakened:textures/gui/ascension/default/vignette.png"
+    },
+    "marker": {
+      "id": "worldawakened:textures/gui/ascension/default/marker.png"
+    },
+    "spark": {
+      "id": "worldawakened:textures/gui/ascension/default/spark.png"
+    },
+    "button": {
+      "id": "worldawakened:textures/gui/ascension/default/button.png",
+      "width": 64,
+      "height": 24,
+      "slice": 9
+    },
+    "focus": {
+      "id": "worldawakened:textures/gui/ascension/default/focus.png",
+      "width": 64,
+      "height": 64,
+      "slice": 24
+    }
+  },
+  "colors": {
+    "background": "#090912",
+    "heading": "#FFDA87",
+    "title": "#FFF1C9",
+    "name": "#FFEBB9",
+    "description": "#DBD5C8",
+    "positive": "#9DEACC",
+    "negative": "#FF968C",
+    "neutral": "#DFE3FF",
+    "accent": "#EAC17A",
+    "button": "#FFF1CF",
+    "focus": "#FFE5A0",
+    "particle": "#FFE2A0"
+  },
+  "layout": {
+    "width": 148,
+    "height": 200,
+    "gap": 12,
+    "padding": 12,
+    "columns": 5,
+    "footer_gap": 10,
+    "icon": 32,
+    "frame": 64,
+    "icon_offset": 0,
+    "ornament": 76,
+    "button_height": 24
+  },
+  "text": {
+    "font": "minecraft:default",
+    "shadow": true,
+    "alignment": "center",
+    "heading_scale": 1.65,
+    "name_scale": 1.15,
+    "body_scale": 1
+  },
+  "ambient": {
+    "darkness": 0.78,
+    "opacity": 1,
+    "vignette": 0.94,
+    "overlay": 0.32,
+    "particles": 30,
+    "drift": 8,
+    "pulse": 0.25,
+    "bob": 1.25,
+    "highlight": 0.52,
+    "burst": 32,
+    "period": 5600
+  },
+  "states": {
+    "normal": {
+      "light": 0.92,
+      "glow": 0.16
+    },
+    "hovered": {
+      "glow": 0.55,
+      "button_text": "#FFFFFF"
+    },
+    "selected": {
+      "glow": 0.85
+    },
+    "pressed": {
+      "light": 0.68
+    },
+    "disabled": {
+      "light": 0.78,
+      "button_text": "#BEB8AE",
+      "textures": {
+        "button": {
+          "id": "worldawakened:textures/gui/ascension/default/button_disabled.png",
+          "width": 64,
+          "height": 24,
+          "slice": 9
+        }
+      }
+    },
+    "confirmed": {
+      "glow": 1,
+      "color": "#FFF0B5"
+    }
+  },
+  "rarities": {
+    "worldawakened:defaults/epic": {
+      "glow": 0.35,
+      "particles": 1.4,
+      "reveal": {
+        "id": "minecraft:block.amethyst_block.chime",
+        "volume": 0.37,
+        "pitch": 1.16,
+        "variation": 0.06
+      },
+      "textures": {
+        "frame": {
+          "id": "worldawakened:textures/gui/ascension/default/frame_ornate.png"
+        }
+      }
+    },
+    "worldawakened:defaults/legendary": {
+      "glow": 0.55,
+      "particles": 2,
+      "highlight": 1,
+      "reveal": {
+        "id": "minecraft:block.beacon.activate",
+        "volume": 0.3,
+        "pitch": 1.5,
+        "variation": 0
+      },
+      "textures": {
+        "frame": {
+          "id": "worldawakened:textures/gui/ascension/default/frame_ornate.png"
+        }
+      }
+    }
+  },
+  "animations": {
+    "background": {
+      "styles": [
+        "fade"
+      ],
+      "duration": 300
+    },
+    "heading": {
+      "styles": [
+        "fade",
+        "slide"
+      ],
+      "duration": 340,
+      "delay": 65,
+      "direction": "down",
+      "distance": 9,
+      "easing": "cubic"
+    },
+    "reveal": {
+      "styles": [
+        "fade",
+        "lift",
+        "scale",
+        "stagger",
+        "illuminate"
+      ],
+      "duration": 360,
+      "delay": 180,
+      "stagger": 92,
+      "distance": 23,
+      "scale": 0.94,
+      "easing": "cubic"
+    },
+    "controls": {
+      "styles": [
+        "fade",
+        "lift"
+      ],
+      "duration": 200,
+      "delay": 580,
+      "distance": 6
+    },
+    "hover": {
+      "styles": [
+        "lift",
+        "scale",
+        "highlight",
+        "illuminate"
+      ],
+      "duration": 145,
+      "distance": 4,
+      "scale": 1.025,
+      "easing": "in_out"
+    },
+    "select": {
+      "styles": [
+        "lift",
+        "pulse",
+        "illuminate",
+        "scale"
+      ],
+      "duration": 200,
+      "distance": 5,
+      "scale": 1.025,
+      "easing": "overshoot"
+    },
+    "depart": {
+      "styles": [
+        "fade",
+        "dissolve",
+        "scale"
+      ],
+      "duration": 480,
+      "scale": 0.84,
+      "easing": "in"
+    },
+    "ascend": {
+      "styles": [
+        "scale",
+        "slide",
+        "illuminate",
+        "pulse"
+      ],
+      "duration": 640,
+      "scale": 1.1,
+      "easing": "in_out"
+    },
+    "completion": {
+      "styles": [
+        "fade",
+        "lift",
+        "highlight"
+      ],
+      "delay": 320,
+      "duration": 360,
+      "distance": 10
+    },
+    "exit": {
+      "styles": [
+        "fade"
+      ],
+      "duration": 330,
+      "delay": 1450,
+      "easing": "in_out"
+    }
+  },
+  "sounds": {
+    "open": {
+      "id": "minecraft:block.enchantment_table.use",
+      "volume": 0.38,
+      "pitch": 0.86,
+      "variation": 0
+    },
+    "reveal": {
+      "id": "minecraft:block.amethyst_block.hit",
+      "volume": 0.28,
+      "pitch": 1.3,
+      "variation": 0.05
+    },
+    "hover": {
+      "id": "minecraft:block.amethyst_block.step",
+      "volume": 0.13,
+      "pitch": 1.4,
+      "variation": 0.05
+    },
+    "select": {
+      "id": "minecraft:block.amethyst_block.chime",
+      "volume": 0.42,
+      "pitch": 1.25,
+      "variation": 0
+    },
+    "change": {
+      "id": "minecraft:block.amethyst_block.hit",
+      "volume": 0.38,
+      "pitch": 1.5,
+      "variation": 0
+    },
+    "confirm": {
+      "id": "minecraft:block.beacon.power_select",
+      "volume": 0.3,
+      "pitch": 1.18,
+      "variation": 0
+    },
+    "success": {
+      "id": "minecraft:ui.toast.challenge_complete",
+      "volume": 0.28,
+      "pitch": 1.25,
+      "variation": 0
+    }
+  },
+  "labels": {
+    "available": "worldawakened.ascension.available",
+    "queued": "worldawakened.ascension.queued",
+    "heading": "worldawakened.ascension.heading",
+    "confirm": "worldawakened.ascension.confirm",
+    "later": "worldawakened.ascension.later",
+    "complete": "worldawakened.ascension.complete",
+    "waiting": "worldawakened.ascension.waiting",
+    "details": "worldawakened.ascension.details",
+    "back": "worldawakened.ascension.back",
+    "replay": "worldawakened.ascension.replay"
+  }
+}

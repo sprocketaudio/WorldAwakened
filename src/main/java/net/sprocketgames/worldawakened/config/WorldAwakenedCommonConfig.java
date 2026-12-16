@@ -3,6 +3,7 @@ package net.sprocketgames.worldawakened.config;
 import java.util.List;
 
 import net.neoforged.neoforge.common.ModConfigSpec;
+import net.sprocketgames.worldawakened.ascension.AscensionThemeId;
 
 public final class WorldAwakenedCommonConfig {
     private WorldAwakenedCommonConfig() {
@@ -66,6 +67,8 @@ public final class WorldAwakenedCommonConfig {
     public static final ModConfigSpec.IntValue MAX_CONCURRENT_INVASIONS;
 
     public static final ModConfigSpec.BooleanValue ENABLE_ASCENSION;
+    public static final ModConfigSpec.ConfigValue<String> ASCENSION_THEME;
+    public static final ModConfigSpec.ConfigValue<String> JOURNAL_TITLE;
     public static final ModConfigSpec.BooleanValue ONE_PENDING_OFFER_PER_PLAYER;
     public static final ModConfigSpec.BooleanValue REMIND_PENDING_OFFERS;
     public static final ModConfigSpec.BooleanValue SHOW_ASCENSION_NOTIFICATIONS;
@@ -177,6 +180,11 @@ public final class WorldAwakenedCommonConfig {
 
         builder.push("ascension");
         ENABLE_ASCENSION = builder.define("enable_ascension", true);
+        ASCENSION_THEME = builder.comment("Default resource-pack theme for new worlds. Use /wa config to change it in an existing world.")
+                .define("ascension_theme", AscensionThemeId.DEFAULT,
+                        value -> value instanceof String id && AscensionThemeId.valid(id));
+        JOURNAL_TITLE = builder.comment("Journal heading for new worlds. Leave blank for the translated default.")
+                .define("journal_title", "", value -> value instanceof String title && WorldAwakenedEditorSettings.validJournalTitle(title));
         ONE_PENDING_OFFER_PER_PLAYER = builder.define("one_pending_offer_per_player", true);
         REMIND_PENDING_OFFERS = builder.define("remind_pending_offers", true);
         SHOW_ASCENSION_NOTIFICATIONS = builder.define("show_ascension_notifications", true);

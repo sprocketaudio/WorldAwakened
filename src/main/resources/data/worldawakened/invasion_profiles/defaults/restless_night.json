@@ -5,6 +5,7 @@
   "enabled": true,
   "trigger_mode": "random_periodic",
   "conditions": [
+    { "type": "worldawakened:time_of_day_range", "parameters": { "min": 13000, "max": 23000 } },
     { "type": "worldawakened:player_count_online", "parameters": { "min": 1 } },
     { "type": "worldawakened:random_chance", "parameters": { "chance": 0.0001388889 } }
   ],

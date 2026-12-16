@@ -20,7 +20,7 @@ public final class WorldAwakenedCompatibilityEventHandlers {
     public void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             compatibilityService.reconcileApotheosisDerivedStages(
-                    player.serverLevel(),
+                    player.level(),
                     player,
                     stageService,
                     "player_login");
@@ -30,7 +30,7 @@ public final class WorldAwakenedCompatibilityEventHandlers {
     public void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             compatibilityService.reconcileApotheosisDerivedStages(
-                    player.serverLevel(),
+                    player.level(),
                     player,
                     stageService,
                     "player_respawn");

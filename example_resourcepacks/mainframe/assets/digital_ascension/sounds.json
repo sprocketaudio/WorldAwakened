@@ -1,0 +1,44 @@
+{
+  "ui.open": {
+    "subtitle": "subtitles.digital_ascension.ui.open",
+    "sounds": [
+      "digital_ascension:ui/open"
+    ]
+  },
+  "ui.reveal": {
+    "subtitle": "subtitles.digital_ascension.ui.reveal",
+    "sounds": [
+      "digital_ascension:ui/reveal"
+    ]
+  },
+  "ui.hover": {
+    "subtitle": "subtitles.digital_ascension.ui.hover",
+    "sounds": [
+      "digital_ascension:ui/hover"
+    ]
+  },
+  "ui.select": {
+    "subtitle": "subtitles.digital_ascension.ui.select",
+    "sounds": [
+      "digital_ascension:ui/select"
+    ]
+  },
+  "ui.change": {
+    "subtitle": "subtitles.digital_ascension.ui.change",
+    "sounds": [
+      "digital_ascension:ui/change"
+    ]
+  },
+  "ui.confirm": {
+    "subtitle": "subtitles.digital_ascension.ui.confirm",
+    "sounds": [
+      "digital_ascension:ui/confirm"
+    ]
+  },
+  "ui.success": {
+    "subtitle": "subtitles.digital_ascension.ui.success",
+    "sounds": [
+      "digital_ascension:ui/success"
+    ]
+  }
+}

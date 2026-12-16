@@ -35,6 +35,26 @@ class AscensionOfferDefinitionCodecTest {
         assertEquals(AscensionOfferRepeatPolicy.ONCE_PER_PLAYER, offer.offerRepeatPolicy());
         assertEquals(AscensionRewardRepeatPolicy.BLOCK_ALL, offer.rewardRepeatPolicy());
         assertTrue(offer.candidateRewardTags().isEmpty());
+        assertTrue(offer.theme().isEmpty());
+        assertTrue(!AscensionOfferDefinition.CODEC.encodeStart(JsonOps.INSTANCE, offer)
+                .getOrThrow().getAsJsonObject().has("theme"));
+    }
+
+    @Test
+    void themeIsNamespacedAndValidatedWithoutRequiringAnInstalledPack() {
+        var json = JsonParser.parseString("""
+                {"id":"test:choice","display_name":"Choice","theme":"pack:journey/midnight",
+                 "candidate_rewards":["test:reward"]}
+                """).getAsJsonObject();
+        var decoded = AscensionOfferDefinition.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow();
+        assertEquals("pack:journey/midnight", decoded.theme().orElseThrow().toString());
+        assertEquals("pack:journey/midnight", AscensionOfferDefinition.CODEC.encodeStart(JsonOps.INSTANCE, decoded)
+                .getOrThrow().getAsJsonObject().get("theme").getAsString());
+        for (String invalid : new String[] {"", "pack:", "missing_namespace", ":empty", "pack:../bad",
+                "pack:/", "Bad Pack:name", "pack:" + "x".repeat(252)}) {
+            json.addProperty("theme", invalid);
+            assertTrue(AscensionOfferDefinition.CODEC.parse(JsonOps.INSTANCE, json).error().isPresent(), invalid);
+        }
     }
 
     @Test

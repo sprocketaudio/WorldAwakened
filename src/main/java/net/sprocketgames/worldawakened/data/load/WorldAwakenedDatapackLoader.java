@@ -1,5 +1,7 @@
 package net.sprocketgames.worldawakened.data.load;
 
+import net.sprocketgames.worldawakened.progression.JournalDefinition;
+import net.sprocketgames.worldawakened.narrative.NarrativeDefinition;
 import java.io.Reader;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -23,9 +25,10 @@ import com.mojang.serialization.DataResult;
 import com.mojang.serialization.JsonOps;
 
 import net.minecraft.resources.FileToIdConverter;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
+import net.sprocketgames.worldawakened.ascension.AscensionPresentation;
 import net.sprocketgames.worldawakened.ascension.component.WorldAwakenedAscensionComponentValidation;
 import net.sprocketgames.worldawakened.config.WorldAwakenedCommonConfig;
 import net.sprocketgames.worldawakened.config.WorldAwakenedConfigService;
@@ -87,6 +90,7 @@ public final class WorldAwakenedDatapackLoader {
             "max_stage",
             "stage_alias");
     private static final Set<String> SUPPORTED_TRIGGER_CONDITION_PATHS = Set.of(
+            "item_crafted", "block_placed", "block_broken",
             "stage_unlocked",
             "stage_locked",
             "current_dimension",
@@ -103,7 +107,13 @@ public final class WorldAwakenedDatapackLoader {
             "increment_counter",
             "record_unlock_condition",
             "send_warning_message",
-            "grant_ascension_offer");
+            "grant_narrative", "grant_ascension_offer");
+
+    private static final WorldAwakenedObjectType<JournalDefinition> JOURNAL = new WorldAwakenedObjectType<>(
+            "journal_entries","journal_entries",JournalDefinition.CODEC,(path, definition, collector) -> {});
+
+    private static final WorldAwakenedObjectType<NarrativeDefinition> NARRATIVES = new WorldAwakenedObjectType<>(
+            "narratives", "narratives", NarrativeDefinition.CODEC, (path, definition, collector) -> {});
 
     private static final WorldAwakenedObjectType<StageDefinition> STAGES = new WorldAwakenedObjectType<>(
             "stages",
@@ -222,6 +232,23 @@ public final class WorldAwakenedDatapackLoader {
                             "Trigger rule must include at least one action",
                             "disabled_object"));
                 }
+                for (JsonElement condition : definition.conditions()) {
+                    if (!condition.isJsonObject()) continue;
+                    var node = condition.getAsJsonObject();
+                    if (!node.has("type") || !node.get("type").isJsonPrimitive()) continue;
+                    var type = Identifier.tryParse(node.get("type").getAsString());
+                    if (type == null || !Set.of("item_crafted", "block_placed", "block_broken").contains(type.getPath())) continue;
+                    String parameter = type.getPath().equals("item_crafted") ? "item" : "block";
+                    var value = node.has("parameters") && node.get("parameters").isJsonObject()
+                            ? node.getAsJsonObject("parameters").get(parameter) : null;
+                    if (!type.equals(definition.triggerType()) || value == null || !value.isJsonPrimitive()
+                            || !value.getAsJsonPrimitive().isString() || value.getAsString().isBlank()
+                            || Identifier.tryParse(value.getAsString()) == null) {
+                        collector.addDiagnostic(new WorldAwakenedDiagnostic(WorldAwakenedDiagnosticSeverity.ERROR,
+                                WorldAwakenedDiagnosticCodes.MISSING_REQUIRED_FIELD, "trigger_rules", definition.id(), sourcePath,
+                                type + " needs the matching trigger_type and a valid parameters." + parameter, "disabled_object"));
+                    }
+                }
                 String sourceScope = definition.sourceScope().name().toLowerCase(Locale.ROOT);
                 validateTypedNodes(
                         "trigger_rules",
@@ -334,7 +361,7 @@ public final class WorldAwakenedDatapackLoader {
                         "ascension_rewards",
                         definition.id(),
                         sourcePath,
-                        "resolved_components=" + joinResourceLocations(definition.components().stream().map(AscensionComponentDefinition::type).toList()));
+                        "resolved_components=" + joinIdentifiers(definition.components().stream().map(AscensionComponentDefinition::type).toList()));
             });
 
     private static final WorldAwakenedObjectType<AscensionOfferDefinition> ASCENSION_OFFERS = new WorldAwakenedObjectType<>(
@@ -440,7 +467,7 @@ public final class WorldAwakenedDatapackLoader {
                         "mob_mutators",
                         definition.id(),
                         sourcePath,
-                        "resolved_components=" + joinResourceLocations(definition.components().stream().map(MutationComponentDefinition::type).toList()));
+                        "resolved_components=" + joinIdentifiers(definition.components().stream().map(MutationComponentDefinition::type).toList()));
             });
 
     private static final WorldAwakenedObjectType<MutationPoolDefinition> MUTATION_POOLS = new WorldAwakenedObjectType<>(
@@ -650,6 +677,19 @@ public final class WorldAwakenedDatapackLoader {
                                 "disabled_object"));
                     }
                 }
+                for (JsonElement node : definition.conditions()) {
+                    if (!node.isJsonObject()) continue;
+                    JsonObject object = node.getAsJsonObject();
+                    JsonElement type = object.get("type");
+                    if (type == null || !type.isJsonPrimitive() || !type.getAsString().endsWith(":time_of_day_range")) continue;
+                    if (!object.has("parameters") || !object.get("parameters").isJsonObject()
+                            || !net.sprocketgames.worldawakened.invasion.TimeWindow.valid(object.getAsJsonObject("parameters"))) {
+                        collector.addDiagnostic(new WorldAwakenedDiagnostic(WorldAwakenedDiagnosticSeverity.ERROR,
+                                WorldAwakenedDiagnosticCodes.INVASION_COMPOSITION_INVALID, "invasion_profiles",
+                                definition.id(), sourcePath, "time_of_day_range needs at least one integer bound in 0..23999",
+                                "disabled_object"));
+                    }
+                }
                 validateTypedNodes("invasion_profiles", definition.id(), sourcePath, "conditions", definition.conditions(), true, collector);
             });
 
@@ -685,23 +725,25 @@ public final class WorldAwakenedDatapackLoader {
     private WorldAwakenedDatapackLoader() {
     }
 
-    public static WorldAwakenedDatapackSnapshot load(ResourceManager resourceManager, Logger logger) {
+    public static WorldAwakenedDatapackSnapshot load(ResourceManager resourceManager, net.neoforged.neoforge.common.conditions.ICondition.IContext registries, Logger logger) {
         WorldAwakenedValidationSummary.Builder collector = new WorldAwakenedValidationSummary.Builder();
 
-        Map<ResourceLocation, StageDefinition> stages = loadType(resourceManager, STAGES, collector, logger);
-        Map<ResourceLocation, TriggerRuleDefinition> triggerRules = loadType(resourceManager, TRIGGER_RULES, collector, logger);
-        Map<ResourceLocation, RuleDefinition> rules = loadType(resourceManager, RULES, collector, logger);
-        Map<ResourceLocation, AscensionRewardDefinition> ascensionRewards = loadType(resourceManager, ASCENSION_REWARDS, collector, logger);
-        Map<ResourceLocation, AscensionOfferDefinition> ascensionOffers = loadType(resourceManager, ASCENSION_OFFERS, collector, logger);
-        Map<ResourceLocation, MobMutatorDefinition> mobMutators = loadType(resourceManager, MOB_MUTATORS, collector, logger);
-        Map<ResourceLocation, MutationPoolDefinition> mutationPools = loadType(resourceManager, MUTATION_POOLS, collector, logger);
-        Map<ResourceLocation, LootProfileDefinition> lootProfiles = loadType(resourceManager, LOOT_PROFILES, collector, logger);
-        Map<ResourceLocation, InvasionProfileDefinition> invasionProfiles = loadType(resourceManager, INVASION_PROFILES, collector, logger);
-        Map<ResourceLocation, IntegrationProfileDefinition> integrationProfiles = loadType(resourceManager, INTEGRATION_PROFILES, collector, logger);
-        Map<ResourceLocation, EntityBossFlagMapDefinition> entityBossFlags = loadType(resourceManager, ENTITY_BOSS_FLAGS, collector, logger);
-        Map<ResourceLocation, RarityDefinition> rarities = loadType(resourceManager, RARITIES, collector, logger);
-        Map<ResourceLocation, ConfiguredEffectDefinition> configuredEffects = loadType(resourceManager, CONFIGURED_EFFECTS, collector, logger);
-        Map<ResourceLocation, EffectGenerationPoolDefinition> effectGenerationPools = loadType(resourceManager, EFFECT_GENERATION_POOLS, collector, logger);
+        Map<Identifier, StageDefinition> stages = loadType(resourceManager, STAGES, collector, registries, logger);
+        Map<Identifier, TriggerRuleDefinition> triggerRules = loadType(resourceManager, TRIGGER_RULES, collector, registries, logger);
+        Map<Identifier, RuleDefinition> rules = loadType(resourceManager, RULES, collector, registries, logger);
+        Map<Identifier, AscensionRewardDefinition> ascensionRewards = loadType(resourceManager, ASCENSION_REWARDS, collector, registries, logger);
+        var journalEntries = loadType(resourceManager, JOURNAL, collector, registries, logger);
+        var narratives = loadType(resourceManager, NARRATIVES, collector, registries, logger);
+        Map<Identifier, AscensionOfferDefinition> ascensionOffers = loadType(resourceManager, ASCENSION_OFFERS, collector, registries, logger);
+        Map<Identifier, MobMutatorDefinition> mobMutators = loadType(resourceManager, MOB_MUTATORS, collector, registries, logger);
+        Map<Identifier, MutationPoolDefinition> mutationPools = loadType(resourceManager, MUTATION_POOLS, collector, registries, logger);
+        Map<Identifier, LootProfileDefinition> lootProfiles = loadType(resourceManager, LOOT_PROFILES, collector, registries, logger);
+        Map<Identifier, InvasionProfileDefinition> invasionProfiles = loadType(resourceManager, INVASION_PROFILES, collector, registries, logger);
+        Map<Identifier, IntegrationProfileDefinition> integrationProfiles = loadType(resourceManager, INTEGRATION_PROFILES, collector, registries, logger);
+        Map<Identifier, EntityBossFlagMapDefinition> entityBossFlags = loadType(resourceManager, ENTITY_BOSS_FLAGS, collector, registries, logger);
+        Map<Identifier, RarityDefinition> rarities = loadType(resourceManager, RARITIES, collector, registries, logger);
+        Map<Identifier, ConfiguredEffectDefinition> configuredEffects = loadType(resourceManager, CONFIGURED_EFFECTS, collector, registries, logger);
+        Map<Identifier, EffectGenerationPoolDefinition> effectGenerationPools = loadType(resourceManager, EFFECT_GENERATION_POOLS, collector, registries, logger);
 
         if (!WorldAwakenedConfigService.settings().defaultGameplayEnabled()) {
             stages = filterBundledDefaults(stages, false);
@@ -725,6 +767,8 @@ public final class WorldAwakenedDatapackLoader {
         }
 
         stages = dropConflictingStages(stages, collector);
+        narratives = dropObjectsMissingStageRefs("narratives", narratives, stages, NarrativeDefinition::id,
+                story -> story.stage() == null ? List.of() : List.of(story.stage()), collector);
         triggerRules = dropObjectsMissingStageRefs("trigger_rules", triggerRules, stages, TriggerRuleDefinition::id, rule ->
                 mergeStageRefs(extractStageReferences(rule.conditions()), extractStageReferences(rule.actions())), collector);
         rules = dropObjectsMissingStageRefs("rules", rules, stages, RuleDefinition::id, rule ->
@@ -773,18 +817,18 @@ public final class WorldAwakenedDatapackLoader {
                         Map.copyOf(entityBossFlags),
                         Map.copyOf(rarities),
                         Map.copyOf(configuredEffects),
-                        Map.copyOf(effectGenerationPools),
+                        Map.copyOf(effectGenerationPools), Map.copyOf(narratives), Map.copyOf(journalEntries),
                         WorldAwakenedDataDrivenBossClassifier.fromMaps(entityBossFlags.values().stream().toList())),
                 summary);
     }
 
-    static <T extends WorldAwakenedDataDefinition> Map<ResourceLocation, T> filterBundledDefaults(
-            Map<ResourceLocation, T> definitions,
+    static <T extends WorldAwakenedDataDefinition> Map<Identifier, T> filterBundledDefaults(
+            Map<Identifier, T> definitions,
             boolean enabled) {
         if (enabled || definitions.isEmpty()) {
             return definitions;
         }
-        Map<ResourceLocation, T> filtered = new LinkedHashMap<>();
+        Map<Identifier, T> filtered = new LinkedHashMap<>();
         definitions.forEach((id, definition) -> {
             if (!isBundledDefaultId(id)) {
                 filtered.put(id, definition);
@@ -793,19 +837,19 @@ public final class WorldAwakenedDatapackLoader {
         return Map.copyOf(filtered);
     }
 
-    private static boolean isBundledDefaultId(ResourceLocation id) {
+    private static boolean isBundledDefaultId(Identifier id) {
         return id != null
                 && "worldawakened".equals(id.getNamespace())
                 && id.getPath().startsWith("defaults/");
     }
 
-    private static Map<ResourceLocation, RarityDefinition> dropConflictingRarityThresholds(
-            Map<ResourceLocation, RarityDefinition> definitions,
+    private static Map<Identifier, RarityDefinition> dropConflictingRarityThresholds(
+            Map<Identifier, RarityDefinition> definitions,
             WorldAwakenedValidationSummary.Builder collector) {
         Map<Integer, List<RarityDefinition>> byThreshold = new LinkedHashMap<>();
         definitions.values().forEach(definition -> byThreshold
                 .computeIfAbsent(definition.minimumPower(), ignored -> new ArrayList<>()).add(definition));
-        LinkedHashMap<ResourceLocation, RarityDefinition> retained = new LinkedHashMap<>(definitions);
+        LinkedHashMap<Identifier, RarityDefinition> retained = new LinkedHashMap<>(definitions);
         for (Map.Entry<Integer, List<RarityDefinition>> entry : byThreshold.entrySet()) {
             if (entry.getValue().size() < 2) continue;
             List<RarityDefinition> ordered = entry.getValue().stream()
@@ -824,18 +868,19 @@ public final class WorldAwakenedDatapackLoader {
         return Map.copyOf(retained);
     }
 
-    private static <T extends WorldAwakenedDataDefinition> Map<ResourceLocation, T> loadType(
+    private static <T extends WorldAwakenedDataDefinition> Map<Identifier, T> loadType(
             ResourceManager resourceManager,
             WorldAwakenedObjectType<T> objectType,
             WorldAwakenedValidationSummary.Builder collector,
+            net.neoforged.neoforge.common.conditions.ICondition.IContext registries,
             Logger logger) {
         FileToIdConverter converter = FileToIdConverter.json(objectType.folder());
-        Map<ResourceLocation, Resource> resources = converter.listMatchingResources(resourceManager);
-        Map<ResourceLocation, T> loaded = new LinkedHashMap<>();
+        Map<Identifier, Resource> resources = converter.listMatchingResources(resourceManager);
+        Map<Identifier, T> loaded = new LinkedHashMap<>();
 
-        for (Map.Entry<ResourceLocation, Resource> entry : resources.entrySet()) {
-            ResourceLocation fileResourceId = entry.getKey();
-            ResourceLocation fileId = converter.fileToId(fileResourceId);
+        for (Map.Entry<Identifier, Resource> entry : resources.entrySet()) {
+            Identifier fileResourceId = entry.getKey();
+            Identifier fileId = converter.fileToId(fileResourceId);
             String sourcePath = fileResourceId.toString();
             collector.addTrace(WorldAwakenedRuntimeLayer.STATIC_DATA_LOAD, objectType.key(), fileId, sourcePath, "load_begin");
 
@@ -905,6 +950,12 @@ public final class WorldAwakenedDatapackLoader {
                 }
 
                 objectType.validator().validate(sourcePath, definition, collector);
+                if (definition.enabled()) {
+                    ComponentReferences.validate(registries, definition, error ->
+                            collector.addDiagnostic(new WorldAwakenedDiagnostic(
+                                    WorldAwakenedDiagnosticSeverity.ERROR, WorldAwakenedDiagnosticCodes.INVALID_REFERENCE,
+                                    objectType.key(), definition.id(), sourcePath, error, "disabled_object")));
+                }
                 if (!definition.id().equals(fileId)) {
                     collector.addDiagnostic(new WorldAwakenedDiagnostic(
                             WorldAwakenedDiagnosticSeverity.WARNING,
@@ -1042,7 +1093,7 @@ public final class WorldAwakenedDatapackLoader {
     }
 
     static void validateIntegrationStageHooks(
-            Map<ResourceLocation, IntegrationProfileDefinition> integrationProfiles,
+            Map<Identifier, IntegrationProfileDefinition> integrationProfiles,
             WorldAwakenedStageRegistry stageRegistry,
             WorldAwakenedValidationSummary.Builder collector) {
         for (IntegrationProfileDefinition definition : integrationProfiles.values()) {
@@ -1059,7 +1110,7 @@ public final class WorldAwakenedDatapackLoader {
                     continue;
                 }
 
-                ResourceLocation typeId = ResourceLocation.tryParse(rawType.getAsString());
+                Identifier typeId = Identifier.tryParse(rawType.getAsString());
                 if (typeId == null) {
                     continue;
                 }
@@ -1101,13 +1152,13 @@ public final class WorldAwakenedDatapackLoader {
                             "disabled_branch"));
                 }
 
-                ResourceLocation unlockStage = null;
+                Identifier unlockStage = null;
                 for (String key : List.of("unlock_stage", "stage", "stage_id")) {
                     JsonElement rawStage = parameters.get(key);
                     if (rawStage == null || !rawStage.isJsonPrimitive()) {
                         continue;
                     }
-                    unlockStage = ResourceLocation.tryParse(rawStage.getAsString());
+                    unlockStage = Identifier.tryParse(rawStage.getAsString());
                     if (unlockStage != null) {
                         break;
                     }
@@ -1188,7 +1239,7 @@ public final class WorldAwakenedDatapackLoader {
 
     private static void validateTypedNodes(
             String objectType,
-            ResourceLocation objectId,
+            Identifier objectId,
             String sourcePath,
             String fieldName,
             List<JsonElement> nodes,
@@ -1207,7 +1258,7 @@ public final class WorldAwakenedDatapackLoader {
 
     private static void validateTypedNodes(
             String objectType,
-            ResourceLocation objectId,
+            Identifier objectId,
             String sourcePath,
             String fieldName,
             List<JsonElement> nodes,
@@ -1263,6 +1314,14 @@ public final class WorldAwakenedDatapackLoader {
                         "disabled_object"));
             }
 
+            if (!condition && new com.google.gson.JsonPrimitive("worldawakened:grant_narrative").equals(node.get("type"))) {
+                var params = node.get("parameters");
+                var ref = params != null && params.isJsonObject() ? params.getAsJsonObject().get("narrative") : null;
+                if (ref == null || !ref.isJsonPrimitive() || !ref.getAsString().contains(":") || Identifier.tryParse(ref.getAsString()) == null)
+                    collector.addDiagnostic(new WorldAwakenedDiagnostic(WorldAwakenedDiagnosticSeverity.ERROR,
+                            WorldAwakenedDiagnosticCodes.INVALID_ACTION_TYPE, objectType, objectId, sourcePath,
+                            "grant_narrative requires parameters.narrative as a namespaced ID", "disabled_object"));
+            }
             JsonElement rawType = node.get("type");
             if (rawType == null || !rawType.isJsonPrimitive()) {
                 collector.addDiagnostic(new WorldAwakenedDiagnostic(
@@ -1276,7 +1335,7 @@ public final class WorldAwakenedDatapackLoader {
                 continue;
             }
 
-            ResourceLocation typeId = ResourceLocation.tryParse(rawType.getAsString());
+            Identifier typeId = Identifier.tryParse(rawType.getAsString());
             if (typeId == null) {
                 collector.addDiagnostic(new WorldAwakenedDiagnostic(
                         WorldAwakenedDiagnosticSeverity.ERROR,
@@ -1423,7 +1482,7 @@ public final class WorldAwakenedDatapackLoader {
 
     private static void validateEntityTagSelectors(
             String objectType,
-            ResourceLocation objectId,
+            Identifier objectId,
             String sourcePath,
             List<String> selectors,
             WorldAwakenedValidationSummary.Builder collector) {
@@ -1443,7 +1502,7 @@ public final class WorldAwakenedDatapackLoader {
 
     private static void validateOptionalApotheosisFilter(
             String objectType,
-            ResourceLocation objectId,
+            Identifier objectId,
             String sourcePath,
             Optional<JsonElement> filter,
             WorldAwakenedValidationSummary.Builder collector) {
@@ -1461,7 +1520,7 @@ public final class WorldAwakenedDatapackLoader {
 
     private static void validateConfigGate(
             String objectType,
-            ResourceLocation objectId,
+            Identifier objectId,
             String sourcePath,
             String configGate,
             WorldAwakenedValidationSummary.Builder collector) {
@@ -1501,35 +1560,35 @@ public final class WorldAwakenedDatapackLoader {
 
     private static void validateIconReference(
             String objectType,
-            ResourceLocation objectId,
+            Identifier objectId,
             String sourcePath,
             Optional<JsonElement> icon,
             WorldAwakenedValidationSummary.Builder collector) {
-        if (icon.isPresent() && icon.get().isJsonPrimitive() && icon.get().getAsString().isBlank()) {
+        if (icon.isPresent() && AscensionPresentation.icon(icon.get()).isEmpty()) {
             collector.addDiagnostic(new WorldAwakenedDiagnostic(
-                    WorldAwakenedDiagnosticSeverity.ERROR,
+                    WorldAwakenedDiagnosticSeverity.WARNING,
                     WorldAwakenedDiagnosticCodes.ASCENSION_REWARD_INVALID,
                     objectType,
                     objectId,
                     sourcePath,
-                    "icon cannot be blank",
-                    "disabled_object"));
+                    "Invalid optional icon. Specify a valid item or texture identifier.",
+                    "using_theme_fallback_icon"));
         }
     }
 
-    static Map<ResourceLocation, StageDefinition> dropConflictingStages(
-            Map<ResourceLocation, StageDefinition> stages,
+    static Map<Identifier, StageDefinition> dropConflictingStages(
+            Map<Identifier, StageDefinition> stages,
             WorldAwakenedValidationSummary.Builder collector) {
         Map<String, List<StageDefinition>> byGroup = new LinkedHashMap<>();
         for (StageDefinition stage : stages.values()) {
             stage.progressionGroup().ifPresent(group -> byGroup.computeIfAbsent(group, ignored -> new ArrayList<>()).add(stage));
         }
 
-        Set<ResourceLocation> blocked = new LinkedHashSet<>();
-        Map<ResourceLocation, List<StageDefinition>> aliasOwners = new LinkedHashMap<>();
+        Set<Identifier> blocked = new LinkedHashSet<>();
+        Map<Identifier, List<StageDefinition>> aliasOwners = new LinkedHashMap<>();
         for (StageDefinition stage : stages.values()) {
-            Set<ResourceLocation> declared = new LinkedHashSet<>();
-            for (ResourceLocation alias : stage.aliases()) {
+            Set<Identifier> declared = new LinkedHashSet<>();
+            for (Identifier alias : stage.aliases()) {
                 if (alias == null || !declared.add(alias) || alias.equals(stage.id()) || stages.containsKey(alias)) {
                     blockStageForAliasConflict(stage, alias, collector, blocked);
                     continue;
@@ -1537,7 +1596,7 @@ public final class WorldAwakenedDatapackLoader {
                 aliasOwners.computeIfAbsent(alias, ignored -> new ArrayList<>()).add(stage);
             }
         }
-        for (Map.Entry<ResourceLocation, List<StageDefinition>> entry : aliasOwners.entrySet()) {
+        for (Map.Entry<Identifier, List<StageDefinition>> entry : aliasOwners.entrySet()) {
             if (entry.getValue().size() > 1) {
                 for (StageDefinition stage : entry.getValue()) {
                     blockStageForAliasConflict(stage, entry.getKey(), collector, blocked);
@@ -1575,7 +1634,7 @@ public final class WorldAwakenedDatapackLoader {
         if (blocked.isEmpty()) {
             return stages;
         }
-        Map<ResourceLocation, StageDefinition> filtered = new LinkedHashMap<>();
+        Map<Identifier, StageDefinition> filtered = new LinkedHashMap<>();
         for (StageDefinition stage : stages.values()) {
             if (!blocked.contains(stage.id())) {
                 filtered.put(stage.id(), stage);
@@ -1586,9 +1645,9 @@ public final class WorldAwakenedDatapackLoader {
 
     private static void blockStageForAliasConflict(
             StageDefinition stage,
-            ResourceLocation alias,
+            Identifier alias,
             WorldAwakenedValidationSummary.Builder collector,
-            Set<ResourceLocation> blocked) {
+            Set<Identifier> blocked) {
         if (!blocked.add(stage.id())) {
             return;
         }
@@ -1610,19 +1669,19 @@ public final class WorldAwakenedDatapackLoader {
         collector.incrementDisabled("stages");
     }
 
-    static <T extends WorldAwakenedDataDefinition> Map<ResourceLocation, T> dropObjectsMissingStageRefs(
+    static <T extends WorldAwakenedDataDefinition> Map<Identifier, T> dropObjectsMissingStageRefs(
             String objectType,
-            Map<ResourceLocation, T> objects,
-            Map<ResourceLocation, StageDefinition> stages,
-            Function<T, ResourceLocation> idGetter,
-            Function<T, List<ResourceLocation>> stageRefExtractor,
+            Map<Identifier, T> objects,
+            Map<Identifier, StageDefinition> stages,
+            Function<T, Identifier> idGetter,
+            Function<T, List<Identifier>> stageRefExtractor,
             WorldAwakenedValidationSummary.Builder collector) {
         WorldAwakenedStageRegistry stageRegistry = WorldAwakenedStageRegistry.from(stages);
-        Map<ResourceLocation, T> filtered = new LinkedHashMap<>();
+        Map<Identifier, T> filtered = new LinkedHashMap<>();
         for (T definition : objects.values()) {
             boolean invalid = false;
-            ResourceLocation objectId = idGetter.apply(definition);
-            for (ResourceLocation stageRef : stageRefExtractor.apply(definition)) {
+            Identifier objectId = idGetter.apply(definition);
+            for (Identifier stageRef : stageRefExtractor.apply(definition)) {
                 if (stageRegistry.resolveCanonicalId(stageRef).isEmpty()) {
                     collector.addDiagnostic(new WorldAwakenedDiagnostic(
                             WorldAwakenedDiagnosticSeverity.ERROR,
@@ -1651,11 +1710,11 @@ public final class WorldAwakenedDatapackLoader {
         return filtered;
     }
 
-    private static Map<ResourceLocation, MutationPoolDefinition> dropInvalidMutationPools(
-            Map<ResourceLocation, MutationPoolDefinition> mutationPools,
-            Map<ResourceLocation, MobMutatorDefinition> mutators,
+    private static Map<Identifier, MutationPoolDefinition> dropInvalidMutationPools(
+            Map<Identifier, MutationPoolDefinition> mutationPools,
+            Map<Identifier, MobMutatorDefinition> mutators,
             WorldAwakenedValidationSummary.Builder collector) {
-        Map<ResourceLocation, MutationPoolDefinition> filtered = new LinkedHashMap<>();
+        Map<Identifier, MutationPoolDefinition> filtered = new LinkedHashMap<>();
         for (MutationPoolDefinition pool : mutationPools.values()) {
             List<String> errors = WorldAwakenedMutationPoolValidation.validate(pool, mutators);
             boolean invalid = !errors.isEmpty();
@@ -1680,14 +1739,14 @@ public final class WorldAwakenedDatapackLoader {
         return filtered;
     }
 
-    private static Map<ResourceLocation, AscensionOfferDefinition> dropInvalidAscensionOffers(
-            Map<ResourceLocation, AscensionOfferDefinition> offers,
-            Map<ResourceLocation, AscensionRewardDefinition> rewards,
+    private static Map<Identifier, AscensionOfferDefinition> dropInvalidAscensionOffers(
+            Map<Identifier, AscensionOfferDefinition> offers,
+            Map<Identifier, AscensionRewardDefinition> rewards,
             WorldAwakenedValidationSummary.Builder collector) {
-        Map<ResourceLocation, AscensionOfferDefinition> filtered = new LinkedHashMap<>();
+        Map<Identifier, AscensionOfferDefinition> filtered = new LinkedHashMap<>();
         for (AscensionOfferDefinition offer : offers.values()) {
             boolean invalid = false;
-            for (ResourceLocation rewardId : offer.candidateRewards()) {
+            for (Identifier rewardId : offer.candidateRewards()) {
                 if (!rewards.containsKey(rewardId)) {
                     collector.addDiagnostic(new WorldAwakenedDiagnostic(
                             WorldAwakenedDiagnosticSeverity.ERROR,
@@ -1709,14 +1768,14 @@ public final class WorldAwakenedDatapackLoader {
         return filtered;
     }
 
-    private static Map<ResourceLocation, EffectGenerationPoolDefinition> dropInvalidEffectGenerationPools(
-            Map<ResourceLocation, EffectGenerationPoolDefinition> pools,
-            Map<ResourceLocation, ConfiguredEffectDefinition> effects,
+    private static Map<Identifier, EffectGenerationPoolDefinition> dropInvalidEffectGenerationPools(
+            Map<Identifier, EffectGenerationPoolDefinition> pools,
+            Map<Identifier, ConfiguredEffectDefinition> effects,
             WorldAwakenedValidationSummary.Builder collector) {
-        Map<ResourceLocation, EffectGenerationPoolDefinition> filtered = new LinkedHashMap<>();
+        Map<Identifier, EffectGenerationPoolDefinition> filtered = new LinkedHashMap<>();
         for (EffectGenerationPoolDefinition pool : pools.values()) {
             boolean invalid = false;
-            for (ResourceLocation effectId : pool.configuredEffects()) {
+            for (Identifier effectId : pool.configuredEffects()) {
                 ConfiguredEffectDefinition effect = effects.get(effectId);
                 if (effect == null) {
                     collector.addDiagnostic(new WorldAwakenedDiagnostic(
@@ -1741,13 +1800,13 @@ public final class WorldAwakenedDatapackLoader {
         return Map.copyOf(filtered);
     }
 
-    private static Map<ResourceLocation, AscensionOfferDefinition> dropAscensionOffersMissingEffectGenerationPools(
-            Map<ResourceLocation, AscensionOfferDefinition> offers,
-            Map<ResourceLocation, EffectGenerationPoolDefinition> generationPools,
+    private static Map<Identifier, AscensionOfferDefinition> dropAscensionOffersMissingEffectGenerationPools(
+            Map<Identifier, AscensionOfferDefinition> offers,
+            Map<Identifier, EffectGenerationPoolDefinition> generationPools,
             WorldAwakenedValidationSummary.Builder collector) {
-        Map<ResourceLocation, AscensionOfferDefinition> filtered = new LinkedHashMap<>();
+        Map<Identifier, AscensionOfferDefinition> filtered = new LinkedHashMap<>();
         for (AscensionOfferDefinition offer : offers.values()) {
-            Optional<ResourceLocation> reference = offer.effectGenerationPool();
+            Optional<Identifier> reference = offer.effectGenerationPool();
             if (reference.isEmpty()) {
                 filtered.put(offer.id(), offer);
                 continue;
@@ -1766,13 +1825,13 @@ public final class WorldAwakenedDatapackLoader {
         return Map.copyOf(filtered);
     }
 
-    private static Map<ResourceLocation, MutationPoolDefinition> dropMutationPoolsMissingEffectGenerationPools(
-            Map<ResourceLocation, MutationPoolDefinition> pools,
-            Map<ResourceLocation, EffectGenerationPoolDefinition> generationPools,
+    private static Map<Identifier, MutationPoolDefinition> dropMutationPoolsMissingEffectGenerationPools(
+            Map<Identifier, MutationPoolDefinition> pools,
+            Map<Identifier, EffectGenerationPoolDefinition> generationPools,
             WorldAwakenedValidationSummary.Builder collector) {
-        Map<ResourceLocation, MutationPoolDefinition> filtered = new LinkedHashMap<>();
+        Map<Identifier, MutationPoolDefinition> filtered = new LinkedHashMap<>();
         for (MutationPoolDefinition pool : pools.values()) {
-            Optional<ResourceLocation> reference = pool.effectGenerationPool();
+            Optional<Identifier> reference = pool.effectGenerationPool();
             if (reference.isEmpty()) {
                 filtered.put(pool.id(), pool);
                 continue;
@@ -1797,14 +1856,14 @@ public final class WorldAwakenedDatapackLoader {
      * same reload-time safety as every other cross-object reference.  A restrictive filter must
      * never quietly degrade into an unrestricted profile because a pack typo was ignored.
      */
-    private static Map<ResourceLocation, LootProfileDefinition> dropLootProfilesMissingRarityReferences(
-            Map<ResourceLocation, LootProfileDefinition> profiles,
-            Map<ResourceLocation, RarityDefinition> rarities,
+    private static Map<Identifier, LootProfileDefinition> dropLootProfilesMissingRarityReferences(
+            Map<Identifier, LootProfileDefinition> profiles,
+            Map<Identifier, RarityDefinition> rarities,
             WorldAwakenedValidationSummary.Builder collector) {
-        Map<ResourceLocation, LootProfileDefinition> filtered = new LinkedHashMap<>();
+        Map<Identifier, LootProfileDefinition> filtered = new LinkedHashMap<>();
         for (LootProfileDefinition profile : profiles.values()) {
-            List<ResourceLocation> references = extractRarityReferences(profile.mutationRarityFilters());
-            ResourceLocation missing = references.stream()
+            List<Identifier> references = extractRarityReferences(profile.mutationRarityFilters());
+            Identifier missing = references.stream()
                     .filter(reference -> !rarities.containsKey(reference) || !rarities.get(reference).enabled())
                     .findFirst()
                     .orElse(null);
@@ -1821,11 +1880,11 @@ public final class WorldAwakenedDatapackLoader {
         return Map.copyOf(filtered);
     }
 
-    private static Map<ResourceLocation, InvasionProfileDefinition> dropInvalidInvasionProfiles(
-            Map<ResourceLocation, InvasionProfileDefinition> invasionProfiles,
-            Map<ResourceLocation, LootProfileDefinition> lootProfiles,
+    private static Map<Identifier, InvasionProfileDefinition> dropInvalidInvasionProfiles(
+            Map<Identifier, InvasionProfileDefinition> invasionProfiles,
+            Map<Identifier, LootProfileDefinition> lootProfiles,
             WorldAwakenedValidationSummary.Builder collector) {
-        Map<ResourceLocation, InvasionProfileDefinition> filtered = new LinkedHashMap<>();
+        Map<Identifier, InvasionProfileDefinition> filtered = new LinkedHashMap<>();
         for (InvasionProfileDefinition profile : invasionProfiles.values()) {
             boolean invalid = false;
             if (profile.rewardProfile().isPresent() && !lootProfiles.containsKey(profile.rewardProfile().get())) {
@@ -1848,16 +1907,16 @@ public final class WorldAwakenedDatapackLoader {
         return filtered;
     }
 
-    private static List<ResourceLocation> extractMutatorRefs(List<JsonElement> entries) {
-        List<ResourceLocation> refs = new ArrayList<>();
+    private static List<Identifier> extractMutatorRefs(List<JsonElement> entries) {
+        List<Identifier> refs = new ArrayList<>();
         for (JsonElement element : entries) {
             if (element.isJsonPrimitive()) {
-                ResourceLocation mutatorId = ResourceLocation.tryParse(element.getAsString());
+                Identifier mutatorId = Identifier.tryParse(element.getAsString());
                 if (mutatorId != null) {
                     refs.add(mutatorId);
                 }
             } else if (element.isJsonObject() && element.getAsJsonObject().has("id")) {
-                ResourceLocation mutatorId = ResourceLocation.tryParse(element.getAsJsonObject().get("id").getAsString());
+                Identifier mutatorId = Identifier.tryParse(element.getAsJsonObject().get("id").getAsString());
                 if (mutatorId != null) {
                     refs.add(mutatorId);
                 }
@@ -1873,12 +1932,12 @@ public final class WorldAwakenedDatapackLoader {
         String normalized = selector.startsWith("#") ? selector.substring(1) : selector;
         if (normalized.endsWith(":*")) {
             String namespace = normalized.substring(0, normalized.length() - 2);
-            return ResourceLocation.tryParse(namespace + ":placeholder") != null;
+            return Identifier.tryParse(namespace + ":placeholder") != null;
         }
-        return ResourceLocation.tryParse(normalized) != null;
+        return Identifier.tryParse(normalized) != null;
     }
 
-    private static boolean isApotheosisType(ResourceLocation typeId) {
+    private static boolean isApotheosisType(Identifier typeId) {
         String namespace = typeId.getNamespace();
         String path = typeId.getPath();
         return "apotheosis".equals(namespace)
@@ -1944,7 +2003,7 @@ public final class WorldAwakenedDatapackLoader {
     private static boolean ruleActionAllowsScope(String path, String scope) {
         return switch (path) {
             case "unlock_stage", "lock_stage" -> isOneOf(scope, "world", "player");
-            case "grant_ascension_offer" -> "player".equals(scope);
+            case "grant_narrative", "grant_ascension_offer" -> "player".equals(scope);
             case "set_world_scalar" -> "world".equals(scope);
             case "set_temp_invasion_modifier", "trigger_invasion_profile" -> "world".equals(scope);
             case "apply_mutator_pool", "apply_stat_profile" -> isOneOf(scope, "entity", "spawn_event");
@@ -1958,6 +2017,7 @@ public final class WorldAwakenedDatapackLoader {
 
     private static boolean triggerConditionAllowsScope(String path, String scope) {
         return switch (path) {
+            case "item_crafted", "block_placed", "block_broken" -> "player".equals(scope);
             case "stage_unlocked",
                     "stage_locked",
                     "current_dimension",
@@ -1974,7 +2034,7 @@ public final class WorldAwakenedDatapackLoader {
     private static boolean triggerActionAllowsScope(String path, String scope) {
         return switch (path) {
             case "unlock_stage", "lock_stage", "increment_counter", "record_unlock_condition", "emit_named_event" -> isOneOf(scope, "world", "player");
-            case "send_warning_message", "grant_ascension_offer" -> "player".equals(scope);
+            case "send_warning_message", "grant_narrative", "grant_ascension_offer" -> "player".equals(scope);
             default -> true;
         };
     }
@@ -1988,11 +2048,11 @@ public final class WorldAwakenedDatapackLoader {
         return false;
     }
 
-    private static String joinResourceLocations(List<ResourceLocation> ids) {
+    private static String joinIdentifiers(List<Identifier> ids) {
         if (ids.isEmpty()) {
             return "<none>";
         }
-        return ids.stream().map(ResourceLocation::toString).reduce((left, right) -> left + "," + right).orElse("<none>");
+        return ids.stream().map(Identifier::toString).reduce((left, right) -> left + "," + right).orElse("<none>");
     }
 
     private static OptionalDouble readAnyDouble(JsonObject object, String... keys) {
@@ -2004,38 +2064,38 @@ public final class WorldAwakenedDatapackLoader {
         return OptionalDouble.empty();
     }
 
-    private static List<ResourceLocation> mergeStageRefs(List<ResourceLocation> first, List<ResourceLocation> second) {
-        LinkedHashSet<ResourceLocation> merged = new LinkedHashSet<>();
+    private static List<Identifier> mergeStageRefs(List<Identifier> first, List<Identifier> second) {
+        LinkedHashSet<Identifier> merged = new LinkedHashSet<>();
         merged.addAll(first);
         merged.addAll(second);
         return List.copyOf(merged);
     }
 
-    private static List<ResourceLocation> extractStageReferences(List<JsonElement> elements) {
-        List<ResourceLocation> refs = new ArrayList<>();
+    private static List<Identifier> extractStageReferences(List<JsonElement> elements) {
+        List<Identifier> refs = new ArrayList<>();
         for (JsonElement element : elements) {
             collectStageReferences(element, null, false, refs);
         }
         return refs;
     }
 
-    private static List<ResourceLocation> extractStageReferences(Optional<JsonElement> element) {
+    private static List<Identifier> extractStageReferences(Optional<JsonElement> element) {
         if (element.isEmpty()) {
             return List.of();
         }
-        List<ResourceLocation> refs = new ArrayList<>();
+        List<Identifier> refs = new ArrayList<>();
         collectStageReferences(element.get(), null, false, refs);
         return refs;
     }
 
-    private static List<ResourceLocation> extractRarityReferences(Optional<JsonElement> element) {
+    private static List<Identifier> extractRarityReferences(Optional<JsonElement> element) {
         if (element.isEmpty()) return List.of();
-        LinkedHashSet<ResourceLocation> references = new LinkedHashSet<>();
+        LinkedHashSet<Identifier> references = new LinkedHashSet<>();
         collectRarityReferences(element.get(), false, references);
         return List.copyOf(references);
     }
 
-    private static void collectRarityReferences(JsonElement element, boolean rarityContext, Set<ResourceLocation> references) {
+    private static void collectRarityReferences(JsonElement element, boolean rarityContext, Set<Identifier> references) {
         if (element == null || element.isJsonNull()) return;
         if (element.isJsonObject()) {
             for (Map.Entry<String, JsonElement> entry : element.getAsJsonObject().entrySet()) {
@@ -2052,7 +2112,7 @@ public final class WorldAwakenedDatapackLoader {
             return;
         }
         if (rarityContext && element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
-            ResourceLocation id = ResourceLocation.tryParse(element.getAsString());
+            Identifier id = Identifier.tryParse(element.getAsString());
             if (id != null) references.add(id);
         }
     }
@@ -2061,7 +2121,7 @@ public final class WorldAwakenedDatapackLoader {
             JsonElement element,
             String currentKey,
             boolean stageContext,
-            List<ResourceLocation> refs) {
+            List<Identifier> refs) {
         if (element == null || element.isJsonNull()) {
             return;
         }
@@ -2086,7 +2146,7 @@ public final class WorldAwakenedDatapackLoader {
             return;
         }
         if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isString() && nextStageContext) {
-            ResourceLocation maybeId = ResourceLocation.tryParse(element.getAsString());
+            Identifier maybeId = Identifier.tryParse(element.getAsString());
             if (maybeId != null) {
                 refs.add(maybeId);
             }

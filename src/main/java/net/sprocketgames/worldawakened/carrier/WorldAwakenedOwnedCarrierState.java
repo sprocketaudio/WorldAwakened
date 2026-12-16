@@ -5,23 +5,23 @@ import java.util.Map;
 
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 public final class WorldAwakenedOwnedCarrierState {
-    private static final StreamCodec<RegistryFriendlyByteBuf, LinkedHashMap<ResourceLocation, ResourceLocation>> MAP_STREAM_CODEC = StreamCodec.of(
+    private static final StreamCodec<RegistryFriendlyByteBuf, LinkedHashMap<Identifier, Identifier>> MAP_STREAM_CODEC = StreamCodec.of(
             (buffer, map) -> {
                 buffer.writeVarInt(map.size());
                 map.forEach((stableKey, carrierId) -> {
-                    ResourceLocation.STREAM_CODEC.encode(buffer, stableKey);
-                    ResourceLocation.STREAM_CODEC.encode(buffer, carrierId);
+                    Identifier.STREAM_CODEC.encode(buffer, stableKey);
+                    Identifier.STREAM_CODEC.encode(buffer, carrierId);
                 });
             },
             buffer -> {
                 int size = buffer.readVarInt();
-                LinkedHashMap<ResourceLocation, ResourceLocation> map = new LinkedHashMap<>();
+                LinkedHashMap<Identifier, Identifier> map = new LinkedHashMap<>();
                 for (int index = 0; index < size; index++) {
-                    ResourceLocation stableKey = ResourceLocation.STREAM_CODEC.decode(buffer);
-                    ResourceLocation carrierId = ResourceLocation.STREAM_CODEC.decode(buffer);
+                    Identifier stableKey = Identifier.STREAM_CODEC.decode(buffer);
+                    Identifier carrierId = Identifier.STREAM_CODEC.decode(buffer);
                     map.put(stableKey, carrierId);
                 }
                 return map;
@@ -32,9 +32,9 @@ public final class WorldAwakenedOwnedCarrierState {
             WorldAwakenedOwnedCarrierState::mutableSnapshot,
             WorldAwakenedOwnedCarrierState::fromMap);
 
-    private final Map<ResourceLocation, ResourceLocation> carriersByStableKey = new LinkedHashMap<>();
+    private final Map<Identifier, Identifier> carriersByStableKey = new LinkedHashMap<>();
 
-    public static WorldAwakenedOwnedCarrierState fromMap(Map<ResourceLocation, ResourceLocation> carriersByStableKey) {
+    public static WorldAwakenedOwnedCarrierState fromMap(Map<Identifier, Identifier> carriersByStableKey) {
         WorldAwakenedOwnedCarrierState state = new WorldAwakenedOwnedCarrierState();
         state.carriersByStableKey.putAll(carriersByStableKey);
         return state;
@@ -48,20 +48,20 @@ public final class WorldAwakenedOwnedCarrierState {
         return true;
     }
 
-    public boolean put(ResourceLocation stableKey, ResourceLocation carrierId) {
-        ResourceLocation previous = carriersByStableKey.put(stableKey, carrierId);
+    public boolean put(Identifier stableKey, Identifier carrierId) {
+        Identifier previous = carriersByStableKey.put(stableKey, carrierId);
         return !carrierId.equals(previous);
     }
 
-    public boolean hasCarrier(ResourceLocation carrierId) {
+    public boolean hasCarrier(Identifier carrierId) {
         return carriersByStableKey.containsValue(carrierId);
     }
 
-    public Map<ResourceLocation, ResourceLocation> snapshot() {
+    public Map<Identifier, Identifier> snapshot() {
         return Map.copyOf(carriersByStableKey);
     }
 
-    LinkedHashMap<ResourceLocation, ResourceLocation> mutableSnapshot() {
+    LinkedHashMap<Identifier, Identifier> mutableSnapshot() {
         return new LinkedHashMap<>(carriersByStableKey);
     }
 }

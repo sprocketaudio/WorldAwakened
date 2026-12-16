@@ -1,21 +1,16 @@
 package net.sprocketgames.worldawakened.client.render;
 
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.Map;
 
-import com.mojang.blaze3d.vertex.PoseStack;
-
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.OutlineBufferSource;
-import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.util.ARGB;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.sprocketgames.worldawakened.mutator.WorldAwakenedGlowStyleState;
 
 public final class WorldAwakenedClientGlowStyleService {
@@ -36,120 +31,33 @@ public final class WorldAwakenedClientGlowStyleService {
         ACTIVE_GLOW_STYLES.clear();
     }
 
-    public static void renderGlowStyles(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES || ACTIVE_GLOW_STYLES.isEmpty()) {
+    // Use the normal outline pass so culling, interpolation and render ordering stay with Minecraft.
+    static void applyGlowStyle(Entity entity, EntityRenderState state) {
+        int sensed = DetectionOverlay.outline(entity);
+        if (sensed != 0) {
+            state.outlineColor = sensed;
+            return;
+        }
+        if (ACTIVE_GLOW_STYLES.isEmpty()) {
+            return;
+        }
+        var style = ACTIVE_GLOW_STYLES.get(entity.getId());
+        if (style == null) {
+            return;
+        }
+        if (!entity.isAlive()) {
+            removeGlowStyle(entity.getId());
             return;
         }
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null) {
-            clearAll();
+        if (entity.level() != minecraft.level) {
             return;
         }
-        EntityRenderDispatcher dispatcher = minecraft.getEntityRenderDispatcher();
-        OutlineBufferSource outlineBuffer = minecraft.renderBuffers().outlineBufferSource();
-        PoseStack poseStack = event.getPoseStack();
-        Vec3 cameraPosition = event.getCamera().getPosition();
-        Entity cameraEntity = minecraft.getCameraEntity();
-        float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(false);
-        boolean renderedAny = false;
-
-        Iterator<Map.Entry<Integer, WorldAwakenedGlowStyleState.GlowStyleDefinition>> iterator =
-                ACTIVE_GLOW_STYLES.entrySet().iterator();
-        while (iterator.hasNext()) {
-            Map.Entry<Integer, WorldAwakenedGlowStyleState.GlowStyleDefinition> entry = iterator.next();
-            Entity entity = minecraft.level.getEntity(entry.getKey());
-            // Keep state when the client entity is temporarily unresolved (chunk/stream transition).
-            // A leave-level event or explicit inactive payload is the authoritative clear path.
-            if (entity == null) {
-                continue;
-            }
-            if (!entity.isAlive()) {
-                iterator.remove();
-                continue;
-            }
-            WorldAwakenedGlowStyleState.GlowStyleDefinition style = entry.getValue();
-
-            double renderX = Mth.lerp(partialTick, entity.xOld, entity.getX()) - cameraPosition.x();
-            double renderY = Mth.lerp(partialTick, entity.yOld, entity.getY()) - cameraPosition.y();
-            double renderZ = Mth.lerp(partialTick, entity.zOld, entity.getZ()) - cameraPosition.z();
-            // shouldRender expects camera world coordinates, not entity-relative render offsets.
-            if (!dispatcher.shouldRender(
-                    entity,
-                    event.getFrustum(),
-                    cameraPosition.x(),
-                    cameraPosition.y(),
-                    cameraPosition.z())) {
-                continue;
-            }
-
-            // Vanilla outline is naturally through-wall. For non-through-wall mode, skip fully occluded targets.
-            if (!style.seeThroughWalls() && isFullyOccluded(minecraft, cameraEntity, cameraPosition, entity)) {
-                continue;
-            }
-
-            int pulsedColor = resolvePulsedColor(entity, partialTick, style);
-            outlineBuffer.setColor((pulsedColor >> 16) & 0xFF, (pulsedColor >> 8) & 0xFF, pulsedColor & 0xFF, 255);
-
-            renderOutlinePasses(
-                    dispatcher,
-                    entity,
-                    renderX,
-                    renderY,
-                    renderZ,
-                    partialTick,
-                    poseStack,
-                    outlineBuffer);
-            renderedAny = true;
+        if (!style.seeThroughWalls() && isFullyOccluded(minecraft, minecraft.getCameraEntity(),
+                minecraft.gameRenderer.getMainCamera().position(), entity)) {
+            return;
         }
-
-        if (renderedAny) {
-            event.getLevelRenderer().requestOutlineEffect();
-        }
-    }
-
-    private static void renderOutlinePasses(
-            EntityRenderDispatcher dispatcher,
-            Entity entity,
-            double renderX,
-            double renderY,
-            double renderZ,
-            float partialTick,
-            PoseStack poseStack,
-            OutlineBufferSource outlineBuffer) {
-        renderEntityOutline(
-                dispatcher,
-                entity,
-                renderX,
-                renderY,
-                renderZ,
-                partialTick,
-                poseStack,
-                outlineBuffer);
-    }
-
-    private static void renderEntityOutline(
-            EntityRenderDispatcher dispatcher,
-            Entity entity,
-            double renderX,
-            double renderY,
-            double renderZ,
-            float partialTick,
-            PoseStack poseStack,
-            OutlineBufferSource outlineBuffer) {
-        float yaw = Mth.rotLerp(partialTick, entity.yRotO, entity.getYRot());
-
-        poseStack.pushPose();
-        dispatcher.render(
-                entity,
-                renderX,
-                renderY,
-                renderZ,
-                yaw,
-                partialTick,
-                poseStack,
-                outlineBuffer,
-                LightTexture.FULL_BRIGHT);
-        poseStack.popPose();
+        state.outlineColor = ARGB.opaque(resolvePulsedColor(entity, state.partialTick, style));
     }
 
     private static boolean isFullyOccluded(

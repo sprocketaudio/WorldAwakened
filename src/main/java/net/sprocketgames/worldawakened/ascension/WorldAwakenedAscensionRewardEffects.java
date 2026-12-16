@@ -3,7 +3,6 @@ package net.sprocketgames.worldawakened.ascension;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 
@@ -12,15 +11,17 @@ import org.slf4j.Logger;
 import com.mojang.logging.LogUtils;
 
 import net.minecraft.core.Holder;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.sprocketgames.worldawakened.WorldAwakenedConstants;
-import net.sprocketgames.worldawakened.carrier.WorldAwakenedOwnedCarrierIds;
+import net.sprocketgames.worldawakened.ascension.component.WorldAwakenedAscensionComponentRegistry;
+import net.sprocketgames.worldawakened.carrier.WorldAwakenedOwnedCarrierAttachments;
 import net.sprocketgames.worldawakened.carrier.WorldAwakenedOwnedCarrierService;
+import net.sprocketgames.worldawakened.config.WorldAwakenedFeatureGates;
 import net.sprocketgames.worldawakened.debug.WorldAwakenedDiagnosticCodes;
 import net.sprocketgames.worldawakened.debug.WorldAwakenedLog;
 import net.sprocketgames.worldawakened.debug.WorldAwakenedLogCategory;
@@ -36,10 +37,17 @@ public final class WorldAwakenedAscensionRewardEffects {
             Attributes.ATTACK_DAMAGE,
             Attributes.MOVEMENT_SPEED,
             Attributes.KNOCKBACK_RESISTANCE,
-            Attributes.LUCK);
+            Attributes.LUCK,
+            Attributes.STEP_HEIGHT,
+            Attributes.JUMP_STRENGTH,
+            Attributes.WATER_MOVEMENT_EFFICIENCY,
+            Attributes.ENTITY_INTERACTION_RANGE);
 
     void clear(ServerPlayer player) {
         WorldAwakenedOwnedCarrierService.clearOwnedCarriers(player);
+        if (player.hasData(WorldAwakenedOwnedCarrierAttachments.PASSIVE_STATS)) {
+            player.removeData(WorldAwakenedOwnedCarrierAttachments.PASSIVE_STATS);
+        }
         for (Holder<Attribute> attribute : MANAGED_ATTRIBUTES) {
             AttributeInstance instance = player.getAttribute(attribute);
             if (instance == null) {
@@ -47,7 +55,7 @@ public final class WorldAwakenedAscensionRewardEffects {
             }
             List<AttributeModifier> existing = new ArrayList<>(instance.getModifiers());
             for (AttributeModifier modifier : existing) {
-                ResourceLocation modifierId = modifier.id();
+                Identifier modifierId = modifier.id();
                 if (isWorldAwakenedOwnedModifier(modifierId)) {
                     instance.removeModifier(modifier);
                 }
@@ -65,56 +73,56 @@ public final class WorldAwakenedAscensionRewardEffects {
             if (suppressed.contains(WorldAwakenedAscensionComponentKeys.componentKey(index, component))) {
                 continue;
             }
-            String typePath = component.type().getPath().toLowerCase(Locale.ROOT);
-            switch (typePath) {
-                case "max_health_bonus" -> applyFlatModifier(player, Attributes.MAX_HEALTH, component, reward.id(), index);
-                case "armor_bonus" -> applyFlatModifier(player, Attributes.ARMOR, component, reward.id(), index);
-                case "armor_toughness_bonus" -> applyFlatModifier(player, Attributes.ARMOR_TOUGHNESS, component, reward.id(), index);
-                case "attack_damage_bonus" -> applyFlatModifier(player, Attributes.ATTACK_DAMAGE, component, reward.id(), index);
-                case "movement_speed_bonus" -> applyFlatModifier(player, Attributes.MOVEMENT_SPEED, component, reward.id(), index);
-                case "knockback_resistance_bonus" -> applyFlatModifier(player, Attributes.KNOCKBACK_RESISTANCE, component, reward.id(), index);
-                case "luck_bonus" -> applyFlatModifier(player, Attributes.LUCK, component, reward.id(), index);
-                case "fire_resistance_passive" -> applyOwnedCarrier(
-                        player,
-                        reward.id(),
-                        index,
-                        WorldAwakenedOwnedCarrierIds.FIRE_RESISTANCE_PASSIVE);
-                case "night_vision_passive" -> applyOwnedCarrier(
-                        player,
-                        reward.id(),
-                        index,
-                        WorldAwakenedOwnedCarrierIds.NIGHT_VISION_PASSIVE);
-                default -> logComponentFailure(
-                        player,
-                        reward.id(),
-                        component.type(),
-                        component.type().getPath().endsWith("_passive")
-                                ? WorldAwakenedDiagnosticCodes.REWARD_CARRIER_TYPE_MISSING
-                                : WorldAwakenedDiagnosticCodes.REWARD_COMPONENT_SKIPPED_UNAVAILABLE_SURFACE,
+            if (!hasLiveRuntimeHandler(component.type())) {
+                logComponentFailure(player, reward.id(), component.type(),
+                        WorldAwakenedDiagnosticCodes.REWARD_COMPONENT_SKIPPED_UNAVAILABLE_SURFACE,
                         "no safe WA-owned runtime surface is implemented for this component type");
+                continue;
             }
+            // Frozen choices can outlive registry entries and datapack validation.
+            Optional<String> error = WorldAwakenedAscensionComponentRegistry.lookup(component.type())
+                    .orElseThrow().parameterValidator().validate(component.parameters());
+            if (error.isPresent()) {
+                logComponentFailure(player, reward.id(), component.type(),
+                        WorldAwakenedDiagnosticCodes.ASCENSION_RECONCILE_COMPONENT_PARAM_INVALID, error.get());
+                continue;
+            }
+            var attribute = managedAttributeForComponent(component.type());
+            if (attribute.isPresent()) {
+                applyFlatModifier(player, attribute.get(), component, reward.id(), index);
+                continue;
+            }
+            var key = stableOwnedKey(reward.id(), index);
+            var state = player.getData(WorldAwakenedOwnedCarrierAttachments.PASSIVE_STATS);
+            var failure = state.project(player, key, component);
+            if (failure.isPresent()) {
+                logComponentFailure(player, reward.id(), component.type(),
+                        WorldAwakenedDiagnosticCodes.REWARD_COMPONENT_SKIPPED_UNAVAILABLE_SURFACE, failure.get());
+                continue;
+            }
+            WorldAwakenedOwnedCarrierService.applyOwnedCarrier(player, key, component.type());
         }
-        player.setHealth(Math.min(player.getHealth(), player.getMaxHealth()));
+    }
+
+    /** Return the combined, capped server projection of a passive. Boolean passives yield 1 or 0. */
+    public static double bonus(ServerPlayer player, String type) {
+        var state = passives(player);
+        return state == null ? 0 : state.bonus(type);
+    }
+
+    static AscensionPassiveState passives(ServerPlayer player) {
+        if (player == null) return null;
+        var state = player.getExistingDataOrNull(WorldAwakenedOwnedCarrierAttachments.PASSIVE_STATS);
+        return state != null && WorldAwakenedFeatureGates.modEnabled()
+                && WorldAwakenedFeatureGates.ascensionEnabled() ? state : null;
     }
 
     private static void applyFlatModifier(
             ServerPlayer player,
             Holder<Attribute> attribute,
             AscensionComponentDefinition component,
-            ResourceLocation rewardId,
+            Identifier rewardId,
             int index) {
-        if (!component.parameters().has("amount")
-                || !component.parameters().get("amount").isJsonPrimitive()
-                || !component.parameters().get("amount").getAsJsonPrimitive().isNumber()) {
-            logComponentFailure(
-                    player,
-                    rewardId,
-                    component.type(),
-                    WorldAwakenedDiagnosticCodes.ASCENSION_RECONCILE_COMPONENT_PARAM_INVALID,
-                    "missing or non-numeric parameters.amount");
-            return;
-        }
-
         AttributeInstance instance = player.getAttribute(attribute);
         if (instance == null) {
             logComponentFailure(
@@ -122,29 +130,18 @@ public final class WorldAwakenedAscensionRewardEffects {
                     rewardId,
                     component.type(),
                     WorldAwakenedDiagnosticCodes.PLAYER_ATTRIBUTE_SURFACE_MISSING,
-                    "attribute " + attribute.unwrapKey().map(key -> key.location().toString()).orElse("<unknown>") + " is unavailable");
+                    "attribute " + attribute.unwrapKey().map(key -> key.identifier().toString()).orElse("<unknown>") + " is unavailable");
             return;
         }
 
         double amount = component.parameters().get("amount").getAsDouble();
-        ResourceLocation modifierId = stableOwnedKey(rewardId, index);
+        Identifier modifierId = stableOwnedKey(rewardId, index);
         instance.removeModifier(modifierId);
         instance.addPermanentModifier(new AttributeModifier(modifierId, amount, AttributeModifier.Operation.ADD_VALUE));
     }
 
-    private static void applyOwnedCarrier(
-            ServerPlayer player,
-            ResourceLocation rewardId,
-            int componentIndex,
-            ResourceLocation carrierId) {
-        WorldAwakenedOwnedCarrierService.applyOwnedCarrier(
-                player,
-                stableOwnedKey(rewardId, componentIndex),
-                carrierId);
-    }
-
-    private static ResourceLocation stableOwnedKey(ResourceLocation rewardId, int index) {
-        return ResourceLocation.fromNamespaceAndPath(
+    private static Identifier stableOwnedKey(Identifier rewardId, int index) {
+        return Identifier.fromNamespaceAndPath(
                 WorldAwakenedConstants.MOD_ID,
                 "ascension/" + rewardId.getNamespace() + "/" + rewardId.getPath() + "/" + index);
     }
@@ -153,8 +150,9 @@ public final class WorldAwakenedAscensionRewardEffects {
         return MANAGED_ATTRIBUTES;
     }
 
-    public static Optional<Holder<Attribute>> managedAttributeForComponent(ResourceLocation componentType) {
-        return switch (componentType.getPath().toLowerCase(Locale.ROOT)) {
+    public static Optional<Holder<Attribute>> managedAttributeForComponent(Identifier componentType) {
+        if (!WorldAwakenedConstants.MOD_ID.equals(componentType.getNamespace())) return Optional.empty();
+        return switch (componentType.getPath()) {
             case "max_health_bonus" -> Optional.of(Attributes.MAX_HEALTH);
             case "armor_bonus" -> Optional.of(Attributes.ARMOR);
             case "armor_toughness_bonus" -> Optional.of(Attributes.ARMOR_TOUGHNESS);
@@ -162,45 +160,46 @@ public final class WorldAwakenedAscensionRewardEffects {
             case "movement_speed_bonus" -> Optional.of(Attributes.MOVEMENT_SPEED);
             case "knockback_resistance_bonus" -> Optional.of(Attributes.KNOCKBACK_RESISTANCE);
             case "luck_bonus" -> Optional.of(Attributes.LUCK);
+            case "step_height_bonus" -> Optional.of(Attributes.STEP_HEIGHT);
+            case "jump_bonus" -> Optional.of(Attributes.JUMP_STRENGTH);
+            case "water_mobility_bonus" -> Optional.of(Attributes.WATER_MOVEMENT_EFFICIENCY);
+            case "attack_reach_bonus" -> Optional.of(Attributes.ENTITY_INTERACTION_RANGE);
             default -> Optional.empty();
         };
     }
 
-    public static Optional<ResourceLocation> ownedCarrierForComponent(ResourceLocation componentType) {
-        return switch (componentType.getPath().toLowerCase(Locale.ROOT)) {
-            case "fire_resistance_passive" -> Optional.of(WorldAwakenedOwnedCarrierIds.FIRE_RESISTANCE_PASSIVE);
-            case "night_vision_passive" -> Optional.of(WorldAwakenedOwnedCarrierIds.NIGHT_VISION_PASSIVE);
+    public static Optional<Identifier> ownedCarrierForComponent(Identifier componentType) {
+        if (!WorldAwakenedConstants.MOD_ID.equals(componentType.getNamespace())) return Optional.empty();
+        return switch (componentType.getPath()) {
+            case "fire_resistance_passive", "night_vision_passive", "fall_damage_reduction",
+                    "debuff_resistance", "damage_type_resistance", "healing_efficiency_bonus",
+                    "extra_revival_buffer", "sprint_efficiency", "hostile_wall_sense", "loot_detection",
+                    "crit_bonus", "on_hit_effect_passive", "life_steal_minor", "xp_gain_bonus",
+                    "loot_quality_bonus", "invasion_reward_bonus", "mutation_resistance_bonus",
+                    "elite_detection" -> Optional.of(componentType);
             default -> Optional.empty();
         };
     }
 
-    /**
-     * Returns whether reconciliation has a real, safe runtime application path for this component.
-     * Registry membership alone is intentionally not enough: registered schemas may be reserved for
-     * future gameplay without being safe to offer from the native editor yet.
-     */
-    public static boolean hasLiveRuntimeHandler(ResourceLocation componentType) {
-        return switch (componentType.getPath().toLowerCase(Locale.ROOT)) {
-            case "max_health_bonus", "armor_bonus", "armor_toughness_bonus", "attack_damage_bonus",
-                    "movement_speed_bonus", "knockback_resistance_bonus", "luck_bonus",
-                    "fire_resistance_passive", "night_vision_passive" -> true;
-            default -> false;
-        };
+    /** Schema registration alone does not imply a supported projection. */
+    public static boolean hasLiveRuntimeHandler(Identifier componentType) {
+        return componentType != null && (managedAttributeForComponent(componentType).isPresent()
+                || ownedCarrierForComponent(componentType).isPresent());
     }
 
-    public static ResourceLocation stableOwnedKeyForComponent(ResourceLocation rewardId, int index) {
+    public static Identifier stableOwnedKeyForComponent(Identifier rewardId, int index) {
         return stableOwnedKey(rewardId, index);
     }
 
-    public static boolean isWorldAwakenedOwnedModifier(ResourceLocation modifierId) {
+    public static boolean isWorldAwakenedOwnedModifier(Identifier modifierId) {
         return modifierId.getNamespace().equals(WorldAwakenedConstants.MOD_ID)
                 && modifierId.getPath().startsWith("ascension/");
     }
 
     private static void logComponentFailure(
             ServerPlayer player,
-            ResourceLocation rewardId,
-            ResourceLocation componentType,
+            Identifier rewardId,
+            Identifier componentType,
             String code,
             String detail) {
         WorldAwakenedLog.warn(
@@ -208,7 +207,7 @@ public final class WorldAwakenedAscensionRewardEffects {
                 WorldAwakenedLogCategory.PIPELINE,
                 "Skipped ascension component during reconcile: code={} player={} reward={} component={} detail={}",
                 code,
-                player.getGameProfile().getName(),
+                player.getGameProfile().name(),
                 rewardId,
                 componentType,
                 detail);

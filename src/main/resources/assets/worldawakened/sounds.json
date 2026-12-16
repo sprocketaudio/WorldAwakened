@@ -1,0 +1,7 @@
+{
+  "phase_unlocked": {
+    "sounds": [
+      { "name": "minecraft:block.amethyst_block.chime", "type": "event" }
+    ]
+  }
+}

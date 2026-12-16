@@ -2,7 +2,7 @@ package net.sprocketgames.worldawakened.ascension;
 
 import java.util.OptionalInt;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.definition.AscensionComponentDefinition;
 
 final class WorldAwakenedAscensionComponentKeys {
@@ -13,7 +13,7 @@ final class WorldAwakenedAscensionComponentKeys {
         return componentKey(index, component.type());
     }
 
-    static String componentKey(int index, ResourceLocation componentType) {
+    static String componentKey(int index, Identifier componentType) {
         return index + "|" + componentType;
     }
 

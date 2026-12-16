@@ -7,12 +7,12 @@ import com.google.gson.JsonElement;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.codec.WorldAwakenedJsonCodecs;
 
 public record RuleDefinition(
         int schemaVersion,
-        ResourceLocation id,
+        Identifier id,
         boolean enabled,
         int priority,
         List<JsonElement> conditions,

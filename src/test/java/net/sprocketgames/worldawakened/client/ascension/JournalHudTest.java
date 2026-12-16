@@ -1,0 +1,38 @@
+package net.sprocketgames.worldawakened.client.ascension;
+
+import static org.junit.jupiter.api.Assertions.*;
+import net.sprocketgames.worldawakened.config.WorldAwakenedClientConfig.Position;
+import org.junit.jupiter.api.Test;
+
+class JournalHudTest {
+    @Test void simultaneousBannersWaitForVisibleTicksAndChimeOnlyOnceEach() {
+        var queue = new StageBanners<String>();
+        queue.add("one");
+        queue.add("two");
+        for(int i=0;i<300;i++) assertFalse(queue.tick(false,8));
+        assertTrue(queue.tick(true,8));
+        for(int i=1;i<160;i++) assertFalse(queue.tick(true,8));
+        assertEquals("one",queue.current());
+        assertFalse(queue.tick(false,8));
+        assertTrue(queue.tick(true,8));
+        assertEquals("two",queue.current());
+        for(int i=0;i<20;i++) queue.tick(true,1);
+        assertNull(queue.current());
+        queue.add("reset");
+        queue.clear();
+        assertNull(queue.current());
+    }
+
+    @Test void allAnchorsStayOnScreenIncludingNarrowGuiAndLargeOffsets() {
+        for (var pos : Position.values()) for (int width : new int[]{320,366,550,1920}) {
+            for (int dx : new int[]{-4096,0,4096}) {
+                var p = JournalIndicator.anchor(pos,width,240,102,dx,-dx,true,true,true,90);
+                assertTrue(p.x()>=2 && p.x()+102<=width-2);
+                assertTrue(p.y()>=2 && p.y()+22<=238);
+            }
+        }
+        assertTrue(JournalIndicator.anchor(Position.LEFT_OF_HOTBAR,550,340,36,0,0,true,false,false,0).x()+36<275-120);
+        assertTrue(JournalIndicator.anchor(Position.RIGHT_OF_HOTBAR,550,340,36,0,0,false,true,false,0).x()>275+120);
+        assertTrue(JournalIndicator.anchor(Position.TOP_RIGHT,550,340,36,0,0,false,false,true,0).y()>52);
+    }
+}

@@ -1,8 +1,9 @@
 package net.sprocketgames.worldawakened.debug;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.sprocketgames.worldawakened.progression.PlayerJourney;
 import net.sprocketgames.worldawakened.ascension.WorldAwakenedAscensionService;
 import net.sprocketgames.worldawakened.progression.WorldAwakenedPlayerProgressionSavedData;
 import net.sprocketgames.worldawakened.progression.WorldAwakenedProgressionStateEditor;
@@ -22,21 +23,25 @@ public final class WorldAwakenedDebugCommandService {
     }
 
     public WorldAwakenedProgressionStateEditor.StageResetSummary resetWorldStages(ServerLevel level) {
+        PlayerJourney.reset(level, null);
         return WorldAwakenedProgressionStateEditor.resetStages(WorldAwakenedWorldProgressionSavedData.get(level));
     }
 
     public WorldAwakenedProgressionStateEditor.StageResetSummary resetPlayerStages(ServerPlayer player) {
+        PlayerJourney.invalidate(player);
         return WorldAwakenedProgressionStateEditor.resetStages(playerState(player));
     }
 
-    public WorldAwakenedStageMutationResult clearWorldStage(ServerLevel level, ResourceLocation stageId) {
+    public WorldAwakenedStageMutationResult clearWorldStage(ServerLevel level, Identifier stageId) {
+        PlayerJourney.reset(level, null);
         return WorldAwakenedProgressionStateEditor.clearStage(
                 stageService.stageRegistry(),
                 WorldAwakenedWorldProgressionSavedData.get(level),
                 stageId);
     }
 
-    public WorldAwakenedStageMutationResult clearPlayerStage(ServerPlayer player, ResourceLocation stageId) {
+    public WorldAwakenedStageMutationResult clearPlayerStage(ServerPlayer player, Identifier stageId) {
+        PlayerJourney.invalidate(player);
         return WorldAwakenedProgressionStateEditor.clearStage(
                 stageService.stageRegistry(),
                 playerState(player),
@@ -51,11 +56,11 @@ public final class WorldAwakenedDebugCommandService {
         return WorldAwakenedProgressionStateEditor.resetTriggers(playerState(player));
     }
 
-    public boolean clearWorldTrigger(ServerLevel level, ResourceLocation triggerId) {
+    public boolean clearWorldTrigger(ServerLevel level, Identifier triggerId) {
         return WorldAwakenedProgressionStateEditor.clearTrigger(WorldAwakenedWorldProgressionSavedData.get(level), triggerId);
     }
 
-    public boolean clearPlayerTrigger(ServerPlayer player, ResourceLocation triggerId) {
+    public boolean clearPlayerTrigger(ServerPlayer player, Identifier triggerId) {
         return WorldAwakenedProgressionStateEditor.clearTrigger(playerState(player), triggerId);
     }
 
@@ -67,23 +72,23 @@ public final class WorldAwakenedDebugCommandService {
         return WorldAwakenedProgressionStateEditor.resetRules(playerState(player));
     }
 
-    public boolean clearWorldRule(ServerLevel level, ResourceLocation ruleId) {
+    public boolean clearWorldRule(ServerLevel level, Identifier ruleId) {
         return WorldAwakenedProgressionStateEditor.clearRule(WorldAwakenedWorldProgressionSavedData.get(level), ruleId);
     }
 
-    public boolean clearPlayerRule(ServerPlayer player, ResourceLocation ruleId) {
+    public boolean clearPlayerRule(ServerPlayer player, Identifier ruleId) {
         return WorldAwakenedProgressionStateEditor.clearRule(playerState(player), ruleId);
     }
 
     public WorldAwakenedAscensionService.ResetSummary resetPlayerAscension(ServerPlayer player) {
-        return ascensionService.resetAll(player.serverLevel(), player);
+        return ascensionService.resetAll(player.level(), player);
     }
 
     public boolean clearPlayerAscensionInstance(ServerPlayer player, String instanceId) {
-        return ascensionService.clearOfferInstance(player.serverLevel(), player, instanceId);
+        return ascensionService.clearOfferInstance(player.level(), player, instanceId);
     }
 
     private static WorldAwakenedPlayerProgressionSavedData.PlayerStageState playerState(ServerPlayer player) {
-        return WorldAwakenedPlayerProgressionSavedData.get(player.serverLevel()).getOrCreate(player.getUUID());
+        return WorldAwakenedPlayerProgressionSavedData.get(player.level()).getOrCreate(player.getUUID());
     }
 }

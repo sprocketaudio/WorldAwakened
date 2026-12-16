@@ -14,7 +14,7 @@ public final class WorldAwakenedDataReloadListener extends SimplePreparableReloa
     @Override
     protected WorldAwakenedDatapackSnapshot prepare(ResourceManager resourceManager, ProfilerFiller profiler) {
         profiler.push("worldawakened_prepare");
-        WorldAwakenedDatapackSnapshot snapshot = datapackService.compile(resourceManager);
+        WorldAwakenedDatapackSnapshot snapshot = datapackService.compile(resourceManager, getContext());
         profiler.pop();
         return snapshot;
     }

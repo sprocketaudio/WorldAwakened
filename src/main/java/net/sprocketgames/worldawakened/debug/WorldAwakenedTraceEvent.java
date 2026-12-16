@@ -3,7 +3,7 @@ package net.sprocketgames.worldawakened.debug;
 import java.time.Instant;
 import java.util.Optional;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.rules.runtime.WorldAwakenedRejectionReason;
 import net.sprocketgames.worldawakened.rules.runtime.WorldAwakenedRuntimeLayer;
 
@@ -11,7 +11,7 @@ public record WorldAwakenedTraceEvent(
         Instant timestamp,
         WorldAwakenedRuntimeLayer layer,
         String objectType,
-        ResourceLocation objectId,
+        Identifier objectId,
         String sourcePath,
         String detail,
         Optional<WorldAwakenedRejectionReason> rejectionReason) {

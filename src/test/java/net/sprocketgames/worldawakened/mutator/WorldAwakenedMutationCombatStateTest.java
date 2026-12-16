@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 import com.google.gson.JsonObject;
 
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 class WorldAwakenedMutationCombatStateTest {
     @Test
@@ -23,7 +23,7 @@ class WorldAwakenedMutationCombatStateTest {
         assertTrue(WorldAwakenedMutationCombatState.appendOnHitEffect(tag, parameters).isEmpty());
         assertEquals(
                 new WorldAwakenedMutationCombatState.OnHitEffect(
-                        ResourceLocation.parse("minecraft:poison"), 80, 1, 0.25D),
+                        Identifier.parse("minecraft:poison"), 80, 1, 0.25D),
                 WorldAwakenedMutationCombatState.onHitEffects(tag).getFirst());
     }
 
@@ -56,7 +56,7 @@ class WorldAwakenedMutationCombatStateTest {
         assertTrue(WorldAwakenedMutationCombatState.appendDeathExplosion(original, amount(2.5D)).isEmpty());
 
         CompoundTag reloaded = original.copy();
-        assertEquals(ResourceLocation.parse("minecraft:slowness"),
+        assertEquals(Identifier.parse("minecraft:slowness"),
                 WorldAwakenedMutationCombatState.onHitEffects(reloaded).getFirst().effectId());
         assertEquals(0.15D, WorldAwakenedMutationCombatState.lifeStealRatio(reloaded), 0.000001D);
         assertEquals(2.5D, WorldAwakenedMutationCombatState.consumeDeathExplosionPower(reloaded).orElseThrow());

@@ -9,10 +9,24 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 
 import net.sprocketgames.worldawakened.ascension.component.WorldAwakenedAscensionComponentRegistry;
 
 class WorldAwakenedClientConfigPayloadHandlerTest {
+    @Test
+    void assigningAndClearingThemeLeavesAdvancedOfferDataIntact() {
+        JsonObject source = JsonParser.parseString("""
+                {"id":"test:offer","display_name":{"translate":"test.offer"},
+                 "effect_generation_pool":"test:pool","choice_count":4,"candidate_reward_tags":["test:tag"],
+                 "trigger_conditions":[{"type":"test:condition","parameters":{"extra":42}}]}
+                """).getAsJsonObject();
+        JsonObject edited = WorldAwakenedClientConfigPayloadHandler.withOfferTheme(source, "pack:amber");
+        assertEquals("pack:amber", edited.get("theme").getAsString());
+        assertFalse(source.has("theme"));
+        assertEquals(source, WorldAwakenedClientConfigPayloadHandler.withOfferTheme(edited, ""));
+    }
+
     @Test
     void filterLabelsKeepTheirCompleteReadableTextForMarqueeRendering() {
         assertEquals("Gathering Storm", WorldAwakenedClientConfigPayloadHandler.filterLabel("gathering_storm"));
@@ -76,9 +90,9 @@ class WorldAwakenedClientConfigPayloadHandlerTest {
                 .ascensionChoiceEffectHasLiveRuntimeHandler("worldawakened:max_health_bonus"));
         assertTrue(WorldAwakenedClientConfigPayloadHandler
                 .ascensionChoiceEffectHasLiveRuntimeHandler("worldawakened:night_vision_passive"));
-        assertFalse(WorldAwakenedClientConfigPayloadHandler
+        assertTrue(WorldAwakenedClientConfigPayloadHandler
                 .ascensionChoiceEffectHasLiveRuntimeHandler("worldawakened:fall_damage_reduction"));
-        assertFalse(WorldAwakenedClientConfigPayloadHandler
+        assertTrue(WorldAwakenedClientConfigPayloadHandler
                 .ascensionChoiceEffectHasLiveRuntimeHandler("worldawakened:life_steal_minor"));
     }
 

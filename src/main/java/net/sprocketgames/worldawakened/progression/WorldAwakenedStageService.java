@@ -9,7 +9,7 @@ import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -17,8 +17,6 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.sprocketgames.worldawakened.config.WorldAwakenedConfigService;
 import net.sprocketgames.worldawakened.data.load.WorldAwakenedDatapackService;
 import net.sprocketgames.worldawakened.data.load.WorldAwakenedDatapackSnapshot;
-import net.sprocketgames.worldawakened.debug.WorldAwakenedLog;
-import net.sprocketgames.worldawakened.debug.WorldAwakenedLogCategory;
 import net.sprocketgames.worldawakened.progression.event.WorldAwakenedStageUnlockedEvent;
 
 public final class WorldAwakenedStageService {
@@ -44,20 +42,20 @@ public final class WorldAwakenedStageService {
         return rebuilt;
     }
 
-    public boolean isStageUnlocked(ServerLevel level, ResourceLocation stageId) {
+    public boolean isStageUnlocked(ServerLevel level, Identifier stageId) {
         return isStageUnlocked(level, null, stageId);
     }
 
-    public boolean isStageUnlocked(ServerLevel level, ServerPlayer player, ResourceLocation stageId) {
+    public boolean isStageUnlocked(ServerLevel level, ServerPlayer player, Identifier stageId) {
         SelectedStageState selectedState = selectStageState(level, player);
         return WorldAwakenedStageStateEngine.isStageUnlocked(stageRegistry(), selectedState.stageState(), stageId);
     }
 
-    public WorldAwakenedStageMutationResult unlockStage(ServerLevel level, ResourceLocation stageId, String source) {
+    public WorldAwakenedStageMutationResult unlockStage(ServerLevel level, Identifier stageId, String source) {
         return unlockStage(level, null, stageId, source);
     }
 
-    public WorldAwakenedStageMutationResult unlockStage(ServerLevel level, ServerPlayer player, ResourceLocation stageId, String source) {
+    public WorldAwakenedStageMutationResult unlockStage(ServerLevel level, ServerPlayer player, Identifier stageId, String source) {
         SelectedStageState selectedState = selectStageState(level, player);
         String normalizedSource = source == null ? "unknown" : source;
         WorldAwakenedStageMutationResult result = WorldAwakenedStageStateEngine.unlockStage(
@@ -68,6 +66,7 @@ public final class WorldAwakenedStageService {
                 System.currentTimeMillis());
 
         if (result.status() == WorldAwakenedStageMutationStatus.UNLOCKED && result.resolvedStageId().isPresent()) {
+            if (result.replacedStageId().isPresent()) PlayerJourney.reset(level, player);
             NeoForge.EVENT_BUS.post(new WorldAwakenedStageUnlockedEvent(
                     level,
                     player,
@@ -81,24 +80,26 @@ public final class WorldAwakenedStageService {
         return result;
     }
 
-    public WorldAwakenedStageMutationResult lockStage(ServerLevel level, ResourceLocation stageId) {
+    public WorldAwakenedStageMutationResult lockStage(ServerLevel level, Identifier stageId) {
         return lockStage(level, null, stageId);
     }
 
-    public WorldAwakenedStageMutationResult lockStage(ServerLevel level, ServerPlayer player, ResourceLocation stageId) {
+    public WorldAwakenedStageMutationResult lockStage(ServerLevel level, ServerPlayer player, Identifier stageId) {
         SelectedStageState selectedState = selectStageState(level, player);
-        return WorldAwakenedStageStateEngine.lockStage(
+        var result = WorldAwakenedStageStateEngine.lockStage(
                 stageRegistry(),
                 selectedState.stageState(),
                 stageId,
                 true);
+        if (result.status() == WorldAwakenedStageMutationStatus.LOCKED) PlayerJourney.reset(level, player);
+        return result;
     }
 
-    public Set<ResourceLocation> getUnlockedStages(ServerLevel level) {
+    public Set<Identifier> getUnlockedStages(ServerLevel level) {
         return getUnlockedStages(level, null);
     }
 
-    public Set<ResourceLocation> getUnlockedStages(ServerLevel level, ServerPlayer player) {
+    public Set<Identifier> getUnlockedStages(ServerLevel level, ServerPlayer player) {
         SelectedStageState selectedState = selectStageState(level, player);
         return Set.copyOf(selectedState.stageState().unlockedStages());
     }
@@ -109,28 +110,29 @@ public final class WorldAwakenedStageService {
     }
 
     public WorldAwakenedProgressionOwner progressionOwner(ServerPlayer player) {
-        return WorldAwakenedProgressionOwner.resolve(
-                configuredMode(), player == null ? null : player.getUUID(),
-                WorldAwakenedFtbTeamsIntegration.teamId(player));
+        WorldAwakenedProgressionMode mode = configuredMode();
+        return WorldAwakenedProgressionOwner.resolve(mode, player == null ? null : player.getUUID(),
+                mode == WorldAwakenedProgressionMode.PER_PLAYER
+                        ? WorldAwakenedFtbTeamsIntegration.teamId(player) : java.util.Optional.empty());
     }
 
     /** Returns the current effective phase for each progression group. */
-    public Set<ResourceLocation> getActiveStages(ServerLevel level, ServerPlayer player) {
+    public Set<Identifier> getActiveStages(ServerLevel level, ServerPlayer player) {
         SelectedStageState selectedState = selectStageState(level, player);
         return stageRegistry().activeStageIds(
                 selectedState.stageState().unlockedStages(),
                 selectedState.stageState().activeGroupStages());
     }
 
-    public Set<ResourceLocation> getActiveStages(ServerLevel level) {
+    public Set<Identifier> getActiveStages(ServerLevel level) {
         return getActiveStages(level, null);
     }
 
-    public Optional<ResourceLocation> getHighestStageInGroup(ServerLevel level, String groupId) {
+    public Optional<Identifier> getHighestStageInGroup(ServerLevel level, String groupId) {
         return getHighestStageInGroup(level, null, groupId);
     }
 
-    public Optional<ResourceLocation> getHighestStageInGroup(ServerLevel level, ServerPlayer player, String groupId) {
+    public Optional<Identifier> getHighestStageInGroup(ServerLevel level, ServerPlayer player, String groupId) {
         SelectedStageState selectedState = selectStageState(level, player);
         return WorldAwakenedStageStateEngine.getHighestUnlockedStageInGroup(
                 stageRegistry(),
@@ -141,11 +143,11 @@ public final class WorldAwakenedStageService {
     public WorldAwakenedEffectiveStageContext getEffectiveStageContext(ServerLevel level, ServerPlayer player, Entity entity) {
         SelectedStageState selectedState = selectStageState(level, player);
         WorldAwakenedStageRegistry registry = stageRegistry();
-        Set<ResourceLocation> unlockedStages = Set.copyOf(selectedState.stageState().unlockedStages());
-        Set<ResourceLocation> activeStages = registry.activeStageIds(
+        Set<Identifier> unlockedStages = Set.copyOf(selectedState.stageState().unlockedStages());
+        Set<Identifier> activeStages = registry.activeStageIds(
                 unlockedStages,
                 selectedState.stageState().activeGroupStages());
-        Set<ResourceLocation> inactiveStages = registry.inactiveStageIds(unlockedStages);
+        Set<Identifier> inactiveStages = registry.inactiveStageIds(unlockedStages);
 
         return new WorldAwakenedEffectiveStageContext(
                 selectedState.configuredMode(),
@@ -155,6 +157,10 @@ public final class WorldAwakenedStageService {
                 activeStages,
                 inactiveStages,
                 selectedState.stageState().activeGroupStages());
+    }
+
+    WorldAwakenedMutableStageState journalState(ServerPlayer player) {
+        return selectStageState(player.level(), player).stageState();
     }
 
     private SelectedStageState selectStageState(ServerLevel level, ServerPlayer player) {

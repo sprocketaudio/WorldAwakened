@@ -9,12 +9,12 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.codec.WorldAwakenedJsonCodecs;
 
 public record MobMutatorDefinition(
         int schemaVersion,
-        ResourceLocation id,
+        Identifier id,
         boolean enabled,
         int weight,
         List<MutationComponentDefinition> components,
@@ -87,7 +87,7 @@ public record MobMutatorDefinition(
         return stacking.stackingGroup();
     }
 
-    public List<ResourceLocation> exclusiveWith() {
+    public List<Identifier> exclusiveWith() {
         return stacking.exclusiveWith();
     }
 
@@ -95,7 +95,7 @@ public record MobMutatorDefinition(
         return stacking.maxStackCount();
     }
 
-    public List<ResourceLocation> eligibleEntities() {
+    public List<Identifier> eligibleEntities() {
         return eligibility.eligibleEntities();
     }
 
@@ -103,7 +103,7 @@ public record MobMutatorDefinition(
         return eligibility.eligibleEntityTags();
     }
 
-    public List<ResourceLocation> excludedEntities() {
+    public List<Identifier> excludedEntities() {
         return eligibility.excludedEntities();
     }
 
@@ -145,14 +145,14 @@ public record MobMutatorDefinition(
 
     public record MutatorStacking(
             Optional<String> stackingGroup,
-            List<ResourceLocation> exclusiveWith,
+            List<Identifier> exclusiveWith,
             int maxStackCount) {
     }
 
     public record MutatorEligibility(
-            List<ResourceLocation> eligibleEntities,
+            List<Identifier> eligibleEntities,
             List<String> eligibleEntityTags,
-            List<ResourceLocation> excludedEntities,
+            List<Identifier> excludedEntities,
             List<String> excludedEntityTags,
             boolean appliesToBosses,
             boolean appliesToInvaders) {

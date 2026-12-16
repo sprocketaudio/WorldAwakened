@@ -7,18 +7,18 @@ import com.google.gson.JsonElement;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.codec.WorldAwakenedJsonCodecs;
 import net.sprocketgames.worldawakened.data.definition.WorldAwakenedDataDefinition;
 
 /** A weighted source and combination-size policy for configured reusable effects. */
 public record EffectGenerationPoolDefinition(
         int schemaVersion,
-        ResourceLocation id,
+        Identifier id,
         boolean enabled,
         WorldAwakenedEffectScope scope,
         WorldAwakenedGenerationMode mode,
-        List<ResourceLocation> configuredEffects,
+        List<Identifier> configuredEffects,
         int curatedSourceWeight,
         int generatedSourceWeight,
         List<SizeWeight> combinationSizes,

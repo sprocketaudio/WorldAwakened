@@ -8,22 +8,22 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 class WorldAwakenedCompiledEntitySelectorTest {
     @Test
     void appliesBlacklistAfterPositiveMatches() {
         WorldAwakenedEntitySelectorDefinition definition = new WorldAwakenedEntitySelectorDefinition(
-                List.of(ResourceLocation.fromNamespaceAndPath("minecraft", "zombie")),
+                List.of(Identifier.fromNamespaceAndPath("minecraft", "zombie")),
                 List.of("minecraft:raiders"),
                 List.of(),
                 List.of(),
-                List.of(ResourceLocation.fromNamespaceAndPath("minecraft", "zombie")),
+                List.of(Identifier.fromNamespaceAndPath("minecraft", "zombie")),
                 List.of());
         WorldAwakenedCompiledEntitySelector selector = WorldAwakenedCompiledEntitySelector.compile(definition);
 
         WorldAwakenedEntityContextView zombie = new TestEntityContext(
-                ResourceLocation.fromNamespaceAndPath("minecraft", "zombie"),
+                Identifier.fromNamespaceAndPath("minecraft", "zombie"),
                 Set.of(),
                 "monster");
 
@@ -42,14 +42,14 @@ class WorldAwakenedCompiledEntitySelectorTest {
         WorldAwakenedCompiledEntitySelector selector = WorldAwakenedCompiledEntitySelector.compile(definition);
 
         WorldAwakenedEntityContextView skeleton = new TestEntityContext(
-                ResourceLocation.fromNamespaceAndPath("minecraft", "skeleton"),
+                Identifier.fromNamespaceAndPath("minecraft", "skeleton"),
                 Set.of(),
                 "monster");
 
         assertTrue(selector.matches(skeleton));
     }
 
-    private record TestEntityContext(ResourceLocation entityId, Set<ResourceLocation> entityTags, String mobCategory)
+    private record TestEntityContext(Identifier entityId, Set<Identifier> entityTags, String mobCategory)
             implements WorldAwakenedEntityContextView {
     }
 }

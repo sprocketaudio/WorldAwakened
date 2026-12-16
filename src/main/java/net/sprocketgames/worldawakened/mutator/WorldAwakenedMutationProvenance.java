@@ -5,16 +5,17 @@ import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+import net.minecraft.nbt.ByteTag;
+import net.minecraft.nbt.IntTag;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
-import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
+import net.sprocketgames.worldawakened.data.WorldAwakenedNbt;
 
 public final class WorldAwakenedMutationProvenance {
     public static final String WA_MUTATION_SOURCE_POOL = "WA_MUTATION_SOURCE_POOL";
@@ -47,11 +48,11 @@ public final class WorldAwakenedMutationProvenance {
         } else {
             tag.remove(WA_MUTATION_SOURCE_POOL);
         }
-        tag.put(WA_MUTATION_SOURCE_RULES, writeResourceLocationList(payload.sourceRuleIds()));
-        tag.put(WA_MUTATION_IDS, writeResourceLocationList(payload.mutationIds()));
-        tag.put(WA_MUTATION_COMPONENTS, writeResourceLocationList(payload.componentIds()));
+        tag.put(WA_MUTATION_SOURCE_RULES, writeIdentifierList(payload.sourceRuleIds()));
+        tag.put(WA_MUTATION_IDS, writeIdentifierList(payload.mutationIds()));
+        tag.put(WA_MUTATION_COMPONENTS, writeIdentifierList(payload.componentIds()));
         tag.put(WA_MUTATION_RESOLVED_COMPONENTS, writeResolvedComponents(payload.resolvedComponents()));
-        tag.put(WA_MUTATION_STAGE_CONTEXT, writeResourceLocationList(payload.stageContext()));
+        tag.put(WA_MUTATION_STAGE_CONTEXT, writeIdentifierList(payload.stageContext()));
         if (!payload.traceId().isBlank()) {
             tag.putString(WA_MUTATION_TRACE_ID, payload.traceId());
         } else {
@@ -77,34 +78,25 @@ public final class WorldAwakenedMutationProvenance {
     }
 
     public static MutationProvenanceView read(CompoundTag tag) {
-        Optional<ResourceLocation> sourcePoolId = Optional.empty();
-        if (tag.contains(WA_MUTATION_SOURCE_POOL, Tag.TAG_STRING)) {
-            sourcePoolId = Optional.ofNullable(ResourceLocation.tryParse(tag.getString(WA_MUTATION_SOURCE_POOL)));
-        }
+        Optional<Identifier> sourcePoolId = WorldAwakenedNbt.readIdentifier(tag.get(WA_MUTATION_SOURCE_POOL));
 
-        List<ResourceLocation> sourceRules = readResourceLocationList(tag, WA_MUTATION_SOURCE_RULES);
-        List<ResourceLocation> mutationIds = readResourceLocationList(tag, WA_MUTATION_IDS);
-        List<ResourceLocation> componentIds = readResourceLocationList(tag, WA_MUTATION_COMPONENTS);
+        List<Identifier> sourceRules = readIdentifierList(tag, WA_MUTATION_SOURCE_RULES);
+        List<Identifier> mutationIds = readIdentifierList(tag, WA_MUTATION_IDS);
+        List<Identifier> componentIds = readIdentifierList(tag, WA_MUTATION_COMPONENTS);
         List<ResolvedMutationComponent> resolvedComponents = readResolvedComponents(tag, WA_MUTATION_RESOLVED_COMPONENTS);
-        List<ResourceLocation> stageContext = readResourceLocationList(tag, WA_MUTATION_STAGE_CONTEXT);
-        String traceId = tag.contains(WA_MUTATION_TRACE_ID, Tag.TAG_STRING)
-                ? tag.getString(WA_MUTATION_TRACE_ID)
-                : "";
-        int depth = tag.contains(WA_MUTATION_DEPTH, Tag.TAG_INT)
-                ? Math.max(0, tag.getInt(WA_MUTATION_DEPTH))
+        List<Identifier> stageContext = readIdentifierList(tag, WA_MUTATION_STAGE_CONTEXT);
+        String traceId = tag.getStringOr(WA_MUTATION_TRACE_ID, "");
+        int depth = tag.get(WA_MUTATION_DEPTH) instanceof IntTag
+                ? Math.max(0, tag.getIntOr(WA_MUTATION_DEPTH, 0))
                 : 0;
-        String origin = tag.contains(WA_ORIGIN, Tag.TAG_STRING)
-                ? tag.getString(WA_ORIGIN)
-                : "";
+        String origin = tag.getStringOr(WA_ORIGIN, "");
         List<ComponentFailureEntry> failedComponents = readComponentFailures(tag, WA_MUTATION_FAILED_COMPONENTS);
-        String instanceId = tag.contains(WA_MUTATION_INSTANCE_ID, Tag.TAG_STRING) ? tag.getString(WA_MUTATION_INSTANCE_ID) : "";
-        int totalPower = tag.contains(WA_MUTATION_TOTAL_POWER, Tag.TAG_INT) ? Math.max(0, tag.getInt(WA_MUTATION_TOTAL_POWER)) : 0;
-        Optional<ResourceLocation> rarityId = tag.contains(WA_MUTATION_RARITY, Tag.TAG_STRING)
-                ? Optional.ofNullable(ResourceLocation.tryParse(tag.getString(WA_MUTATION_RARITY))) : Optional.empty();
-        String generationSource = tag.contains(WA_MUTATION_GENERATION_SOURCE, Tag.TAG_STRING)
-                ? tag.getString(WA_MUTATION_GENERATION_SOURCE) : "curated";
-        String generatedName = tag.contains(WA_MUTATION_GENERATED_NAME, Tag.TAG_STRING)
-                ? tag.getString(WA_MUTATION_GENERATED_NAME) : "";
+        String instanceId = tag.getStringOr(WA_MUTATION_INSTANCE_ID, "");
+        int totalPower = tag.get(WA_MUTATION_TOTAL_POWER) instanceof IntTag ? Math.max(0, tag.getIntOr(WA_MUTATION_TOTAL_POWER, 0)) : 0;
+        Optional<Identifier> rarityId = WorldAwakenedNbt.readIdentifier(tag.get(WA_MUTATION_RARITY));
+        String generationSource = tag.get(WA_MUTATION_GENERATION_SOURCE) instanceof StringTag
+                ? tag.getStringOr(WA_MUTATION_GENERATION_SOURCE, "") : "curated";
+        String generatedName = tag.getStringOr(WA_MUTATION_GENERATED_NAME, "");
         List<String> generatedNameDescriptors = readStringList(tag, WA_MUTATION_NAME_DESCRIPTORS);
         boolean hasProvenance = sourcePoolId.isPresent()
                 || !mutationIds.isEmpty()
@@ -137,8 +129,8 @@ public final class WorldAwakenedMutationProvenance {
     }
 
     public static boolean isPipelineProcessed(CompoundTag tag) {
-        return tag.contains(WA_MUTATION_PIPELINE_PROCESSED, Tag.TAG_BYTE)
-                && tag.getBoolean(WA_MUTATION_PIPELINE_PROCESSED);
+        return tag.get(WA_MUTATION_PIPELINE_PROCESSED) instanceof ByteTag
+                && tag.getBooleanOr(WA_MUTATION_PIPELINE_PROCESSED, false);
     }
 
     public static void markMutatorSpawnOrigin(CompoundTag tag, int parentDepth) {
@@ -155,39 +147,39 @@ public final class WorldAwakenedMutationProvenance {
     }
 
     public static WorldAwakenedMobSpawnOrigin consumePendingSpawnOrigin(CompoundTag tag) {
-        if (!tag.contains(WA_PENDING_SPAWN_ORIGIN, Tag.TAG_STRING)) {
+        if (!(tag.get(WA_PENDING_SPAWN_ORIGIN) instanceof StringTag)) {
             return WorldAwakenedMobSpawnOrigin.OTHER;
         }
         WorldAwakenedMobSpawnOrigin origin =
-                WorldAwakenedMobSpawnOrigin.fromSerializedName(tag.getString(WA_PENDING_SPAWN_ORIGIN));
+                WorldAwakenedMobSpawnOrigin.fromSerializedName(tag.getStringOr(WA_PENDING_SPAWN_ORIGIN, ""));
         tag.remove(WA_PENDING_SPAWN_ORIGIN);
         return origin;
     }
 
     public static boolean isRecursionBlocked(CompoundTag tag) {
-        if (!tag.contains(WA_ORIGIN, Tag.TAG_STRING)) {
+        if (!(tag.get(WA_ORIGIN) instanceof StringTag)) {
             return false;
         }
-        String origin = tag.getString(WA_ORIGIN);
+        String origin = tag.getStringOr(WA_ORIGIN, "");
         if (!ORIGIN_MUTATOR_SPAWN.equals(origin)) {
             return false;
         }
-        int depth = tag.contains(WA_MUTATION_DEPTH, Tag.TAG_INT) ? Math.max(0, tag.getInt(WA_MUTATION_DEPTH)) : 0;
+        int depth = tag.get(WA_MUTATION_DEPTH) instanceof IntTag ? Math.max(0, tag.getIntOr(WA_MUTATION_DEPTH, 0)) : 0;
         return depth >= 1;
     }
 
     public static int mutationDepth(CompoundTag tag) {
-        if (!tag.contains(WA_MUTATION_DEPTH, Tag.TAG_INT)) {
+        if (!(tag.get(WA_MUTATION_DEPTH) instanceof IntTag)) {
             return 0;
         }
-        return Math.max(0, tag.getInt(WA_MUTATION_DEPTH));
+        return Math.max(0, tag.getIntOr(WA_MUTATION_DEPTH, 0));
     }
 
-    private static ListTag writeResourceLocationList(List<ResourceLocation> ids) {
+    private static ListTag writeIdentifierList(List<Identifier> ids) {
         ListTag list = new ListTag();
         ids.stream()
                 .filter(java.util.Objects::nonNull)
-                .map(ResourceLocation::toString)
+                .map(Identifier::toString)
                 .map(StringTag::valueOf)
                 .forEach(list::add);
         return list;
@@ -201,27 +193,24 @@ public final class WorldAwakenedMutationProvenance {
     }
 
     private static List<String> readStringList(CompoundTag tag, String key) {
-        if (!tag.contains(key, Tag.TAG_LIST)) return List.of();
-        ListTag list = tag.getList(key, Tag.TAG_STRING);
+        if (!(tag.get(key) instanceof ListTag)) return List.of();
+        ListTag list = tag.getListOrEmpty(key);
         List<String> values = new ArrayList<>();
         for (int index = 0; index < list.size(); index++) {
-            String value = list.getString(index).trim();
+            String value = list.getStringOr(index, "").trim();
             if (!value.isEmpty()) values.add(value);
         }
         return List.copyOf(values);
     }
 
-    private static List<ResourceLocation> readResourceLocationList(CompoundTag tag, String key) {
-        if (!tag.contains(key, Tag.TAG_LIST)) {
+    private static List<Identifier> readIdentifierList(CompoundTag tag, String key) {
+        if (!(tag.get(key) instanceof ListTag)) {
             return List.of();
         }
-        ListTag list = tag.getList(key, Tag.TAG_STRING);
-        LinkedHashSet<ResourceLocation> ids = new LinkedHashSet<>();
+        ListTag list = tag.getListOrEmpty(key);
+        LinkedHashSet<Identifier> ids = new LinkedHashSet<>();
         for (int index = 0; index < list.size(); index++) {
-            ResourceLocation parsed = ResourceLocation.tryParse(list.getString(index));
-            if (parsed != null) {
-                ids.add(parsed);
-            }
+            WorldAwakenedNbt.readIdentifier(list.get(index)).ifPresent(ids::add);
         }
         return List.copyOf(ids);
     }
@@ -242,27 +231,24 @@ public final class WorldAwakenedMutationProvenance {
     }
 
     private static List<ComponentFailureEntry> readComponentFailures(CompoundTag tag, String key) {
-        if (!tag.contains(key, Tag.TAG_LIST)) {
+        if (!(tag.get(key) instanceof ListTag)) {
             return List.of();
         }
-        ListTag list = tag.getList(key, Tag.TAG_COMPOUND);
+        ListTag list = tag.getListOrEmpty(key);
         List<ComponentFailureEntry> failures = new ArrayList<>(list.size());
         for (int index = 0; index < list.size(); index++) {
-            CompoundTag entry = list.getCompound(index);
-            ResourceLocation componentType = ResourceLocation.tryParse(entry.getString("component"));
+            if (!(list.get(index) instanceof CompoundTag entry)) continue;
+            Identifier componentType = WorldAwakenedNbt.readIdentifier(entry.get("component")).orElse(null);
             if (componentType == null) {
                 continue;
             }
-            Optional<ResourceLocation> mutatorId = Optional.empty();
-            if (entry.contains("mutator", Tag.TAG_STRING)) {
-                mutatorId = Optional.ofNullable(ResourceLocation.tryParse(entry.getString("mutator")));
-            }
-            String code = entry.contains("code", Tag.TAG_STRING) ? entry.getString("code") : "";
-            String detail = entry.contains("detail", Tag.TAG_STRING) ? entry.getString("detail") : "";
+            Optional<Identifier> mutatorId = WorldAwakenedNbt.readIdentifier(entry.get("mutator"));
+            String code = entry.getStringOr("code", "");
+            String detail = entry.getStringOr("detail", "");
             failures.add(new ComponentFailureEntry(mutatorId, componentType, code, detail));
         }
         failures.sort(Comparator
-                .comparing((ComponentFailureEntry entry) -> entry.mutatorId().map(ResourceLocation::toString).orElse(""))
+                .comparing((ComponentFailureEntry entry) -> entry.mutatorId().map(Identifier::toString).orElse(""))
                 .thenComparing(entry -> entry.componentType().toString())
                 .thenComparing(ComponentFailureEntry::code)
                 .thenComparing(ComponentFailureEntry::detail));
@@ -283,25 +269,25 @@ public final class WorldAwakenedMutationProvenance {
     }
 
     private static List<ResolvedMutationComponent> readResolvedComponents(CompoundTag tag, String key) {
-        if (!tag.contains(key, Tag.TAG_LIST)) {
+        if (!(tag.get(key) instanceof ListTag)) {
             return List.of();
         }
-        ListTag list = tag.getList(key, Tag.TAG_COMPOUND);
+        ListTag list = tag.getListOrEmpty(key);
         List<ResolvedMutationComponent> components = new ArrayList<>(list.size());
         for (int index = 0; index < list.size(); index++) {
-            CompoundTag entry = list.getCompound(index);
-            ResourceLocation source = ResourceLocation.tryParse(entry.getString("source"));
-            ResourceLocation type = ResourceLocation.tryParse(entry.getString("type"));
-            if (source == null || type == null || !entry.contains("parameters", Tag.TAG_STRING)) {
+            if (!(list.get(index) instanceof CompoundTag entry)) continue;
+            Identifier source = WorldAwakenedNbt.readIdentifier(entry.get("source")).orElse(null);
+            Identifier type = WorldAwakenedNbt.readIdentifier(entry.get("type")).orElse(null);
+            if (source == null || type == null || !(entry.get("parameters") instanceof StringTag)) {
                 continue;
             }
             try {
-                if (!JsonParser.parseString(entry.getString("parameters")).isJsonObject()) {
+                if (!JsonParser.parseString(entry.getStringOr("parameters", "")).isJsonObject()) {
                     continue;
                 }
-                JsonObject parameters = JsonParser.parseString(entry.getString("parameters")).getAsJsonObject();
+                JsonObject parameters = JsonParser.parseString(entry.getStringOr("parameters", "")).getAsJsonObject();
                 components.add(new ResolvedMutationComponent(
-                        source, type, parameters, Math.max(0, entry.getInt("power"))));
+                        source, type, parameters, Math.max(0, entry.getIntOr("power", 0))));
             } catch (RuntimeException ignored) {
                 // Older or externally edited entity data must not prevent an entity from loading.
             }
@@ -310,26 +296,26 @@ public final class WorldAwakenedMutationProvenance {
     }
 
     public record MutationProvenancePayload(
-            Optional<ResourceLocation> sourcePoolId,
-            List<ResourceLocation> sourceRuleIds,
-            List<ResourceLocation> mutationIds,
-            List<ResourceLocation> componentIds,
+            Optional<Identifier> sourcePoolId,
+            List<Identifier> sourceRuleIds,
+            List<Identifier> mutationIds,
+            List<Identifier> componentIds,
             List<ResolvedMutationComponent> resolvedComponents,
-            List<ResourceLocation> stageContext,
+            List<Identifier> stageContext,
             String traceId,
             int mutationDepth,
             String originMarker,
             List<ComponentFailureEntry> failedComponents,
             String instanceId,
             int totalPower,
-            Optional<ResourceLocation> rarityId,
+            Optional<Identifier> rarityId,
             String generationSource,
             String generatedName,
             List<String> generatedNameDescriptors) {
         public MutationProvenancePayload(
-                Optional<ResourceLocation> sourcePoolId, List<ResourceLocation> sourceRuleIds,
-                List<ResourceLocation> mutationIds, List<ResourceLocation> componentIds,
-                List<ResourceLocation> stageContext, String traceId, int mutationDepth,
+                Optional<Identifier> sourcePoolId, List<Identifier> sourceRuleIds,
+                List<Identifier> mutationIds, List<Identifier> componentIds,
+                List<Identifier> stageContext, String traceId, int mutationDepth,
                 String originMarker, List<ComponentFailureEntry> failedComponents) {
             this(sourcePoolId, sourceRuleIds, mutationIds, componentIds, List.of(), stageContext, traceId, mutationDepth,
                     originMarker, failedComponents, "", 0, Optional.empty(), "curated");
@@ -337,21 +323,21 @@ public final class WorldAwakenedMutationProvenance {
 
         /** Compatibility constructor for persisted-result callers that predate explicit source persistence. */
         public MutationProvenancePayload(
-                Optional<ResourceLocation> sourcePoolId, List<ResourceLocation> sourceRuleIds,
-                List<ResourceLocation> mutationIds, List<ResourceLocation> componentIds,
-                List<ResolvedMutationComponent> resolvedComponents, List<ResourceLocation> stageContext,
+                Optional<Identifier> sourcePoolId, List<Identifier> sourceRuleIds,
+                List<Identifier> mutationIds, List<Identifier> componentIds,
+                List<ResolvedMutationComponent> resolvedComponents, List<Identifier> stageContext,
                 String traceId, int mutationDepth, String originMarker, List<ComponentFailureEntry> failedComponents,
-                String instanceId, int totalPower, Optional<ResourceLocation> rarityId) {
+                String instanceId, int totalPower, Optional<Identifier> rarityId) {
             this(sourcePoolId, sourceRuleIds, mutationIds, componentIds, resolvedComponents, stageContext, traceId,
                     mutationDepth, originMarker, failedComponents, instanceId, totalPower, rarityId, "curated");
         }
 
         public MutationProvenancePayload(
-                Optional<ResourceLocation> sourcePoolId, List<ResourceLocation> sourceRuleIds,
-                List<ResourceLocation> mutationIds, List<ResourceLocation> componentIds,
-                List<ResolvedMutationComponent> resolvedComponents, List<ResourceLocation> stageContext,
+                Optional<Identifier> sourcePoolId, List<Identifier> sourceRuleIds,
+                List<Identifier> mutationIds, List<Identifier> componentIds,
+                List<ResolvedMutationComponent> resolvedComponents, List<Identifier> stageContext,
                 String traceId, int mutationDepth, String originMarker, List<ComponentFailureEntry> failedComponents,
-                String instanceId, int totalPower, Optional<ResourceLocation> rarityId, String generationSource) {
+                String instanceId, int totalPower, Optional<Identifier> rarityId, String generationSource) {
             this(sourcePoolId, sourceRuleIds, mutationIds, componentIds, resolvedComponents, stageContext, traceId,
                     mutationDepth, originMarker, failedComponents, instanceId, totalPower, rarityId, generationSource,
                     "", List.of());
@@ -359,8 +345,8 @@ public final class WorldAwakenedMutationProvenance {
     }
 
     public record ResolvedMutationComponent(
-            ResourceLocation sourceEffectId,
-            ResourceLocation componentType,
+            Identifier sourceEffectId,
+            Identifier componentType,
             JsonObject parameters,
             int power) {
         public ResolvedMutationComponent {
@@ -369,20 +355,20 @@ public final class WorldAwakenedMutationProvenance {
     }
 
     public record ComponentFailureEntry(
-            Optional<ResourceLocation> mutatorId,
-            ResourceLocation componentType,
+            Optional<Identifier> mutatorId,
+            Identifier componentType,
             String code,
             String detail) {
     }
 
     public record MutationProvenanceView(
             boolean hasProvenance,
-            Optional<ResourceLocation> sourcePoolId,
-            List<ResourceLocation> sourceRuleIds,
-            List<ResourceLocation> mutationIds,
-            List<ResourceLocation> componentIds,
+            Optional<Identifier> sourcePoolId,
+            List<Identifier> sourceRuleIds,
+            List<Identifier> mutationIds,
+            List<Identifier> componentIds,
             List<ResolvedMutationComponent> resolvedComponents,
-            List<ResourceLocation> stageContext,
+            List<Identifier> stageContext,
             String traceId,
             int mutationDepth,
             String originMarker,
@@ -390,7 +376,7 @@ public final class WorldAwakenedMutationProvenance {
             boolean pipelineProcessed,
             String instanceId,
             int totalPower,
-            Optional<ResourceLocation> rarityId,
+            Optional<Identifier> rarityId,
             String generationSource,
             String generatedName,
             List<String> generatedNameDescriptors) {

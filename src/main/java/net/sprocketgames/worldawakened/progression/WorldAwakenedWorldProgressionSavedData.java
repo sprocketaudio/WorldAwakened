@@ -7,18 +7,19 @@ import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.Set;
 
-import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
+import net.sprocketgames.worldawakened.WorldAwakenedConstants;
 
 public final class WorldAwakenedWorldProgressionSavedData extends SavedData
         implements WorldAwakenedProgressionState {
-    private static final String DATA_NAME = "worldawakened_world_progression";
-    private static final SavedData.Factory<WorldAwakenedWorldProgressionSavedData> FACTORY = new SavedData.Factory<>(
+    static final SavedDataType<WorldAwakenedWorldProgressionSavedData> TYPE = new SavedDataType<>(
+            WorldAwakenedConstants.id("world_progression"),
             WorldAwakenedWorldProgressionSavedData::new,
-            WorldAwakenedWorldProgressionSavedData::load);
+            CompoundTag.CODEC.xmap(WorldAwakenedWorldProgressionSavedData::fromTag, WorldAwakenedWorldProgressionSavedData::toTag));
     private static final Map<ServerLevel, WorldAwakenedWorldProgressionSavedData> TRANSIENT_FALLBACK =
             Collections.synchronizedMap(new WeakHashMap<>());
 
@@ -33,6 +34,7 @@ public final class WorldAwakenedWorldProgressionSavedData extends SavedData
     static final String KEY_CONSUMED_RULES = "consumed_rules";
     static final String KEY_INVASION_COOLDOWNS = "invasion_cooldowns";
     static final String KEY_ACTIVE_INVASION_PROFILE_ID = "active_invasion_profile_id";
+    static final String KEY_ACTIVE_INVASION_DIMENSION = "active_invasion_dimension";
     static final String KEY_ACTIVE_INVASION_DISPLAY_NAME = "active_invasion_display_name";
     static final String KEY_ACTIVE_INVASION_TAGS = "active_invasion_tags";
     static final String KEY_ACTIVE_INVASION_INSTANCE_ID = "active_invasion_instance_id";
@@ -63,10 +65,10 @@ public final class WorldAwakenedWorldProgressionSavedData extends SavedData
     static final String KEY_CHALLENGE_WORLD_VOTE_YES = "challenge_world_vote_yes";
     static final String KEY_CHALLENGE_WORLD_VOTE_NO = "challenge_world_vote_no";
 
-    private final Set<ResourceLocation> unlockedStages = new LinkedHashSet<>();
-    private final Map<ResourceLocation, Long> unlockTimestamps = new LinkedHashMap<>();
-    private final Map<ResourceLocation, String> unlockSources = new LinkedHashMap<>();
-    private final Map<String, ResourceLocation> activeGroupStages = new LinkedHashMap<>();
+    private final Set<Identifier> unlockedStages = new LinkedHashSet<>();
+    private final Map<Identifier, Long> unlockTimestamps = new LinkedHashMap<>();
+    private final Map<Identifier, String> unlockSources = new LinkedHashMap<>();
+    private final Map<String, Identifier> activeGroupStages = new LinkedHashMap<>();
     private final Map<String, Long> triggerCooldowns = new LinkedHashMap<>();
     private final Set<String> consumedOneShotTriggers = new LinkedHashSet<>();
     private final Map<String, Integer> triggerCounters = new LinkedHashMap<>();
@@ -74,6 +76,7 @@ public final class WorldAwakenedWorldProgressionSavedData extends SavedData
     private final Set<String> consumedRules = new LinkedHashSet<>();
     private final Map<String, Long> invasionCooldownTrackers = new LinkedHashMap<>();
     private String activeInvasionProfileId = "";
+    private String activeInvasionDimension = "";
     private String activeInvasionDisplayName = "";
     private final Set<String> activeInvasionTags = new LinkedHashSet<>();
     private long activeInvasionInstanceId = 0L;
@@ -111,7 +114,7 @@ public final class WorldAwakenedWorldProgressionSavedData extends SavedData
                     storageLevel,
                     ignored -> new WorldAwakenedWorldProgressionSavedData());
         }
-        return storageLevel.getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return storageLevel.getDataStorage().computeIfAbsent(TYPE);
     }
 
     private static ServerLevel canonicalStorageLevel(ServerLevel level) {
@@ -121,13 +124,9 @@ public final class WorldAwakenedWorldProgressionSavedData extends SavedData
         return level;
     }
 
-    private static WorldAwakenedWorldProgressionSavedData load(CompoundTag tag, HolderLookup.Provider provider) {
-        return fromTag(tag);
-    }
-
     static WorldAwakenedWorldProgressionSavedData fromTag(CompoundTag tag) {
         WorldAwakenedWorldProgressionSavedData data = new WorldAwakenedWorldProgressionSavedData();
-        data.unlockedStages.addAll(WorldAwakenedProgressionNbt.readResourceLocationSet(tag, KEY_UNLOCKED_STAGES));
+        data.unlockedStages.addAll(WorldAwakenedProgressionNbt.readIdentifierSet(tag, KEY_UNLOCKED_STAGES));
         data.unlockTimestamps.putAll(WorldAwakenedProgressionNbt.readStageLongMap(tag, KEY_UNLOCK_TIMESTAMPS));
         data.unlockSources.putAll(WorldAwakenedProgressionNbt.readStageStringMap(tag, KEY_UNLOCK_SOURCES));
         data.activeGroupStages.putAll(WorldAwakenedProgressionNbt.readStringStageMap(tag, KEY_ACTIVE_GROUP_STAGES));
@@ -137,35 +136,36 @@ public final class WorldAwakenedWorldProgressionSavedData extends SavedData
         data.ruleCooldowns.putAll(WorldAwakenedProgressionNbt.readStringLongMap(tag, KEY_RULE_COOLDOWNS));
         data.consumedRules.addAll(WorldAwakenedProgressionNbt.readStringSet(tag, KEY_CONSUMED_RULES));
         data.invasionCooldownTrackers.putAll(WorldAwakenedProgressionNbt.readStringLongMap(tag, KEY_INVASION_COOLDOWNS));
-        data.activeInvasionProfileId = tag.getString(KEY_ACTIVE_INVASION_PROFILE_ID);
-        data.activeInvasionDisplayName = tag.getString(KEY_ACTIVE_INVASION_DISPLAY_NAME);
+        data.activeInvasionProfileId = tag.getStringOr(KEY_ACTIVE_INVASION_PROFILE_ID, "");
+        data.activeInvasionDimension = tag.getStringOr(KEY_ACTIVE_INVASION_DIMENSION, "");
+        data.activeInvasionDisplayName = tag.getStringOr(KEY_ACTIVE_INVASION_DISPLAY_NAME, "");
         data.activeInvasionTags.addAll(WorldAwakenedProgressionNbt.readStringSet(tag, KEY_ACTIVE_INVASION_TAGS));
-        data.activeInvasionInstanceId = tag.getLong(KEY_ACTIVE_INVASION_INSTANCE_ID);
-        data.activeInvasionStartedAtMillis = tag.getLong(KEY_ACTIVE_INVASION_STARTED_AT_MILLIS);
-        data.activeInvasionWarningUntilMillis = tag.getLong(KEY_ACTIVE_INVASION_WARNING_UNTIL_MILLIS);
-        data.activeInvasionEndsAtMillis = tag.getLong(KEY_ACTIVE_INVASION_ENDS_AT_MILLIS);
-        data.activeInvasionDurationSeconds = tag.getInt(KEY_ACTIVE_INVASION_DURATION_SECONDS);
-        data.activeInvasionWarningSeconds = tag.getInt(KEY_ACTIVE_INVASION_WARNING_SECONDS);
+        data.activeInvasionInstanceId = tag.getLongOr(KEY_ACTIVE_INVASION_INSTANCE_ID, 0L);
+        data.activeInvasionStartedAtMillis = tag.getLongOr(KEY_ACTIVE_INVASION_STARTED_AT_MILLIS, 0L);
+        data.activeInvasionWarningUntilMillis = tag.getLongOr(KEY_ACTIVE_INVASION_WARNING_UNTIL_MILLIS, 0L);
+        data.activeInvasionEndsAtMillis = tag.getLongOr(KEY_ACTIVE_INVASION_ENDS_AT_MILLIS, 0L);
+        data.activeInvasionDurationSeconds = tag.getIntOr(KEY_ACTIVE_INVASION_DURATION_SECONDS, 0);
+        data.activeInvasionWarningSeconds = tag.getIntOr(KEY_ACTIVE_INVASION_WARNING_SECONDS, 0);
         data.activeInvasionPressureModifier = tag.contains(KEY_ACTIVE_INVASION_PRESSURE_MODIFIER)
-                ? tag.getDouble(KEY_ACTIVE_INVASION_PRESSURE_MODIFIER)
+                ? tag.getDoubleOr(KEY_ACTIVE_INVASION_PRESSURE_MODIFIER, 0.0D)
                 : 1.0D;
-        data.activeInvasionRewardProfileId = tag.getString(KEY_ACTIVE_INVASION_REWARD_PROFILE_ID);
-        data.invasionGlobalCooldownUntilMillis = tag.getLong(KEY_INVASION_GLOBAL_COOLDOWN_UNTIL_MILLIS);
-        data.invasionInstanceCounter = tag.getLong(KEY_INVASION_INSTANCE_COUNTER);
+        data.activeInvasionRewardProfileId = tag.getStringOr(KEY_ACTIVE_INVASION_REWARD_PROFILE_ID, "");
+        data.invasionGlobalCooldownUntilMillis = tag.getLongOr(KEY_INVASION_GLOBAL_COOLDOWN_UNTIL_MILLIS, 0L);
+        data.invasionInstanceCounter = tag.getLongOr(KEY_INVASION_INSTANCE_COUNTER, 0L);
         data.worldScalars.putAll(WorldAwakenedProgressionNbt.readStringDoubleMap(tag, KEY_WORLD_SCALARS));
-        data.globalDifficultyModifier = tag.contains(KEY_GLOBAL_DIFFICULTY_MODIFIER) ? tag.getDouble(KEY_GLOBAL_DIFFICULTY_MODIFIER) : 1.0D;
-        data.globalDifficultyUpdatedAtMillis = tag.getLong(KEY_GLOBAL_DIFFICULTY_UPDATED_AT_MILLIS);
-        data.globalDifficultyUpdatedBy = tag.getString(KEY_GLOBAL_DIFFICULTY_UPDATED_BY);
-        data.challengeWorldModifier = tag.contains(KEY_CHALLENGE_WORLD_MODIFIER) ? tag.getDouble(KEY_CHALLENGE_WORLD_MODIFIER) : 1.0D;
-        data.challengeWorldCooldownUntilMillis = tag.getLong(KEY_CHALLENGE_WORLD_COOLDOWN_UNTIL_MILLIS);
-        data.challengeWorldChangeCount = tag.getInt(KEY_CHALLENGE_WORLD_CHANGE_COUNT);
-        data.challengeWorldUpdatedAtMillis = tag.getLong(KEY_CHALLENGE_WORLD_UPDATED_AT_MILLIS);
-        data.challengeWorldUpdatedBy = tag.getString(KEY_CHALLENGE_WORLD_UPDATED_BY);
-        data.challengeWorldVoteActive = tag.getBoolean(KEY_CHALLENGE_WORLD_VOTE_ACTIVE);
-        data.challengeWorldVoteTarget = tag.contains(KEY_CHALLENGE_WORLD_VOTE_TARGET) ? tag.getDouble(KEY_CHALLENGE_WORLD_VOTE_TARGET) : 1.0D;
-        data.challengeWorldVoteInitiator = tag.getString(KEY_CHALLENGE_WORLD_VOTE_INITIATOR);
-        data.challengeWorldVoteStartedAtMillis = tag.getLong(KEY_CHALLENGE_WORLD_VOTE_STARTED_AT_MILLIS);
-        data.challengeWorldVoteTimeoutAtMillis = tag.getLong(KEY_CHALLENGE_WORLD_VOTE_TIMEOUT_AT_MILLIS);
+        data.globalDifficultyModifier = tag.getDoubleOr(KEY_GLOBAL_DIFFICULTY_MODIFIER, 1.0D);
+        data.globalDifficultyUpdatedAtMillis = tag.getLongOr(KEY_GLOBAL_DIFFICULTY_UPDATED_AT_MILLIS, 0L);
+        data.globalDifficultyUpdatedBy = tag.getStringOr(KEY_GLOBAL_DIFFICULTY_UPDATED_BY, "");
+        data.challengeWorldModifier = tag.getDoubleOr(KEY_CHALLENGE_WORLD_MODIFIER, 1.0D);
+        data.challengeWorldCooldownUntilMillis = tag.getLongOr(KEY_CHALLENGE_WORLD_COOLDOWN_UNTIL_MILLIS, 0L);
+        data.challengeWorldChangeCount = tag.getIntOr(KEY_CHALLENGE_WORLD_CHANGE_COUNT, 0);
+        data.challengeWorldUpdatedAtMillis = tag.getLongOr(KEY_CHALLENGE_WORLD_UPDATED_AT_MILLIS, 0L);
+        data.challengeWorldUpdatedBy = tag.getStringOr(KEY_CHALLENGE_WORLD_UPDATED_BY, "");
+        data.challengeWorldVoteActive = tag.getBooleanOr(KEY_CHALLENGE_WORLD_VOTE_ACTIVE, false);
+        data.challengeWorldVoteTarget = tag.getDoubleOr(KEY_CHALLENGE_WORLD_VOTE_TARGET, 1.0D);
+        data.challengeWorldVoteInitiator = tag.getStringOr(KEY_CHALLENGE_WORLD_VOTE_INITIATOR, "");
+        data.challengeWorldVoteStartedAtMillis = tag.getLongOr(KEY_CHALLENGE_WORLD_VOTE_STARTED_AT_MILLIS, 0L);
+        data.challengeWorldVoteTimeoutAtMillis = tag.getLongOr(KEY_CHALLENGE_WORLD_VOTE_TIMEOUT_AT_MILLIS, 0L);
         data.challengeWorldVoteEligible.addAll(WorldAwakenedProgressionNbt.readStringSet(tag, KEY_CHALLENGE_WORLD_VOTE_ELIGIBLE));
         data.challengeWorldVoteYes.addAll(WorldAwakenedProgressionNbt.readStringSet(tag, KEY_CHALLENGE_WORLD_VOTE_YES));
         data.challengeWorldVoteNo.addAll(WorldAwakenedProgressionNbt.readStringSet(tag, KEY_CHALLENGE_WORLD_VOTE_NO));
@@ -174,7 +174,7 @@ public final class WorldAwakenedWorldProgressionSavedData extends SavedData
 
     CompoundTag toTag() {
         CompoundTag tag = new CompoundTag();
-        WorldAwakenedProgressionNbt.writeResourceLocationSet(tag, KEY_UNLOCKED_STAGES, unlockedStages);
+        WorldAwakenedProgressionNbt.writeIdentifierSet(tag, KEY_UNLOCKED_STAGES, unlockedStages);
         WorldAwakenedProgressionNbt.writeStageLongMap(tag, KEY_UNLOCK_TIMESTAMPS, unlockTimestamps);
         WorldAwakenedProgressionNbt.writeStageStringMap(tag, KEY_UNLOCK_SOURCES, unlockSources);
         WorldAwakenedProgressionNbt.writeStringStageMap(tag, KEY_ACTIVE_GROUP_STAGES, activeGroupStages);
@@ -186,6 +186,7 @@ public final class WorldAwakenedWorldProgressionSavedData extends SavedData
         WorldAwakenedProgressionNbt.writeStringLongMap(tag, KEY_INVASION_COOLDOWNS, invasionCooldownTrackers);
         if (!activeInvasionProfileId.isBlank()) {
             tag.putString(KEY_ACTIVE_INVASION_PROFILE_ID, activeInvasionProfileId);
+            tag.putString(KEY_ACTIVE_INVASION_DIMENSION, activeInvasionDimension);
         }
         if (!activeInvasionDisplayName.isBlank()) {
             tag.putString(KEY_ACTIVE_INVASION_DISPLAY_NAME, activeInvasionDisplayName);
@@ -230,28 +231,22 @@ public final class WorldAwakenedWorldProgressionSavedData extends SavedData
     }
 
     @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider provider) {
-        tag.merge(toTag());
-        return tag;
-    }
-
-    @Override
-    public Set<ResourceLocation> unlockedStages() {
+    public Set<Identifier> unlockedStages() {
         return unlockedStages;
     }
 
     @Override
-    public Map<ResourceLocation, Long> unlockTimestamps() {
+    public Map<Identifier, Long> unlockTimestamps() {
         return unlockTimestamps;
     }
 
     @Override
-    public Map<ResourceLocation, String> unlockSources() {
+    public Map<Identifier, String> unlockSources() {
         return unlockSources;
     }
 
     @Override
-    public Map<String, ResourceLocation> activeGroupStages() {
+    public Map<String, Identifier> activeGroupStages() {
         return activeGroupStages;
     }
 
@@ -261,6 +256,14 @@ public final class WorldAwakenedWorldProgressionSavedData extends SavedData
 
     public boolean invasionActive() {
         return !activeInvasionProfileId.isBlank() && activeInvasionEndsAtMillis > 0L;
+    }
+
+    public String activeInvasionDimension() {
+        return activeInvasionDimension;
+    }
+
+    public void setActiveInvasionDimension(String dimension) {
+        activeInvasionDimension = dimension;
     }
 
     public String activeInvasionProfileId() {
@@ -368,6 +371,7 @@ public final class WorldAwakenedWorldProgressionSavedData extends SavedData
 
     public void clearActiveInvasionState() {
         activeInvasionProfileId = "";
+        activeInvasionDimension = "";
         activeInvasionDisplayName = "";
         activeInvasionTags.clear();
         activeInvasionInstanceId = 0L;

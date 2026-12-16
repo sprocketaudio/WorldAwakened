@@ -22,7 +22,7 @@ import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import com.mojang.authlib.GameProfile;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.definition.IntegrationProfileDefinition;
 import net.sprocketgames.worldawakened.data.definition.StageDefinition;
 import net.sprocketgames.worldawakened.data.definition.StageUnlockPolicy;
@@ -127,8 +127,8 @@ class WorldAwakenedCompatibilityServiceTest {
 
     @Test
     void apotheosisDerivedStageHooksExposeCompiledThresholds() {
-        ResourceLocation stage2 = id("testpack:apoth_tier_2");
-        ResourceLocation stage4 = id("testpack:apoth_tier_4");
+        Identifier stage2 = id("testpack:apoth_tier_2");
+        Identifier stage4 = id("testpack:apoth_tier_4");
         IntegrationProfileDefinition profile = new IntegrationProfileDefinition(
                 1,
                 Optional.of(id("worldawakened:integration/apotheosis")),
@@ -187,8 +187,8 @@ class WorldAwakenedCompatibilityServiceTest {
 
     @Test
     void applyApotheosisDerivedStageHooksUnlocksOnlyMatchedThresholds() {
-        ResourceLocation stage2 = id("testpack:apoth_tier_2");
-        ResourceLocation stage4 = id("testpack:apoth_tier_4");
+        Identifier stage2 = id("testpack:apoth_tier_2");
+        Identifier stage4 = id("testpack:apoth_tier_4");
         IntegrationProfileDefinition profile = new IntegrationProfileDefinition(
                 1,
                 Optional.of(id("worldawakened:integration/apotheosis")),
@@ -244,16 +244,16 @@ class WorldAwakenedCompatibilityServiceTest {
         verify(stageService, never()).unlockStage(eq(level), eq(player), eq(stage4), anyString());
     }
 
-    private static ResourceLocation id(String value) {
+    private static Identifier id(String value) {
         String[] parts = value.split(":", 2);
-        return ResourceLocation.fromNamespaceAndPath(parts[0], parts[1]);
+        return Identifier.fromNamespaceAndPath(parts[0], parts[1]);
     }
 
     private static com.google.gson.JsonElement node(String json) {
         return JsonParser.parseString(json);
     }
 
-    private static StageDefinition stage(ResourceLocation id) {
+    private static StageDefinition stage(Identifier id) {
         return new StageDefinition(
                 1,
                 id,
@@ -274,7 +274,7 @@ class WorldAwakenedCompatibilityServiceTest {
 
     private static WorldAwakenedCompatibilityService serviceWith(
             IntegrationProfileDefinition profile,
-            Map<ResourceLocation, StageDefinition> stages) {
+            Map<Identifier, StageDefinition> stages) {
         WorldAwakenedCompiledData data = new WorldAwakenedCompiledData(
                 stages,
                 Map.of(),

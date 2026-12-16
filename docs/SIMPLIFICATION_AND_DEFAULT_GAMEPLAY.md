@@ -1,7 +1,7 @@
 # Simplification and Default Gameplay Plan
 
 - Document status: Active product-direction and delivery plan
-- Last updated: 2026-10-19
+- Last updated: 2026-12-15
 - Scope: Phase A audit, built-in gameplay rollout, and native in-game editor direction
 
 This document replaces the hosted web-authoring plan as the concise product plan. The runtime datapack contract remains authoritative for advanced authors.
@@ -46,6 +46,8 @@ The native editor should infer those contracts from the chosen event, conditions
 
 ## 3. Default Gameplay Loading
 
+Standard players can review visible phases, their own claimed rewards, combined attribute modifiers and pending choices in the journal with J or `/wa journal`. The HUD shows phase unlocks and eligible pressure events. Standard gates Restless Night to night-time starts. See [bundled balance](DEFAULT_GAMEPLAY_SPEC.md#8-pressure-events).
+
 Built-in gameplay is ordinary datapack content under `data/worldawakened/...` in the mod jar. It passes through the same codecs, validation, dependency resolution, compilation, indexing, and runtime services as external content. There is no second default-gameplay engine.
 
 The Standard profile contains seven ranked stages, milestone and personal-qualification triggers, eleven verified live archetypes, one unified ranked pool per stage/dimension context, curated rare combinations, three player-owned Ascension offers, additive mutation loot, and three warning-backed pressure events. Hindering on-hit effects enter at S2, rare Vampiric lifesteal enters at S3, Volatile death explosions enter at S4, and curated combat combinations begin at S4. Mutated mobs receive composed visible names unless they already have a custom name. Initial rates progress from 2% after day 3 to 13%/16%/18% in the post-Dragon Overworld/Nether/End; conditional additional chances progress from 2% at S4 to 5% at S5 and 9% at S6. Spawner and trial-spawner mobs are excluded. No bundled default pool selects more than two mutators, although the schema supports bounded higher-order combinations.
@@ -59,6 +61,10 @@ Operators who want no bundled definitions can set `general.enable_builtin_gamepl
 Relaxed and Challenging presets should follow only after the Standard profile has been validated in real worlds. They must use the same engine and remain bounded by existing budgets.
 
 ## 4. Native Editor Bridge
+
+**Ascension presentation.** Global Settings stores `ascension_theme` with the settings revision. Each offer may set `theme` through **General → Theme & Preview** with the profile revision. **Use Global** removes that override. The server validates the namespaced identifier. Asset discovery and fallback belong to each client. An edit confined to the theme preserves the offer's translation components, advanced conditions, triggers, generated pools and authored choice count.
+
+The picker previews the real player screen using the operator's uncommitted draft or one to five representative cards. Configured previews use the compiled definitions in the editor snapshot plus draft reward edits. Weighted and generated examples have a fixed preview seed and skip player-specific eligibility checks. They never inspect pending instances, submit choices, apply effects or write progression. **Done** returns the assignment to the draft. Only **Apply** publishes it. See [Ascension themes](ASCENSION_THEMES.md).
 
 The implemented `/wa config` settings flow is a thin client over server-owned configuration:
 
@@ -87,7 +93,7 @@ Profile authoring uses a separate revision and world `SavedData`. It distinguish
 
 Native mutator authoring safety note: the component picker may display registered component schemas that do not yet have a safe live runtime handler. Those entries are visible but disabled, with a hover explanation; they cannot be newly selected until the handler exists. Existing datapack definitions remain preserved rather than silently deleted. Component settings use searchable selectors for supported mob effects, ambient particle IDs, entities, equipment slots, and items. Effect Particles are status-effect-coloured visuals only; Ambient Particles use a raw supported particle ID and are purely atmospheric. The Item selector follows the chosen slot: hand slots allow held items, while armour/body slots show items whose vanilla `Equipable` data declares that slot.
 
-Native Ascension authoring uses the same rule. The reward-effect picker lists the complete registered player-effect catalogue, but only effects with a live player reconciliation handler can be selected. Unavailable effects remain visible and disabled with an explanation; existing authored definitions are preserved.
+The 29 player effects support gameplay. The compact editor can create the 27 amount and toggle forms. Damage type resistance and on-hit require detailed datapack parameters. Existing authored definitions remain available. New component types do not automatically enter Standard or a custom campaign.
 
 ## 5. Compatibility and Migration Risks
 
@@ -108,3 +114,7 @@ Native Ascension authoring uses the same rule. The reward-effect picker lists th
 5. Add the registry browser, mutation editing, and simplified `WHEN -> IF -> THEN` rules incrementally.
 
 The retired hosted web plan is retained only as historical context in [WEB_AUTHORING_TOOL_SPEC.md](WEB_AUTHORING_TOOL_SPEC.md). The previous deferred admin-UI note is superseded by this active plan.
+
+## Optional journal content
+
+Narratives and Journal in `/wa config` edit the same sequence and entry formats as datapacks. The Story panel edits recap paragraphs and optional chapters under one set of gates. Preview stays local and Apply uses the revisioned world profile. Standard provides no story or bestiary catalogue. See [examples](NARRATIVES_AND_JOURNAL.md).

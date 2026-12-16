@@ -23,15 +23,13 @@ import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.biome.Biome;
-import net.neoforged.fml.ModList;
+import net.sprocketgames.worldawakened.util.LoadedMods;
+import net.sprocketgames.worldawakened.debug.RuntimeMetrics;
 import net.sprocketgames.worldawakened.config.WorldAwakenedCommonConfig;
 import net.sprocketgames.worldawakened.config.WorldAwakenedConfigService;
 import net.sprocketgames.worldawakened.config.WorldAwakenedFeatureGates;
@@ -64,7 +62,7 @@ public final class WorldAwakenedInvasionService {
         this.stageService = stageService;
     }
 
-    public List<ResourceLocation> loadedProfileIds() {
+    public List<Identifier> loadedProfileIds() {
         return compiledProfiles().orderedIds();
     }
 
@@ -92,33 +90,46 @@ public final class WorldAwakenedInvasionService {
             return;
         }
 
+        long start = System.nanoTime();
+        try {
+            schedule(level, data, nowMillis);
+        } finally {
+            RuntimeMetrics.SCHEDULER.record(start);
+        }
+    }
+
+    private void schedule(ServerLevel level, WorldAwakenedWorldProgressionSavedData data, long nowMillis) {
         CachedProfiles compiled = compiledProfiles();
         if (compiled.randomPeriodicProfiles().isEmpty()) {
             return;
         }
 
         InvasionContextSnapshot activeContext = contextSnapshot(level, nowMillis, false);
-        List<CompiledProfile> eligible = new ArrayList<>();
+        record Candidate(ServerLevel dimension, CompiledProfile profile) {}
+        List<Candidate> eligible = new ArrayList<>();
+        List<ServerLevel> occupied = new ArrayList<>();
+        for (ServerLevel candidate : level.getServer().getAllLevels()) {
+            if (!candidate.players().isEmpty()) occupied.add(candidate);
+        }
+        occupied.sort(Comparator.comparing(candidate -> candidate.dimension().identifier()));
+        if (occupied.isEmpty()) return;
+        Map<ServerPlayer, Set<Identifier>> stageSnapshots = new java.util.HashMap<>();
         for (CompiledProfile profile : compiled.randomPeriodicProfiles()) {
-            Optional<ServerLevel> contextLevel = schedulerContextLevel(level, profile);
-            if (contextLevel.isEmpty()) {
-                continue;
-            }
-            ServerLevel candidateLevel = contextLevel.get();
-            InvasionMatchContext matchContext = buildMatchContext(
-                    candidateLevel,
-                    candidateLevel.dimension().location(),
-                    candidateLevel.getSharedSpawnPos(),
-                    activeContext,
-                    nowMillis);
-            ProfileEligibility eligibility = evaluateProfileEligibility(
-                    profile,
-                    matchContext,
-                    data,
-                    false,
-                    true);
-            if (eligibility.eligible()) {
-                eligible.add(profile);
+            for (ServerLevel candidate : occupied) {
+                Identifier dimension = candidate.dimension().identifier();
+                if (!profile.dimensions().isEmpty() && !profile.dimensions().contains(dimension)) continue;
+                Optional<Set<Identifier>> stages = eligibleStages(candidate, profile, stageSnapshots);
+                if (stages.isEmpty()) continue;
+                // One roll per profile, independent of party size or number of occupied dimensions.
+                InvasionMatchContext context = buildMatchContext(candidate, dimension,
+                        candidate.getRespawnData().pos(), activeContext, nowMillis, stages.get());
+                ProfileEligibility decision = evaluateProfileEligibility(profile, context, data, false, true);
+                if (decision.eligible()) {
+                    eligible.add(new Candidate(candidate, profile));
+                    break;
+                }
+                // A different dimension can satisfy a biome or dimension gate. Never reroll a failed chance.
+                if (decision.rejectionReasons().stream().anyMatch(reason -> reason.startsWith("random_chance_failed"))) break;
             }
         }
         if (eligible.isEmpty()) {
@@ -127,20 +138,21 @@ public final class WorldAwakenedInvasionService {
 
         InvasionMatchContext matchContext = buildMatchContext(
                 level,
-                level.dimension().location(),
-                level.getSharedSpawnPos(),
+                level.dimension().identifier(),
+                level.getRespawnData().pos(),
                 activeContext,
                 nowMillis);
         long seed = deterministicSeed(matchContext, "scheduler_select", -1, null);
         int selectedIndex = Math.floorMod((int) new SplittableRandom(seed).nextLong(), eligible.size());
-        activateProfile(level, eligible.get(selectedIndex), nowMillis, "scheduler_random_periodic");
+        Candidate selected = eligible.get(selectedIndex);
+        activateProfile(selected.dimension(), selected.profile(), nowMillis, "scheduler_random_periodic");
     }
 
     public InvasionContextSnapshot contextSnapshot(ServerLevel level) {
         return contextSnapshot(level, System.currentTimeMillis(), true);
     }
 
-    public InvasionStartResult startInvasionFromCommand(ServerLevel level, ResourceLocation profileId) {
+    public InvasionStartResult startInvasionFromCommand(ServerLevel level, Identifier profileId) {
         long nowMillis = System.currentTimeMillis();
         String traceId = nextTraceId();
         if (!WorldAwakenedFeatureGates.modEnabled() || !WorldAwakenedFeatureGates.pressureEventsEnabled()) {
@@ -161,7 +173,7 @@ public final class WorldAwakenedInvasionService {
             return InvasionStartResult.rejected(
                     traceId,
                     WorldAwakenedDiagnosticCodes.DEBUG_INVASION_STATE_INVALID,
-                    "already_active:" + activeContext.profileId().map(ResourceLocation::toString).orElse("<unknown>"));
+                    "already_active:" + activeContext.profileId().map(Identifier::toString).orElse("<unknown>"));
         }
 
         CompiledProfile profile = compiledProfiles().profilesById().get(profileId);
@@ -175,10 +187,10 @@ public final class WorldAwakenedInvasionService {
         WorldAwakenedWorldProgressionSavedData data = WorldAwakenedWorldProgressionSavedData.get(level);
         InvasionMatchContext matchContext = buildMatchContext(
                 level,
-                level.dimension().location(),
-                level.getSharedSpawnPos(),
+                level.dimension().identifier(),
+                level.getRespawnData().pos(),
                 activeContext,
-                nowMillis);
+                nowMillis, eligibleStages(level, profile, new java.util.HashMap<>()).orElseGet(() -> stageService.getActiveStages(level)));
         ProfileEligibility eligibility = evaluateProfileEligibility(
                 profile,
                 matchContext,
@@ -213,8 +225,8 @@ public final class WorldAwakenedInvasionService {
 
     public InvasionEvaluateResult debugEvaluateProfile(
             ServerLevel level,
-            ResourceLocation profileId,
-            ResourceLocation dimensionId,
+            Identifier profileId,
+            Identifier dimensionId,
             BlockPos position) {
         long nowMillis = System.currentTimeMillis();
         String traceId = nextTraceId();
@@ -230,7 +242,8 @@ public final class WorldAwakenedInvasionService {
                     "profile_not_found:" + profileId);
         }
 
-        InvasionMatchContext matchContext = buildMatchContext(level, dimensionId, position, activeContext, nowMillis);
+        InvasionMatchContext matchContext = buildMatchContext(level, dimensionId, position, activeContext, nowMillis,
+                eligibleStages(level, profile, new java.util.HashMap<>()).orElseGet(() -> stageService.getActiveStages(level)));
         WorldAwakenedWorldProgressionSavedData data = WorldAwakenedWorldProgressionSavedData.get(level);
         ProfileEligibility eligibility = evaluateProfileEligibility(
                 profile,
@@ -259,6 +272,7 @@ public final class WorldAwakenedInvasionService {
         long endsAt = warningUntil + (Math.max(0L, durationSeconds) * 1000L);
         long instanceId = data.nextInvasionInstanceId();
 
+        data.setActiveInvasionDimension(level.dimension().identifier().toString());
         data.setActiveInvasionProfileId(profile.id().toString());
         data.setActiveInvasionDisplayName(profile.displayNamePlain());
         data.activeInvasionTags().clear();
@@ -270,22 +284,8 @@ public final class WorldAwakenedInvasionService {
         data.setActiveInvasionDurationSeconds(durationSeconds);
         data.setActiveInvasionWarningSeconds(warningSeconds);
         data.setActiveInvasionPressureModifier(profile.pressureModifier());
-        data.setActiveInvasionRewardProfileId(profile.rewardProfile().map(ResourceLocation::toString).orElse(""));
+        data.setActiveInvasionRewardProfileId(profile.rewardProfile().map(Identifier::toString).orElse(""));
         data.markDirty();
-
-        String dimensions = profile.dimensions().isEmpty()
-                ? level.dimension().location().toString()
-                : profile.dimensions().stream()
-                        .map(ResourceLocation::toString)
-                        .sorted()
-                        .collect(java.util.stream.Collectors.joining(", "));
-        level.getServer().getPlayerList().broadcastSystemMessage(
-                Component.translatable(
-                        "message.worldawakened.invasion.warning",
-                        profile.displayNamePlain(),
-                        dimensions,
-                        warningSeconds),
-                false);
 
         WorldAwakenedLog.info(
                 LOGGER,
@@ -315,7 +315,7 @@ public final class WorldAwakenedInvasionService {
             long nowMillis,
             String reason) {
         WorldAwakenedWorldProgressionSavedData data = WorldAwakenedWorldProgressionSavedData.get(level);
-        ResourceLocation activeProfileId = parseResourceLocationOptional(data.activeInvasionProfileId()).orElse(null);
+        Identifier activeProfileId = parseIdentifierOptional(data.activeInvasionProfileId()).orElse(null);
         int profileCooldownSeconds = 0;
         if (activeProfileId != null) {
             CompiledProfile profile = compiledProfiles().profilesById().get(activeProfileId);
@@ -332,16 +332,9 @@ public final class WorldAwakenedInvasionService {
 
         long globalCooldownMillis = scaleCooldownMillis(
                 Math.max(0L, WorldAwakenedCommonConfig.GLOBAL_COOLDOWN_MINUTES.get()) * 60_000L);
-        String endedName = data.activeInvasionDisplayName().isBlank()
-                ? (activeProfileId == null ? "Invasion" : activeProfileId.toString())
-                : data.activeInvasionDisplayName();
         data.setInvasionGlobalCooldownUntilMillis(nowMillis + globalCooldownMillis);
         data.clearActiveInvasionState();
         data.markDirty();
-        level.getServer().getPlayerList().broadcastSystemMessage(
-                Component.translatable("message.worldawakened.invasion.ended", endedName),
-                false);
-
         WorldAwakenedLog.info(
                 LOGGER,
                 WorldAwakenedLogCategory.PIPELINE,
@@ -365,11 +358,11 @@ public final class WorldAwakenedInvasionService {
                     Math.max(0L, data.invasionGlobalCooldownUntilMillis() - nowMillis));
         }
 
-        Optional<ResourceLocation> profileId = parseResourceLocationOptional(data.activeInvasionProfileId());
+        Optional<Identifier> profileId = parseIdentifierOptional(data.activeInvasionProfileId());
         boolean warningActive = nowMillis < data.activeInvasionWarningUntilMillis();
         long remainingSeconds = Math.max(0L, (data.activeInvasionEndsAtMillis() - nowMillis) / 1000L);
         double pressureModifier = warningActive ? 1.0D : data.activeInvasionPressureModifier();
-        Optional<ResourceLocation> rewardProfile = parseResourceLocationOptional(data.activeInvasionRewardProfileId());
+        Optional<Identifier> rewardProfile = parseIdentifierOptional(data.activeInvasionRewardProfileId());
         long profileCooldownRemainingMillis = profileId
                 .map(id -> Math.max(0L, data.invasionCooldownTrackers().getOrDefault(id.toString(), 0L) - nowMillis))
                 .orElse(0L);
@@ -378,7 +371,7 @@ public final class WorldAwakenedInvasionService {
                 true,
                 profileId,
                 data.activeInvasionDisplayName().isBlank()
-                        ? profileId.map(ResourceLocation::toString).orElse("<unknown>")
+                        ? profileId.map(Identifier::toString).orElse("<unknown>")
                         : data.activeInvasionDisplayName(),
                 Set.copyOf(data.activeInvasionTags()),
                 data.activeInvasionInstanceId(),
@@ -395,8 +388,8 @@ public final class WorldAwakenedInvasionService {
             ServerLevel level,
             InvasionMatchContext baseContext,
             CompiledProfile profile) {
-        List<ResourceLocation> newlyEligible = new ArrayList<>();
-        List<ResourceLocation> alreadyEligible = new ArrayList<>();
+        List<Identifier> newlyEligible = new ArrayList<>();
+        List<Identifier> alreadyEligible = new ArrayList<>();
         List<PoolDecision> rejected = new ArrayList<>();
 
         InvasionMatchContext activeContext = baseContext.withInvasion(
@@ -440,8 +433,8 @@ public final class WorldAwakenedInvasionService {
             }
         }
 
-        newlyEligible.sort(Comparator.comparing(ResourceLocation::toString));
-        alreadyEligible.sort(Comparator.comparing(ResourceLocation::toString));
+        newlyEligible.sort(Comparator.comparing(Identifier::toString));
+        alreadyEligible.sort(Comparator.comparing(Identifier::toString));
         rejected.sort(Comparator.comparing(decision -> decision.poolId().toString()));
         return new InvasionPoolSummary(
                 List.copyOf(newlyEligible),
@@ -463,7 +456,7 @@ public final class WorldAwakenedInvasionService {
                 return Optional.of("biome_rejected");
             }
         }
-        if (!stageFilter.matches(context.worldStageSnapshot(), context.stageRegistry())) {
+        if (!stageFilter.matches(context.stageSnapshot(), context.stageRegistry())) {
             return Optional.of("stage_filters_rejected");
         }
         for (CompiledCondition condition : conditions) {
@@ -479,7 +472,7 @@ public final class WorldAwakenedInvasionService {
             CompiledProfile profile,
             InvasionMatchContext context,
             WorldAwakenedWorldProgressionSavedData data,
-            boolean bypassCooldown,
+            boolean forcedStart,
             boolean requireSchedulerMode) {
         List<String> rejections = new ArrayList<>();
         long nowMillis = context.nowMillis();
@@ -500,11 +493,11 @@ public final class WorldAwakenedInvasionService {
                 rejections.add("biome_not_allowed:" + context.biomeId().get());
             }
         }
-        if (!profile.stageFilter().matches(context.worldStageSnapshot(), context.stageRegistry())) {
+        if (!profile.stageFilter().matches(context.stageSnapshot(), context.stageRegistry())) {
             rejections.add("stage_filters_rejected");
         }
 
-        if (!bypassCooldown) {
+        if (!forcedStart) {
             long globalCooldownRemaining = Math.max(0L, data.invasionGlobalCooldownUntilMillis() - nowMillis);
             if (globalCooldownRemaining > 0L) {
                 rejections.add("global_cooldown_active_millis:" + globalCooldownRemaining);
@@ -517,10 +510,22 @@ public final class WorldAwakenedInvasionService {
         }
 
         for (CompiledCondition condition : profile.conditions()) {
+            if (condition.kind() == ConditionKind.RANDOM_CHANCE) continue;
             Optional<String> conditionFailure = conditionFailure(condition, context, profile.id(), "profile_condition");
             if (conditionFailure.isPresent()) {
                 rejections.add(conditionFailure.get());
                 break;
+            }
+        }
+
+        if (!forcedStart && rejections.isEmpty()) {
+            for (CompiledCondition condition : profile.conditions()) {
+                if (condition.kind() != ConditionKind.RANDOM_CHANCE) continue;
+                var reason = conditionFailure(condition, context, profile.id(), "profile_condition");
+                if (reason.isPresent()) {
+                    rejections.add(reason.get());
+                    break;
+                }
             }
         }
 
@@ -542,16 +547,16 @@ public final class WorldAwakenedInvasionService {
     private Optional<String> conditionFailure(
             CompiledCondition condition,
             InvasionMatchContext context,
-            ResourceLocation ownerId,
+            Identifier ownerId,
             String channel) {
         return switch (condition.kind()) {
             case STAGE_UNLOCKED -> condition.resourceRef()
-                    .map(stageId -> containsStage(context.worldStageSnapshot(), context.stageRegistry(), stageId)
+                    .map(stageId -> containsStage(context.stageSnapshot(), context.stageRegistry(), stageId)
                             ? Optional.<String>empty()
                             : Optional.of("stage_unlocked_failed:" + stageId))
                     .orElseGet(() -> Optional.of("stage_unlocked_missing_ref"));
             case STAGE_LOCKED -> condition.resourceRef()
-                    .map(stageId -> !containsStage(context.worldStageSnapshot(), context.stageRegistry(), stageId)
+                    .map(stageId -> !containsStage(context.stageSnapshot(), context.stageRegistry(), stageId)
                             ? Optional.<String>empty()
                             : Optional.of("stage_locked_failed:" + stageId))
                     .orElseGet(() -> Optional.of("stage_locked_missing_ref"));
@@ -565,6 +570,9 @@ public final class WorldAwakenedInvasionService {
                             ? Optional.<String>empty()
                             : Optional.of("biome_mismatch"))
                     .orElseGet(() -> Optional.of("current_biome_missing_ref"));
+            case TIME_OF_DAY_RANGE -> TimeWindow.contains(context.timeOfDay(),
+                    (int) condition.min().orElse(0), (int) condition.max().orElse(23999))
+                    ? Optional.empty() : Optional.of("time_of_day_outside_range");
             case WORLD_DAY_GTE -> {
                 if (context.worldDay().isEmpty()) {
                     yield Optional.of("world_day_unavailable");
@@ -613,7 +621,7 @@ public final class WorldAwakenedInvasionService {
             case RANDOM_CHANCE -> {
                 double chance = condition.value().orElse(1.0D);
                 double roll = deterministicRoll(context, channel, condition.conditionIndex(), ownerId);
-                yield roll <= chance
+                yield roll < chance
                         ? Optional.empty()
                         : Optional.of("random_chance_failed:roll=" + roll + " threshold=" + chance);
             }
@@ -654,37 +662,42 @@ public final class WorldAwakenedInvasionService {
     }
     private InvasionMatchContext buildMatchContext(
             ServerLevel level,
-            ResourceLocation dimensionId,
+            Identifier dimensionId,
             BlockPos position,
             InvasionContextSnapshot activeContext,
             long nowMillis) {
-        Optional<ResourceLocation> biomeId = resolveBiome(level, position);
+        return buildMatchContext(level, dimensionId, position, activeContext, nowMillis, stageService.getActiveStages(level));
+    }
+
+    private InvasionMatchContext buildMatchContext(ServerLevel level, Identifier dimensionId, BlockPos position,
+            InvasionContextSnapshot activeContext, long nowMillis, Set<Identifier> stages) {
+        Optional<Identifier> biomeId = resolveBiome(level, position);
         OptionalDouble distanceFromSpawn = nearestPlayerDistanceFromSpawn(level);
-        Set<ResourceLocation> worldStages = stageService.getUnlockedStages(level);
         return new InvasionMatchContext(
                 dimensionId,
                 biomeId,
-                Set.copyOf(worldStages),
+                Set.copyOf(stages),
                 stageService.stageRegistry(),
-                OptionalLong.of(Math.max(0L, level.getDayTime() / 24000L)),
+                OptionalLong.of(Math.max(0L, level.getOverworldClockTime() / 24000L)),
                 distanceFromSpawn,
                 level.getServer() == null ? 0 : level.getServer().getPlayerCount(),
                 activeContext.invasionActive(),
                 activeContext.profileId(),
                 activeContext.tags(),
-                loadedMods(),
+                LoadedMods.IDS,
                 configToggles(),
                 nowMillis,
-                level.getGameTime());
+                level.getGameTime(), Math.floorMod(level.getOverworldClockTime(), 24000));
     }
 
     private static OptionalDouble nearestPlayerDistanceFromSpawn(ServerLevel level) {
         if (level.getServer() == null || level.getServer().getPlayerList() == null) {
             return OptionalDouble.empty();
         }
-        BlockPos spawn = level.getSharedSpawnPos();
+        BlockPos spawn = level.getRespawnData().pos();
         double nearest = Double.MAX_VALUE;
-        for (ServerPlayer player : level.getServer().getPlayerList().getPlayers()) {
+        for (ServerPlayer player : level.players()) {
+            if (!player.isAlive() || player.isSpectator()) continue;
             double distance = player.position().distanceTo(net.minecraft.world.phys.Vec3.atCenterOf(spawn));
             if (distance < nearest) {
                 nearest = distance;
@@ -703,9 +716,9 @@ public final class WorldAwakenedInvasionService {
             return cached;
         }
 
-        Map<ResourceLocation, CompiledProfile> byId = new LinkedHashMap<>();
+        Map<Identifier, CompiledProfile> byId = new LinkedHashMap<>();
         List<CompiledProfile> randomPeriodic = new ArrayList<>();
-        List<ResourceLocation> orderedIds = new ArrayList<>();
+        List<Identifier> orderedIds = new ArrayList<>();
         for (InvasionProfileDefinition definition : snapshot.data().invasionProfiles().values()) {
             if (!definition.enabled()) {
                 continue;
@@ -718,7 +731,7 @@ public final class WorldAwakenedInvasionService {
             }
         }
 
-        orderedIds.sort(Comparator.comparing(ResourceLocation::toString));
+        orderedIds.sort(Comparator.comparing(Identifier::toString));
         randomPeriodic.sort(Comparator.comparing(profile -> profile.id().toString()));
         CachedProfiles refreshed = new CachedProfiles(
                 snapshot.generation(),
@@ -778,7 +791,7 @@ public final class WorldAwakenedInvasionService {
         if (!isNodeEnabled(object)) {
             return Optional.empty();
         }
-        Optional<ResourceLocation> typeOpt = readResourceLocation(object, "type");
+        Optional<Identifier> typeOpt = readIdentifier(object, "type");
         if (typeOpt.isEmpty()) {
             return Optional.empty();
         }
@@ -789,6 +802,7 @@ public final class WorldAwakenedInvasionService {
             case "stage_locked" -> ConditionKind.STAGE_LOCKED;
             case "current_dimension" -> ConditionKind.CURRENT_DIMENSION;
             case "current_biome" -> ConditionKind.CURRENT_BIOME;
+            case "time_of_day_range" -> ConditionKind.TIME_OF_DAY_RANGE;
             case "world_day_gte" -> ConditionKind.WORLD_DAY_GTE;
             case "player_distance_from_spawn" -> ConditionKind.PLAYER_DISTANCE_FROM_SPAWN;
             case "player_count_online" -> ConditionKind.PLAYER_COUNT_ONLINE;
@@ -800,11 +814,11 @@ public final class WorldAwakenedInvasionService {
             case "invasion_tag" -> ConditionKind.INVASION_TAG;
             default -> ConditionKind.UNSUPPORTED;
         };
-        Optional<ResourceLocation> resourceRef = switch (kind) {
-            case STAGE_UNLOCKED, STAGE_LOCKED -> readResourceLocation(parameters, "stage");
-            case CURRENT_DIMENSION -> readResourceLocation(parameters, "dimension");
-            case CURRENT_BIOME -> readResourceLocation(parameters, "biome");
-            case INVASION_ACTIVE -> readResourceLocation(parameters, "profile_id", "profile");
+        Optional<Identifier> resourceRef = switch (kind) {
+            case STAGE_UNLOCKED, STAGE_LOCKED -> readIdentifier(parameters, "stage");
+            case CURRENT_DIMENSION -> readIdentifier(parameters, "dimension");
+            case CURRENT_BIOME -> readIdentifier(parameters, "biome");
+            case INVASION_ACTIVE -> readIdentifier(parameters, "profile_id", "profile");
             default -> Optional.empty();
         };
         Optional<String> text = switch (kind) {
@@ -819,11 +833,11 @@ public final class WorldAwakenedInvasionService {
             default -> OptionalDouble.empty();
         };
         OptionalDouble min = switch (kind) {
-            case PLAYER_DISTANCE_FROM_SPAWN, PLAYER_COUNT_ONLINE -> readDouble(parameters, "min");
+            case TIME_OF_DAY_RANGE, PLAYER_DISTANCE_FROM_SPAWN, PLAYER_COUNT_ONLINE -> readDouble(parameters, "min");
             default -> OptionalDouble.empty();
         };
         OptionalDouble max = switch (kind) {
-            case PLAYER_DISTANCE_FROM_SPAWN, PLAYER_COUNT_ONLINE -> readDouble(parameters, "max");
+            case TIME_OF_DAY_RANGE, PLAYER_DISTANCE_FROM_SPAWN, PLAYER_COUNT_ONLINE -> readDouble(parameters, "max");
             default -> OptionalDouble.empty();
         };
         Set<Integer> intValues = kind == ConditionKind.MOON_PHASE ? parseMoonPhases(parameters) : Set.of();
@@ -840,19 +854,19 @@ public final class WorldAwakenedInvasionService {
     }
 
     private static boolean containsStage(
-            Set<ResourceLocation> activeStages,
+            Set<Identifier> activeStages,
             WorldAwakenedStageRegistry stageRegistry,
-            ResourceLocation requestedId) {
-        Optional<ResourceLocation> canonical = stageRegistry.resolveCanonicalId(requestedId);
+            Identifier requestedId) {
+        Optional<Identifier> canonical = stageRegistry.resolveCanonicalId(requestedId);
         return activeStages.contains(canonical.orElse(requestedId));
     }
 
-    private static Optional<ResourceLocation> resolveBiome(ServerLevel level, BlockPos position) {
+    private static Optional<Identifier> resolveBiome(ServerLevel level, BlockPos position) {
         Optional<ResourceKey<Biome>> key = level.getBiome(position).unwrapKey();
-        return key.map(ResourceKey::location);
+        return key.map(ResourceKey::identifier);
     }
 
-    private static String displayNamePlain(JsonElement displayName, ResourceLocation fallbackId) {
+    private static String displayNamePlain(JsonElement displayName, Identifier fallbackId) {
         if (displayName == null || displayName.isJsonNull()) {
             return fallbackId.toString();
         }
@@ -863,7 +877,10 @@ public final class WorldAwakenedInvasionService {
             }
             return fallbackId.toString();
         }
-        return displayName.toString();
+        if (displayName.isJsonObject()) {
+            return readString(displayName.getAsJsonObject(), "translate", "text").orElse(fallbackId.toString());
+        }
+        return fallbackId.toString();
     }
 
     private static Map<String, Boolean> configToggles() {
@@ -874,12 +891,6 @@ public final class WorldAwakenedInvasionService {
         toggles.put("invasions.enable_invasions", WorldAwakenedFeatureGates.pressureEventsEnabled());
         toggles.put("compat.apotheosis.enabled", WorldAwakenedCommonConfig.APOTHEOSIS_ENABLED.get());
         return Map.copyOf(toggles);
-    }
-
-    private static Set<String> loadedMods() {
-        LinkedHashSet<String> mods = new LinkedHashSet<>();
-        ModList.get().getMods().forEach(modInfo -> mods.add(modInfo.getModId().toLowerCase(Locale.ROOT)));
-        return Set.copyOf(mods);
     }
 
     static long scaleCooldownMillis(long baseCooldownMillis) {
@@ -894,7 +905,7 @@ public final class WorldAwakenedInvasionService {
             InvasionMatchContext context,
             String channel,
             int extraIndex,
-            ResourceLocation ownerId) {
+            Identifier ownerId) {
         long seed = 0x9E3779B97F4A7C15L;
         seed = mix(seed, context.dimensionId().toString());
         seed = mix(seed, context.gameTime());
@@ -911,7 +922,7 @@ public final class WorldAwakenedInvasionService {
             InvasionMatchContext context,
             String channel,
             int extraIndex,
-            ResourceLocation ownerId) {
+            Identifier ownerId) {
         return new SplittableRandom(deterministicSeed(context, channel, extraIndex, ownerId)).nextDouble();
     }
 
@@ -937,12 +948,12 @@ public final class WorldAwakenedInvasionService {
         return result;
     }
 
-    private static Optional<ResourceLocation> readResourceLocation(JsonObject object, String... keys) {
+    private static Optional<Identifier> readIdentifier(JsonObject object, String... keys) {
         for (String key : keys) {
             if (!object.has(key) || !object.get(key).isJsonPrimitive()) {
                 continue;
             }
-            ResourceLocation parsed = parseResourceLocationRaw(object.get(key).getAsString());
+            Identifier parsed = parseIdentifierRaw(object.get(key).getAsString());
             if (parsed != null) {
                 return Optional.of(parsed);
             }
@@ -1032,48 +1043,82 @@ public final class WorldAwakenedInvasionService {
         return !enabled.isJsonPrimitive() || !enabled.getAsJsonPrimitive().isBoolean() || enabled.getAsBoolean();
     }
 
-    private static ResourceLocation parseResourceLocationRaw(String raw) {
+    private static Identifier parseIdentifierRaw(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
-        ResourceLocation parsed = ResourceLocation.tryParse(raw);
+        Identifier parsed = Identifier.tryParse(raw);
         if (parsed != null) {
             return parsed;
         }
         if (!raw.contains(":")) {
-            return ResourceLocation.tryParse("worldawakened:" + raw);
+            return Identifier.tryParse("worldawakened:" + raw);
         }
         return null;
     }
 
-    private static Optional<ResourceLocation> parseResourceLocationOptional(String raw) {
-        return Optional.ofNullable(parseResourceLocationRaw(raw));
+    private static Optional<Identifier> parseIdentifierOptional(String raw) {
+        return Optional.ofNullable(parseIdentifierRaw(raw));
     }
 
     private static boolean isSchedulerLevel(ServerLevel level) {
         return level.getServer() != null && level.getServer().overworld() == level;
     }
 
-    private static Optional<ServerLevel> schedulerContextLevel(ServerLevel schedulerLevel, CompiledProfile profile) {
-        if (schedulerLevel.getServer() == null) {
-            return Optional.empty();
-        }
-        if (profile.dimensions().isEmpty()) {
-            return schedulerLevel.players().isEmpty() ? Optional.empty() : Optional.of(schedulerLevel);
-        }
-        for (ResourceLocation dimensionId : profile.dimensions()) {
-            ResourceKey<net.minecraft.world.level.Level> dimensionKey = ResourceKey.create(Registries.DIMENSION, dimensionId);
-            ServerLevel candidate = schedulerLevel.getServer().getLevel(dimensionKey);
-            if (candidate != null && !candidate.players().isEmpty()) {
-                return Optional.of(candidate);
-            }
+    private Optional<Set<Identifier>> eligibleStages(ServerLevel level, CompiledProfile profile,
+            Map<ServerPlayer, Set<Identifier>> snapshots) {
+        for (ServerPlayer player : level.players()) {
+            if (!player.isAlive() || player.isSpectator()) continue;
+            Set<Identifier> stages = snapshots.computeIfAbsent(player, key -> stageService.getActiveStages(level, key));
+            if (matchesProgress(profile, stages)) return Optional.of(stages);
         }
         return Optional.empty();
     }
 
+    private boolean matchesProgress(CompiledProfile profile, Set<Identifier> stages) {
+        WorldAwakenedStageRegistry registry = stageService.stageRegistry();
+        if (!profile.stageFilter().matches(stages, registry)) return false;
+        for (CompiledCondition condition : profile.conditions()) {
+            if (condition.kind() != ConditionKind.STAGE_UNLOCKED && condition.kind() != ConditionKind.STAGE_LOCKED) continue;
+            if (condition.resourceRef().isEmpty() || containsStage(stages, registry, condition.resourceRef().get())
+                    != (condition.kind() == ConditionKind.STAGE_UNLOCKED)) return false;
+        }
+        return true;
+    }
+
+    /** Public lifecycle for an individual participant. Warning is visible here, never in gameplayContext. */
+    public InvasionContextSnapshot playerContext(ServerLevel level, ServerPlayer player) {
+        return participantContext(level, player, true);
+    }
+
+    public InvasionContextSnapshot gameplayContext(ServerLevel level, ServerPlayer player) {
+        return participantContext(level, player, false);
+    }
+
+    private InvasionContextSnapshot participantContext(ServerLevel level, ServerPlayer player, boolean includeWarning) {
+        WorldAwakenedWorldProgressionSavedData data = WorldAwakenedWorldProgressionSavedData.get(level);
+        long now = System.currentTimeMillis();
+        if (!data.invasionActive() || now >= data.activeInvasionEndsAtMillis()
+                || (!includeWarning && now < data.activeInvasionWarningUntilMillis())
+                || !level.dimension().identifier().toString().equals(data.activeInvasionDimension())
+                || !WorldAwakenedFeatureGates.modEnabled() || !WorldAwakenedFeatureGates.pressureEventsEnabled()
+                || (player == null && WorldAwakenedConfigService.settings().progressionMode()
+                        == net.sprocketgames.worldawakened.progression.WorldAwakenedProgressionMode.PER_PLAYER)
+                || (player != null && (player.level() != level || player.isSpectator()))) {
+            return INACTIVE;
+        }
+        Identifier id = Identifier.tryParse(data.activeInvasionProfileId());
+        CompiledProfile profile = id == null ? null : compiledProfiles().profilesById().get(id);
+        if (profile == null || (!profile.dimensions().isEmpty() && !profile.dimensions().contains(level.dimension().identifier()))
+                || !matchesProgress(profile, stageService.getActiveStages(level, player))) return INACTIVE;
+        return contextSnapshot(level, now, false);
+    }
+
+    private static final InvasionContextSnapshot INACTIVE = InvasionContextSnapshot.inactive(0);
+
     public record InvasionContextSnapshot(
             boolean invasionActive,
-            Optional<ResourceLocation> profileId,
+            Optional<Identifier> profileId,
             String displayName,
             Set<String> tags,
             long instanceId,
@@ -1081,7 +1126,7 @@ public final class WorldAwakenedInvasionService {
             boolean warningActive,
             long remainingDurationSeconds,
             double pressureModifier,
-            Optional<ResourceLocation> rewardProfile,
+            Optional<Identifier> rewardProfile,
             long globalCooldownRemainingMillis,
             long profileCooldownRemainingMillis) {
         static InvasionContextSnapshot inactive(long globalCooldownRemainingMillis) {
@@ -1133,7 +1178,7 @@ public final class WorldAwakenedInvasionService {
 
     public record InvasionEvaluateResult(
             String traceId,
-            ResourceLocation profileId,
+            Identifier profileId,
             boolean profileFound,
             InvasionContextSnapshot activeContext,
             Optional<ProfileEligibility> eligibility,
@@ -1142,7 +1187,7 @@ public final class WorldAwakenedInvasionService {
             String detail) {
         static InvasionEvaluateResult missingProfile(
                 String traceId,
-                ResourceLocation profileId,
+                Identifier profileId,
                 InvasionContextSnapshot activeContext,
                 String code,
                 String detail) {
@@ -1159,7 +1204,7 @@ public final class WorldAwakenedInvasionService {
 
         static InvasionEvaluateResult evaluated(
                 String traceId,
-                ResourceLocation profileId,
+                Identifier profileId,
                 InvasionContextSnapshot activeContext,
                 ProfileEligibility eligibility,
                 InvasionPoolSummary poolSummary) {
@@ -1177,7 +1222,7 @@ public final class WorldAwakenedInvasionService {
 
     public record ProfileEligibility(
             boolean eligible,
-            ResourceLocation profileId,
+            Identifier profileId,
             InvasionTriggerMode triggerMode,
             int minPlayers,
             int onlinePlayers,
@@ -1187,45 +1232,45 @@ public final class WorldAwakenedInvasionService {
     }
 
     public record InvasionPoolSummary(
-            List<ResourceLocation> newlyEligiblePools,
-            List<ResourceLocation> alreadyEligiblePools,
+            List<Identifier> newlyEligiblePools,
+            List<Identifier> alreadyEligiblePools,
             List<PoolDecision> rejectedPools) {
     }
 
     public record PoolDecision(
-            ResourceLocation poolId,
+            Identifier poolId,
             boolean eligible,
             String detail) {
     }
 
     private record CachedProfiles(
             long generation,
-            Map<ResourceLocation, CompiledProfile> profilesById,
+            Map<Identifier, CompiledProfile> profilesById,
             List<CompiledProfile> randomPeriodicProfiles,
-            List<ResourceLocation> orderedIds) {
+            List<Identifier> orderedIds) {
     }
 
     private record CompiledProfile(
-            ResourceLocation id,
+            Identifier id,
             String displayNamePlain,
             InvasionTriggerMode triggerMode,
             List<CompiledCondition> conditions,
             StageFilter stageFilter,
-            Set<ResourceLocation> dimensions,
-            Set<ResourceLocation> biomeFilters,
+            Set<Identifier> dimensions,
+            Set<Identifier> biomeFilters,
             int minPlayers,
             Optional<Integer> cooldownSeconds,
             Optional<Integer> warningSeconds,
             int durationSeconds,
             double pressureModifier,
-            Optional<ResourceLocation> rewardProfile,
+            Optional<Identifier> rewardProfile,
             Set<String> tags) {
     }
 
     private record CompiledCondition(
-            ResourceLocation typeId,
+            Identifier typeId,
             ConditionKind kind,
-            Optional<ResourceLocation> resourceRef,
+            Optional<Identifier> resourceRef,
             Optional<String> text,
             OptionalDouble value,
             OptionalDouble min,
@@ -1239,6 +1284,7 @@ public final class WorldAwakenedInvasionService {
         STAGE_LOCKED,
         CURRENT_DIMENSION,
         CURRENT_BIOME,
+        TIME_OF_DAY_RANGE,
         WORLD_DAY_GTE,
         PLAYER_DISTANCE_FROM_SPAWN,
         PLAYER_COUNT_ONLINE,
@@ -1252,28 +1298,28 @@ public final class WorldAwakenedInvasionService {
     }
 
     private record InvasionMatchContext(
-            ResourceLocation dimensionId,
-            Optional<ResourceLocation> biomeId,
-            Set<ResourceLocation> worldStageSnapshot,
+            Identifier dimensionId,
+            Optional<Identifier> biomeId,
+            Set<Identifier> stageSnapshot,
             WorldAwakenedStageRegistry stageRegistry,
             OptionalLong worldDay,
             OptionalDouble playerDistanceFromSpawn,
             int playerCountOnline,
             boolean invasionActive,
-            Optional<ResourceLocation> invasionProfileId,
+            Optional<Identifier> invasionProfileId,
             Set<String> invasionTags,
             Set<String> loadedMods,
             Map<String, Boolean> configToggles,
             long nowMillis,
-            long gameTime) {
+            long gameTime, int timeOfDay) {
         InvasionMatchContext withInvasion(
                 boolean invasionActive,
-                Optional<ResourceLocation> invasionProfileId,
+                Optional<Identifier> invasionProfileId,
                 Set<String> invasionTags) {
             return new InvasionMatchContext(
                     dimensionId,
                     biomeId,
-                    worldStageSnapshot,
+                    stageSnapshot,
                     stageRegistry,
                     worldDay,
                     playerDistanceFromSpawn,
@@ -1284,19 +1330,19 @@ public final class WorldAwakenedInvasionService {
                     loadedMods,
                     configToggles,
                     nowMillis,
-                    gameTime);
+                    gameTime, timeOfDay);
         }
     }
 
     private static final class StageFilter {
-        private final Set<ResourceLocation> requiredAll;
-        private final Set<ResourceLocation> requiredAny;
-        private final Set<ResourceLocation> excluded;
+        private final Set<Identifier> requiredAll;
+        private final Set<Identifier> requiredAny;
+        private final Set<Identifier> excluded;
 
         private StageFilter(
-                Set<ResourceLocation> requiredAll,
-                Set<ResourceLocation> requiredAny,
-                Set<ResourceLocation> excluded) {
+                Set<Identifier> requiredAll,
+                Set<Identifier> requiredAny,
+                Set<Identifier> excluded) {
             this.requiredAll = requiredAll;
             this.requiredAny = requiredAny;
             this.excluded = excluded;
@@ -1307,11 +1353,11 @@ public final class WorldAwakenedInvasionService {
                 return empty();
             }
             JsonElement element = raw.get();
-            LinkedHashSet<ResourceLocation> requiredAll = new LinkedHashSet<>();
-            LinkedHashSet<ResourceLocation> requiredAny = new LinkedHashSet<>();
-            LinkedHashSet<ResourceLocation> excluded = new LinkedHashSet<>();
+            LinkedHashSet<Identifier> requiredAll = new LinkedHashSet<>();
+            LinkedHashSet<Identifier> requiredAny = new LinkedHashSet<>();
+            LinkedHashSet<Identifier> excluded = new LinkedHashSet<>();
             if (element.isJsonPrimitive()) {
-                ResourceLocation stageId = ResourceLocation.tryParse(element.getAsString());
+                Identifier stageId = Identifier.tryParse(element.getAsString());
                 if (stageId != null) {
                     requiredAll.add(stageId);
                 }
@@ -1320,7 +1366,7 @@ public final class WorldAwakenedInvasionService {
                     if (!child.isJsonPrimitive()) {
                         continue;
                     }
-                    ResourceLocation stageId = ResourceLocation.tryParse(child.getAsString());
+                    Identifier stageId = Identifier.tryParse(child.getAsString());
                     if (stageId != null) {
                         requiredAll.add(stageId);
                     }
@@ -1338,15 +1384,15 @@ public final class WorldAwakenedInvasionService {
             return new StageFilter(Set.of(), Set.of(), Set.of());
         }
 
-        boolean matches(Set<ResourceLocation> activeStages, WorldAwakenedStageRegistry stageRegistry) {
-            for (ResourceLocation requiredStage : requiredAll) {
+        boolean matches(Set<Identifier> activeStages, WorldAwakenedStageRegistry stageRegistry) {
+            for (Identifier requiredStage : requiredAll) {
                 if (!containsStage(activeStages, stageRegistry, requiredStage)) {
                     return false;
                 }
             }
             if (!requiredAny.isEmpty()) {
                 boolean anyMatched = false;
-                for (ResourceLocation stageId : requiredAny) {
+                for (Identifier stageId : requiredAny) {
                     if (containsStage(activeStages, stageRegistry, stageId)) {
                         anyMatched = true;
                         break;
@@ -1356,7 +1402,7 @@ public final class WorldAwakenedInvasionService {
                     return false;
                 }
             }
-            for (ResourceLocation excludedStage : excluded) {
+            for (Identifier excludedStage : excluded) {
                 if (containsStage(activeStages, stageRegistry, excludedStage)) {
                     return false;
                 }
@@ -1364,14 +1410,14 @@ public final class WorldAwakenedInvasionService {
             return true;
         }
 
-        private static void readStageSet(JsonObject object, Set<ResourceLocation> collector, String... keys) {
+        private static void readStageSet(JsonObject object, Set<Identifier> collector, String... keys) {
             for (String key : keys) {
                 if (!object.has(key)) {
                     continue;
                 }
                 JsonElement raw = object.get(key);
                 if (raw.isJsonPrimitive()) {
-                    ResourceLocation parsed = ResourceLocation.tryParse(raw.getAsString());
+                    Identifier parsed = Identifier.tryParse(raw.getAsString());
                     if (parsed != null) {
                         collector.add(parsed);
                     }
@@ -1384,7 +1430,7 @@ public final class WorldAwakenedInvasionService {
                     if (!entry.isJsonPrimitive()) {
                         continue;
                     }
-                    ResourceLocation parsed = ResourceLocation.tryParse(entry.getAsString());
+                    Identifier parsed = Identifier.tryParse(entry.getAsString());
                     if (parsed != null) {
                         collector.add(parsed);
                     }

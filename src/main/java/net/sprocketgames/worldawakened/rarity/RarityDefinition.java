@@ -5,14 +5,14 @@ import com.google.gson.JsonObject;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.codec.WorldAwakenedJsonCodecs;
 import net.sprocketgames.worldawakened.data.definition.WorldAwakenedDataDefinition;
 
 /** A data-defined classification threshold for a resolved effect combination. */
 public record RarityDefinition(
         int schemaVersion,
-        ResourceLocation id,
+        Identifier id,
         boolean enabled,
         JsonElement displayName,
         int minimumPower,
@@ -32,7 +32,7 @@ public record RarityDefinition(
     }
 
     /** Convenience constructor for callers that do not configure an appearance. */
-    public RarityDefinition(int schemaVersion, ResourceLocation id, boolean enabled,
+    public RarityDefinition(int schemaVersion, Identifier id, boolean enabled,
             JsonElement displayName, int minimumPower) {
         this(schemaVersion, id, enabled, displayName, minimumPower, new JsonObject());
     }

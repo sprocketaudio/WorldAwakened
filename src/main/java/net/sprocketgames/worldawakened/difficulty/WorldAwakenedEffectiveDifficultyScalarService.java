@@ -17,7 +17,7 @@ import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.sprocketgames.worldawakened.config.WorldAwakenedCommonConfig;
@@ -415,7 +415,7 @@ public final class WorldAwakenedEffectiveDifficultyScalarService {
     public ScalarBreakdown resolveSpawnPressureScalar(
             ServerLevel level,
             ServerPlayer player,
-            ResourceLocation dimensionId,
+            Identifier dimensionId,
             double baseValue,
             Map<String, Double> integrationScalars,
             double clampMin,
@@ -447,7 +447,7 @@ public final class WorldAwakenedEffectiveDifficultyScalarService {
         return resolveScalar(
                 level,
                 player,
-                level.dimension().location(),
+                level.dimension().identifier(),
                 baseValue,
                 integrationScalars,
                 clampMin,
@@ -460,7 +460,7 @@ public final class WorldAwakenedEffectiveDifficultyScalarService {
     private ScalarBreakdown resolveScalar(
             ServerLevel level,
             ServerPlayer player,
-            ResourceLocation dimensionId,
+            Identifier dimensionId,
             double baseValue,
             Map<String, Double> integrationScalars,
             double clampMin,
@@ -802,7 +802,7 @@ public final class WorldAwakenedEffectiveDifficultyScalarService {
         return clamp(value, min, max);
     }
 
-    private double dimensionBaseline(ResourceLocation dimensionId) {
+    private double dimensionBaseline(Identifier dimensionId) {
         return dimensionBaselines().getOrDefault(dimensionId, 1.0D);
     }
 
@@ -829,7 +829,7 @@ public final class WorldAwakenedEffectiveDifficultyScalarService {
         return Map.copyOf(normalized);
     }
 
-    private Map<ResourceLocation, Double> dimensionBaselines() {
+    private Map<Identifier, Double> dimensionBaselines() {
         List<? extends String> configured = WorldAwakenedCommonConfig.SPAWN_PRESSURE_DIMENSION_BASELINES.get();
         List<String> normalizedConfig = configured == null
                 ? List.of()
@@ -842,7 +842,7 @@ public final class WorldAwakenedEffectiveDifficultyScalarService {
             return cached.baselines();
         }
 
-        Map<ResourceLocation, Double> parsed = new LinkedHashMap<>();
+        Map<Identifier, Double> parsed = new LinkedHashMap<>();
         for (String entry : normalizedConfig) {
             int equalsIndex = entry.indexOf('=');
             if (equalsIndex <= 0 || equalsIndex == entry.length() - 1) {
@@ -856,7 +856,7 @@ public final class WorldAwakenedEffectiveDifficultyScalarService {
             }
             String dimensionPart = entry.substring(0, equalsIndex).trim();
             String valuePart = entry.substring(equalsIndex + 1).trim();
-            ResourceLocation dimensionId = ResourceLocation.tryParse(dimensionPart);
+            Identifier dimensionId = Identifier.tryParse(dimensionPart);
             if (dimensionId == null) {
                 WorldAwakenedLog.warn(
                         LOGGER,
@@ -1250,6 +1250,6 @@ public final class WorldAwakenedEffectiveDifficultyScalarService {
 
     private record DimensionBaselineCache(
             List<String> rawEntries,
-            Map<ResourceLocation, Double> baselines) {
+            Map<Identifier, Double> baselines) {
     }
 }

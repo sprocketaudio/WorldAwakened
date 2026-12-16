@@ -1,0 +1,19 @@
+{
+  "subtitles.digital_ascension.ui.open": "Ascension terminal starts",
+  "subtitles.digital_ascension.ui.reveal": "Reward card scans in",
+  "subtitles.digital_ascension.ui.hover": "Cursor ticks",
+  "subtitles.digital_ascension.ui.select": "Reward selected",
+  "subtitles.digital_ascension.ui.change": "Selection changed",
+  "subtitles.digital_ascension.ui.confirm": "Terminal sends request",
+  "subtitles.digital_ascension.ui.success": "Ascension complete",
+  "digital_ascension.mainframe.available": "Augment Available",
+  "digital_ascension.mainframe.queued": "Augment Queued",
+  "digital_ascension.mainframe.heading": "SELECT AUGMENT",
+  "digital_ascension.mainframe.confirm": "Install Augment",
+  "digital_ascension.mainframe.later": "Decide Later",
+  "digital_ascension.mainframe.complete": "AUGMENT ONLINE",
+  "digital_ascension.mainframe.waiting": "Awaiting authorisation...",
+  "digital_ascension.mainframe.details": "Inspect",
+  "digital_ascension.mainframe.back": "Back",
+  "digital_ascension.mainframe.replay": "Replay [R]"
+}

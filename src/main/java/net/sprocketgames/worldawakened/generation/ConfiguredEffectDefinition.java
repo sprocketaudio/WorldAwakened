@@ -7,7 +7,7 @@ import com.google.gson.JsonObject;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.codec.WorldAwakenedJsonCodecs;
 import net.sprocketgames.worldawakened.data.definition.WorldAwakenedDataDefinition;
 
@@ -17,17 +17,17 @@ import net.sprocketgames.worldawakened.data.definition.WorldAwakenedDataDefiniti
  */
 public record ConfiguredEffectDefinition(
         int schemaVersion,
-        ResourceLocation id,
+        Identifier id,
         boolean enabled,
         WorldAwakenedEffectScope scope,
-        ResourceLocation effectType,
+        Identifier effectType,
         JsonObject parameters,
         int power,
         Optional<String> nameDescriptor,
         Optional<String> description,
         int selectionWeight,
         boolean allowRepeat,
-        List<ResourceLocation> excludes) implements WorldAwakenedDataDefinition {
+        List<Identifier> excludes) implements WorldAwakenedDataDefinition {
     public static final Codec<ConfiguredEffectDefinition> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             Codec.INT.optionalFieldOf("schema_version", 1).forGetter(ConfiguredEffectDefinition::schemaVersion),
             WorldAwakenedJsonCodecs.RESOURCE_LOCATION.fieldOf("id").forGetter(ConfiguredEffectDefinition::id),
@@ -54,18 +54,18 @@ public record ConfiguredEffectDefinition(
 
     /** Convenience constructor retained for authored-effect callers that do not opt into naming. */
     public ConfiguredEffectDefinition(
-            int schemaVersion, ResourceLocation id, boolean enabled, WorldAwakenedEffectScope scope,
-            ResourceLocation effectType, JsonObject parameters, int power, int selectionWeight,
-            boolean allowRepeat, List<ResourceLocation> excludes) {
+            int schemaVersion, Identifier id, boolean enabled, WorldAwakenedEffectScope scope,
+            Identifier effectType, JsonObject parameters, int power, int selectionWeight,
+            boolean allowRepeat, List<Identifier> excludes) {
         this(schemaVersion, id, enabled, scope, effectType, parameters, power, Optional.empty(), Optional.empty(), selectionWeight,
                 allowRepeat, excludes);
     }
 
     /** Convenience constructor for callers that provide a descriptor but no authored description. */
     public ConfiguredEffectDefinition(
-            int schemaVersion, ResourceLocation id, boolean enabled, WorldAwakenedEffectScope scope,
-            ResourceLocation effectType, JsonObject parameters, int power, Optional<String> nameDescriptor,
-            int selectionWeight, boolean allowRepeat, List<ResourceLocation> excludes) {
+            int schemaVersion, Identifier id, boolean enabled, WorldAwakenedEffectScope scope,
+            Identifier effectType, JsonObject parameters, int power, Optional<String> nameDescriptor,
+            int selectionWeight, boolean allowRepeat, List<Identifier> excludes) {
         this(schemaVersion, id, enabled, scope, effectType, parameters, power, nameDescriptor, Optional.empty(),
                 selectionWeight, allowRepeat, excludes);
     }

@@ -3,6 +3,7 @@ package net.sprocketgames.worldawakened.rules.runtime;
 public enum WorldAwakenedRuleActionKind {
     UNLOCK_STAGE,
     LOCK_STAGE,
+    GRANT_NARRATIVE,
     GRANT_ASCENSION_OFFER,
     APPLY_MUTATOR_POOL,
     APPLY_STAT_PROFILE,

@@ -3,7 +3,7 @@
   "id": "worldawakened:defaults/ember_guard",
   "display_name": { "translate": "ascension_reward.worldawakened.defaults.ember_guard" },
   "description": { "translate": "ascension_reward.worldawakened.defaults.ember_guard.desc" },
-  "icon": { "item": "minecraft:blaze_powder" },
+  "icon": { "texture": "worldawakened:textures/gui/ascension/default/icons/ember_guard.png" },
   "enabled": true,
   "components": [
     { "type": "worldawakened:fire_resistance_passive", "parameters": {} }

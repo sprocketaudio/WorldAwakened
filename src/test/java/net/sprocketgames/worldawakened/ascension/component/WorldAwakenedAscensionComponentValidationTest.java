@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 
 import com.google.gson.JsonObject;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.definition.AscensionComponentDefinition;
 import net.sprocketgames.worldawakened.data.definition.AscensionComponentSuppressionPolicy;
 
@@ -39,7 +39,7 @@ class WorldAwakenedAscensionComponentValidationTest {
 
     @Test
     void rejectsIncompatibleComponentConflicts() {
-        ResourceLocation rightType = ResourceLocation.fromNamespaceAndPath("worldawakened", "attack_damage_bonus");
+        Identifier rightType = Identifier.fromNamespaceAndPath("worldawakened", "attack_damage_bonus");
         AscensionComponentDefinition left = component("worldawakened:max_health_bonus", true, params("amount", 4.0D), List.of(), List.of(rightType));
         AscensionComponentDefinition right = component("worldawakened:attack_damage_bonus", true, params("amount", 2.0D), List.of(), List.of());
         WorldAwakenedAscensionComponentValidation.Result result =
@@ -141,8 +141,8 @@ class WorldAwakenedAscensionComponentValidationTest {
             String type,
             boolean enabled,
             JsonObject parameters,
-            List<ResourceLocation> exclusions,
-            List<ResourceLocation> conflictsWith) {
+            List<Identifier> exclusions,
+            List<Identifier> conflictsWith) {
         return component(
                 type,
                 enabled,
@@ -158,13 +158,13 @@ class WorldAwakenedAscensionComponentValidationTest {
             String type,
             boolean enabled,
             JsonObject parameters,
-            List<ResourceLocation> exclusions,
-            List<ResourceLocation> conflictsWith,
+            List<Identifier> exclusions,
+            List<Identifier> conflictsWith,
             boolean suppressibleIndividually,
             Optional<String> suppressionGroup,
             AscensionComponentSuppressionPolicy suppressionPolicy) {
         return new AscensionComponentDefinition(
-                ResourceLocation.parse(type),
+                Identifier.parse(type),
                 enabled,
                 0,
                 parameters,

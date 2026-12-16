@@ -3,7 +3,7 @@
 Documentation index, read-order contract, and cross-update policy for all repository markdown docs.
 
 - Document status: Active governance index
-- Last updated: 2026-10-19
+- Last updated: 2026-12-15
 - Scope: Required documentation intake, cross-references, and currency rules
 
 ---
@@ -33,6 +33,8 @@ Use three levels of intake. Read the smallest set that can safely govern the req
 
 | Change area | Read before implementation |
 |---|---|
+| Ascension presentation, theme packs and preview | [ASCENSION_THEMES.md](ASCENSION_THEMES.md), [SPECIFICATION.md](SPECIFICATION.md) section 5A, [DATAPACK_AUTHORING.md](DATAPACK_AUTHORING.md) and [Quickstarts](wiki/QUICKSTARTS.md) |
+| Minecraft or NeoForge port | Target platform in [README.md](../README.md), [SPECIFICATION.md](SPECIFICATION.md), [DATAPACK_AUTHORING.md](DATAPACK_AUTHORING.md) and [Quickstarts](wiki/QUICKSTARTS.md) |
 | Datapack schema, codecs, authored definitions | [DATAPACK_AUTHORING.md](DATAPACK_AUTHORING.md) plus the relevant definition/reference document |
 | Mutation or Ascension component behavior | [COMPONENT_REFERENCE.md](COMPONENT_REFERENCE.md), [COMPOSITION_AND_STACKING.md](COMPOSITION_AND_STACKING.md), and the relevant specification section |
 | Conditions, actions, scopes | [CONDITION_REFERENCE.md](CONDITION_REFERENCE.md), [ACTION_REFERENCE.md](ACTION_REFERENCE.md), [SCOPE_MATRIX.md](SCOPE_MATRIX.md) |
@@ -57,7 +59,10 @@ Task execution rule:
 
 ## 2. Documentation Set Map
 
+For the player journal, phase banner, event timer and optional Jade details, start with [the player guide](wiki/QUICKSTARTS.md#checking-your-progress), [presentation settings](ASCENSION_THEMES.md#phase-announcements-and-the-journal) and [progression modes](SPECIFICATION.md#5-progression-modes). [Exact trigger targets](DATAPACK_AUTHORING.md) and [timing counters](PERFORMANCE_BUDGETS.md#7-debug-performance-tools) cover author and operator checks.
+
 Core contracts:
+- [ASCENSION_THEMES.md](ASCENSION_THEMES.md) describes client presentation, pack assets, preview and fallback.
 - [SPECIFICATION.md](SPECIFICATION.md): Primary design and runtime behavior contract.
 - [DATAPACK_AUTHORING.md](DATAPACK_AUTHORING.md): Canonical datapack shape and authoring contract.
 - [SIMPLIFICATION_AND_DEFAULT_GAMEPLAY.md](SIMPLIFICATION_AND_DEFAULT_GAMEPLAY.md): Active built-in gameplay and native-editor product plan.
@@ -124,6 +129,8 @@ When updating presets/templates:
 - Update [COMPONENT_REFERENCE.md](COMPONENT_REFERENCE.md), [CONDITION_REFERENCE.md](CONDITION_REFERENCE.md), and [ACTION_REFERENCE.md](ACTION_REFERENCE.md) if canonical mappings change
 - Update [DATAPACK_AUTHORING.md](DATAPACK_AUTHORING.md) when examples or object-shape guidance changes
 - Update [DEFAULT_GAMEPLAY_SPEC.md](DEFAULT_GAMEPLAY_SPEC.md) when bundled Standard definitions, rates, rewards, or event profiles change
+
+Update [ASCENSION_THEMES.md](ASCENSION_THEMES.md) and the [Tideglass pack](../example_resourcepacks/tideglass/) when changing the Ascension presentation format.
 
 When updating behavior that changes user understanding, testing flows, command usage, or troubleshooting:
 - Update the affected docs under [wiki/README.md](wiki/README.md)
@@ -229,3 +236,9 @@ Before merging:
 4. Confirm every touched doc updates its `Last updated` date when content changed.
 5. Confirm reference docs remain format-aligned.
 6. Confirm stale or orphan docs are removed or redirected.
+
+The [component catalogue](COMPONENT_REFERENCE.md) covers runtime effects, their parameters and stacking. [Testing player and mob effects](wiki/DATAPACK_COOKBOOK.md#testing-player-and-mob-effects) provides short datapack examples.
+
+## Narrative and journal work
+
+Read [Narratives and journal](NARRATIVES_AND_JOURNAL.md) with the journal contract in SPECIFICATION, DATAPACK_AUTHORING and ASCENSION_THEMES. For recap pagination and chapter authoring, check the river example and wiki quickstart. For delivery and personal knowledge, also check ACTION_REFERENCE, CONDITION_REFERENCE, SCOPE_MATRIX, DEBUG_AND_INSPECTION and the wiki quickstart. Keep these in sync when changing the schema or receipts.

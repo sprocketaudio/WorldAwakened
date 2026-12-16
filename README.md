@@ -1,8 +1,8 @@
 # World Awakened
 
-World Awakened is a NeoForge mod for Minecraft 1.21.1 where difficulty evolves with player progression.
+World Awakened is a NeoForge mod for Minecraft 26.1.2 where difficulty evolves with player progression.
 
-- Last updated: 2026-10-19
+- Last updated: 2026-12-15
 - Documentation index/read order: [docs/README.md](docs/README.md)
 
 It gives server owners and modpack authors a configurable difficulty campaign built around:
@@ -20,7 +20,7 @@ Repository/distribution note:
 
 ## Get Started
 
-1. Install the mod and create a test world.
+1. Install the mod with NeoForge 26.1.2.126 or later for Minecraft 26.1.2 on the client and server. Use Java 25 and create a test world.
 2. As the world owner or an operator, run `/wa config`.
 3. Keep **Standard**, or choose **Start Empty** / **Copy Standard** to author your own campaign.
 4. Use **World Phases** to decide when the world becomes more dangerous, **Mob Mutations** for threats, **Ascension** for permanent player choices, and **Loot** for rewards.
@@ -28,6 +28,12 @@ Repository/distribution note:
 Changes are drafted locally, validated by the server, and only take effect after **Apply**. The editor never rewrites external datapack files.
 
 ## What Works Today
+
+- Press **J** or use **`/wa journal`** to review your phases, rewards and combined attribute bonuses or open your next pending choice. The key can be rebound in Controls. A gold **!** marks unread phases. A purple diamond stays until all waiting choices are resolved. Move the indicator or change the eight-second banner in the client settings. Operators can rename the journal in **Global Settings**.
+- Phase unlocks appear in a short banner. A pressure timer appears only for eligible players in the affected dimension. Standard's Restless Night starts between ticks 13000 and 23000.
+- All 29 built-in Ascension effects and 38 mutation components have runtime support. See the [effect reference](docs/COMPONENT_REFERENCE.md) for values and the [cookbook](docs/wiki/DATAPACK_COOKBOOK.md#testing-player-and-mob-effects) for examples. Install matching client and server builds.
+- Optional Jade tooltips show mutation details. FTB Teams parties share phase progress in Per Player mode. Each member keeps their own Ascension choices.
+- Operators can compare server timings with `/wa debug perf` and `/wa debug perf reset` when debug commands are enabled.
 
 - Standard progression, mutations, rarity-aware generated combinations, loot, Ascension, and pressure events.
 - Singleplayer and dedicated-server editor workflows with server permission and revision protection.
@@ -40,7 +46,7 @@ For exact contracts, advanced datapack authoring, and current limits, use the te
 
 <details>
 <summary>Detailed implementation history and architecture status</summary>
-Phase 0 foundation systems, Phase 1 stage progression, and Phase 2 trigger flow are implemented end-to-end. Phase 3 is implemented: compiled generic rule evaluation (`world | player | entity | spawn_event`), deterministic priority/cooldown/chance ordering, optional world-context condition evaluation (`world_day_gte`, `player_distance_from_spawn`) with fail-closed behavior, single-pass stage propagation (pre-action snapshots), runtime rule cooldown/consumed persistence, per-pass debug trace IDs, explicit `global`/`player` operator targeting for stage/trigger/rule inspection in `PER_PLAYER` mode, optional command-side dimension overrides for manual trigger/rule inspection, and `/wa dump active_rules`. Phase 4 is now implemented: player-scoped ascension runtime offer instances with idempotent grant keys and queued one-pending semantics, clickable chat notifications, minimal client GUI + packet selection flow, server-authoritative selection validation, login/respawn/reload reward reconciliation, WA-owned runtime carriers for refreshable passive reward behavior (including fire resistance and lightmap-backed client night vision), reward-level and component-level suppression controls for owned rewards, operator-friendly ascension selection/reversal/suppression controls (`choose`, `active`, `reopen`, `clear`, `suppress`, `unsuppress`, `reconcile`), copy/suggest chat actions for common operator paths, and explicit `/wa debug reset|clear` persistence-bucket commands for global/player testing and recovery. Phase 5 is now implemented: compiled selector-index mutator narrowing, required per-pool initial and conditional-additional chance gates, bounded any-compatible or curated multi-mutation selection, spawn-time mutator application budgets, deterministic provenance metadata (`WA_MUTATION_*` keys), recursion/re-entry guards, data-driven vanilla-slot mob equipment via `worldawakened:equip_item`, silhouette outline mutation visuals via `worldawakened:glow_style`, simple vanilla effect-style visual emitters via `worldawakened:effect_particles`, advanced raw particle emitters via `worldawakened:ambient_particles`, and command-driven mutator verification (`/wa mob inspect`, `/wa debug mutators evaluate|force_pool|force_mutator`, `/wa debug spawn test`) including explicit chance-pass/chance-fail debug output. Phase 6 is implemented: bounded spawn-pressure + difficulty scalar composition and command/debug evaluation surfaces. Phase 7 is implemented: live loot-profile resolution on WA reward-capable events, canonical loot-context evaluation, Apotheosis-sensitive safety behavior, concise operator loot commands (`/wa loot evaluate|force_profile`), and deep debug loot inspection (`/wa debug loot evaluate|force_profile`).
+Phase 0 foundation systems, Phase 1 stage progression, and Phase 2 trigger flow are implemented end-to-end. Phase 3 is implemented: compiled generic rule evaluation (`world | player | entity | spawn_event`), deterministic priority/cooldown/chance ordering, optional world-context condition evaluation (`world_day_gte`, `player_distance_from_spawn`) with fail-closed behavior, single-pass stage propagation (pre-action snapshots), runtime rule cooldown/consumed persistence, per-pass debug trace IDs, explicit `global`/`player` operator targeting for stage/trigger/rule inspection in `PER_PLAYER` mode, optional command-side dimension overrides for manual trigger/rule inspection, and `/wa dump active_rules`. Phase 4 is now implemented: player-scoped ascension runtime offer instances with idempotent grant keys and queued one-pending semantics, clickable chat notifications, animated reward cards with a server acknowledgement, server-authoritative selection validation, login/respawn/reload reward reconciliation, WA-owned runtime carriers for refreshable passive reward behavior (including fire resistance and lightmap-backed client night vision), reward-level and component-level suppression controls for owned rewards, operator-friendly ascension selection/reversal/suppression controls (`choose`, `active`, `reopen`, `clear`, `suppress`, `unsuppress`, `reconcile`), copy/suggest chat actions for common operator paths, and explicit `/wa debug reset|clear` persistence-bucket commands for global/player testing and recovery. Phase 5 is now implemented: compiled selector-index mutator narrowing, required per-pool initial and conditional-additional chance gates, bounded any-compatible or curated multi-mutation selection, spawn-time mutator application budgets, deterministic provenance metadata (`WA_MUTATION_*` keys), recursion/re-entry guards, data-driven vanilla-slot mob equipment via `worldawakened:equip_item`, silhouette outline mutation visuals via `worldawakened:glow_style`, simple vanilla effect-style visual emitters via `worldawakened:effect_particles`, advanced raw particle emitters via `worldawakened:ambient_particles`, and command-driven mutator verification (`/wa mob inspect`, `/wa debug mutators evaluate|force_pool|force_mutator`, `/wa debug spawn test`) including explicit chance-pass/chance-fail debug output. Phase 6 is implemented: bounded spawn-pressure + difficulty scalar composition and command/debug evaluation surfaces. Phase 7 is implemented: live loot-profile resolution on WA reward-capable events, canonical loot-context evaluation, Apotheosis-sensitive safety behavior, concise operator loot commands (`/wa loot evaluate|force_profile`), and deep debug loot inspection (`/wa debug loot evaluate|force_profile`).
 Phase 8 is implemented: invasion pressure-event scheduler with persistent active-state tracking, warning/duration/cooldown handling, temporary invasion pressure modifier context, invasion-aware condition context (`invasion_active`, `invasion_tag`) across rules/mutators/loot, and command/debug verification surfaces (`/wa invasion start|stop|inspect`, `/wa debug invasion evaluate`).
 Phase 9 implementation is active in code: compatibility profile activation evaluation, Apotheosis world-tier provider integration, simple `derived_stage` threshold hooks (`stage_hooks -> tier_threshold_unlock`) for automatic WA stage unlocks, advanced tier-filter enforcement for ascension/mutator/loot paths, and compat/scalar inspect-debug command surfaces (`/wa compat list`, `/wa apotheosis tier inspect`, `/wa debug compat evaluate`, `/wa debug scalar provider`).
 The built-in Standard profile is implemented as normal datapack definitions. It supplies S0-S6 milestone progression, eleven live-safe mutation archetypes (including status-on-hit, lifesteal, and block-safe death-explosion threats), unified mutation pools with progressive additional rolls and mob-restricted curated combinations, composed visible mutation names, three player-owned phase-linked Ascension offers, bounded additive mutation loot, and three warning-backed pressure events without bypassing validation, composition, indexing, or runtime budgets. Custom player-advancement milestones still reconcile idempotently on login, and periodic invasion profiles evaluate only in an allowed dimension that currently has players. Rates and rewards remain provisional pending world play-testing.
@@ -96,13 +102,21 @@ The hosted web-authoring platform is retired. Later native-editor milestones may
 - If workflow expectations change, update `AGENTS.md` in the same change.
 - Do not merge behavior/design changes with stale documentation.
 
+## Choosing an Ascension
+
+Open the clickable offer or use `/wa ascension open`. Compare the benefits, select a card and use **Confirm Ascension** for a permanent choice. **Decide Later** leaves it pending. Open **Details** for longer descriptions and individual effects.
+
+Operators can try the real screen under **/wa config > Ascension > Theme & Preview**. Press **R** to replay a preview. Follow the [theme guide](docs/ASCENSION_THEMES.md) to customise the bundled fantasy presentation or try the [Tideglass resource pack](example_resourcepacks/tideglass/).
+
 ## Target Platform
 Based on current `gradle.properties`:
-- Minecraft: `1.21.1`
-- NeoForge: `21.1.219`
-- Mappings: Parchment for `1.21.1` (`2024.11.17`)
+- Minecraft: `26.1.2`
+- NeoForge: `26.1.2.126`
+- Java: `25`
 - Mod ID: `worldawakened`
 - Group: `net.sprocketgames.worldawakened`
+
+Build with `.\gradlew.bat build` on Windows or `./gradlew build` on Linux or macOS. The JAR is written to `build/libs/`.
 
 ## Product Goals (MVP)
 - Configurable, datapack-defined progression stages
@@ -142,7 +156,7 @@ Based on current `gradle.properties`:
 2. Phase 1 (Complete): Stage core + persistence + stage commands
 3. Phase 2 (Complete): Trigger engine + stage unlock flow
 4. Phase 3 (Complete): Rule engine core + deterministic active-rule introspection + optional world-context condition evaluation + single-pass stage propagation guarantee + debug trace ID support
-5. Phase 4 (Complete): Ascension Choice System + minimal GUI/packet flow + permanent reward reconciliation
+5. Phase 4 (Complete): Ascension Choice System + themed presentation and confirmed selection + permanent reward reconciliation
 6. Phase 5 (Complete): Mutators + mutation pools + spawn application + mob inspect + mutator evaluate/force/live-test commands + spawn-time performance budgets (`max_mutators_per_spawn`, `max_components_per_mutator`)
 7. Phase 6 (Complete): Spawn pressure controls + rule-event budget guardrails (`maximum_rules_evaluated_per_event`, `maximum_actions_per_rule`) + shared effective-scalar service for global/optional challenge modifiers
 8. Phase 7 (Complete): Loot evolution profiles and bonus reward integration as downstream WA-owned event pipelines (inject-first defaults, deterministic attribution, and scalar-isolated reward resolution in Phase 7)
@@ -175,3 +189,6 @@ Based on current `gradle.properties`:
 - Integrations must be optional and fail-safe when absent.
 - Broken datapack objects should be isolated or disabled with clear logs; unrelated systems should continue when startup integrity allows.
 
+### Optional journal pages
+
+Pack authors can deliver themed stories, write milestone recaps with optional illustrated chapters and add a personal bestiary for mutations encountered in combat. Players open them with J. See the [authoring guide](docs/NARRATIVES_AND_JOURNAL.md) and [example pack](example_datapacks/journal).

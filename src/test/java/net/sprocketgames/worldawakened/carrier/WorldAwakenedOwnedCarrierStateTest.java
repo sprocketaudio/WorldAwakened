@@ -9,15 +9,15 @@ import org.junit.jupiter.api.Test;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 class WorldAwakenedOwnedCarrierStateTest {
     @Test
     void stateTracksOwnedCarriersByStableKey() {
         WorldAwakenedOwnedCarrierState state = new WorldAwakenedOwnedCarrierState();
-        ResourceLocation key = id("worldawakened:ascension/test_reward/0");
-        ResourceLocation fireCarrier = id("worldawakened:fire_resistance_passive");
-        ResourceLocation nightCarrier = id("worldawakened:night_vision_passive");
+        Identifier key = id("worldawakened:ascension/test_reward/0");
+        Identifier fireCarrier = id("worldawakened:fire_resistance_passive");
+        Identifier nightCarrier = id("worldawakened:night_vision_passive");
 
         state.put(key, fireCarrier);
         assertTrue(state.hasCarrier(fireCarrier));
@@ -46,8 +46,8 @@ class WorldAwakenedOwnedCarrierStateTest {
         assertEquals(state.snapshot(), decoded.snapshot());
     }
 
-    private static ResourceLocation id(String value) {
+    private static Identifier id(String value) {
         String[] parts = value.split(":", 2);
-        return ResourceLocation.fromNamespaceAndPath(parts[0], parts[1]);
+        return Identifier.fromNamespaceAndPath(parts[0], parts[1]);
     }
 }

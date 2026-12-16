@@ -27,8 +27,11 @@ import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.DimensionArgument;
 import net.minecraft.commands.arguments.EntityArgument;
-import net.minecraft.commands.arguments.ResourceLocationArgument;
+import net.sprocketgames.worldawakened.progression.FieldNotes;
+import net.minecraft.commands.arguments.IdentifierArgument;
 import net.minecraft.network.chat.ClickEvent;
+import com.mojang.serialization.JsonOps;
+import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
@@ -36,7 +39,7 @@ import net.minecraft.network.chat.Style;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -46,6 +49,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.EntityHitResult;
@@ -59,6 +63,7 @@ import net.sprocketgames.worldawakened.compat.WorldAwakenedCompatibilityService;
 import net.sprocketgames.worldawakened.config.WorldAwakenedCommonConfig;
 import net.sprocketgames.worldawakened.config.WorldAwakenedConfigService;
 import net.sprocketgames.worldawakened.config.WorldAwakenedFeatureGates;
+import net.sprocketgames.worldawakened.debug.RuntimeMetrics;
 import net.sprocketgames.worldawakened.data.definition.AscensionOfferDefinition;
 import net.sprocketgames.worldawakened.data.definition.AscensionRewardDefinition;
 import net.sprocketgames.worldawakened.data.definition.StageDefinition;
@@ -109,12 +114,35 @@ public final class WorldAwakenedCommands {
             WorldAwakenedCompatibilityService compatibilityService) {
         WorldAwakenedDebugCommandService debugCommandService = new WorldAwakenedDebugCommandService(stageService, ascensionService);
         LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("wa")
+                .then(Commands.literal("knowledge").requires(s->Commands.LEVEL_GAMEMASTERS.check(s.permissions()))
+                        .then(Commands.argument("player",EntityArgument.player())
+                                .then(Commands.literal("inspect").executes(c->{
+                                    sendDebugHeader(c.getSource(),FieldNotes.inspect(EntityArgument.getPlayer(c,"player")));return 1;
+                                }))
+                                .then(Commands.literal("flag").then(Commands.argument("id",IdentifierArgument.id()).executes(c->{
+                                    boolean added=FieldNotes.flag(EntityArgument.getPlayer(c,"player"),IdentifierArgument.getId(c,"id"));
+                                    sendOperatorSummary(c.getSource(),added?"Journal flag recorded.":"Journal flag already present.",false);
+                                    return added?1:0;
+                                })))
+                                .then(Commands.literal("reset_bestiary").executes(c->{
+                                    int count=FieldNotes.reset(EntityArgument.getPlayer(c,"player"),false);
+                                    sendOperatorSummary(c.getSource(),"Cleared "+count+" bestiary entries.",true);return count;
+                                }))
+                                .then(Commands.literal("reset_flags").executes(c->{
+                                    int count=FieldNotes.reset(EntityArgument.getPlayer(c,"player"),true);
+                                    sendOperatorSummary(c.getSource(),"Cleared "+count+" journal flags.",true);return count;
+                                }))))
+                .then(net.sprocketgames.worldawakened.narrative.NarrativeCommands.tree())
+                .then(Commands.literal("journal")
+                        .requires(source -> source.getEntity() instanceof ServerPlayer && WorldAwakenedFeatureGates.modEnabled())
+                        .executes(context -> net.sprocketgames.worldawakened.progression.PlayerJourney.open(
+                                context.getSource().getPlayerOrException())))
                 .then(Commands.literal("config")
                         .requires(WorldAwakenedCommands::canEditConfig)
                         .executes(context -> runOpenConfig(context.getSource())))
                 .then(Commands.literal("reload")
                         .then(Commands.literal("validate")
-                                .requires(source -> source.hasPermission(2))
+                                .requires(source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()))
                                 .executes(context -> runReloadValidate(context.getSource(), datapackService, ascensionService))))
                 .then(buildStageTree(stageService))
                 .then(buildTriggerTree(datapackService, triggerService))
@@ -129,6 +157,7 @@ public final class WorldAwakenedCommands {
 
         if (WorldAwakenedCommonConfig.ENABLE_DEBUG_COMMANDS.get()) {
             root.then(buildDebugTree(
+                    ruleService,
                     datapackService,
                     stageService,
                     ascensionService,
@@ -145,7 +174,7 @@ public final class WorldAwakenedCommands {
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildStageTree(WorldAwakenedStageService stageService) {
         return Commands.literal("stage")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()))
                 .then(Commands.literal("list")
                         .executes(context -> runStageList(
                                 context.getSource(),
@@ -168,58 +197,58 @@ public final class WorldAwakenedCommands {
                                         stageService,
                                         null))))
                 .then(Commands.literal("unlock")
-                        .then(Commands.argument("id", ResourceLocationArgument.id())
+                        .then(Commands.argument("id", IdentifierArgument.id())
                                 .suggests(suggestStageIds(stageService))
                                 .executes(context -> runStageUnlock(
                                         context.getSource(),
                                         stageService,
-                                        ResourceLocationArgument.getId(context, "id"),
+                                        IdentifierArgument.getId(context, "id"),
                                         sourcePlayer(context.getSource())))
                                 .then(Commands.argument("player", EntityArgument.player())
                                         .executes(context -> runStageUnlock(
                                                 context.getSource(),
                                                 stageService,
-                                                ResourceLocationArgument.getId(context, "id"),
+                                                IdentifierArgument.getId(context, "id"),
                                                 EntityArgument.getPlayer(context, "player"))))
                                 .then(Commands.literal("player")
                                         .then(Commands.argument("player", EntityArgument.player())
                                                 .executes(context -> runStageUnlock(
                                                         context.getSource(),
                                                         stageService,
-                                                        ResourceLocationArgument.getId(context, "id"),
+                                                        IdentifierArgument.getId(context, "id"),
                                                         EntityArgument.getPlayer(context, "player")))))
                                 .then(Commands.literal("global")
                                         .executes(context -> runStageUnlock(
                                                 context.getSource(),
                                                 stageService,
-                                                ResourceLocationArgument.getId(context, "id"),
+                                                IdentifierArgument.getId(context, "id"),
                                                 null)))))
                 .then(Commands.literal("lock")
-                        .then(Commands.argument("id", ResourceLocationArgument.id())
+                        .then(Commands.argument("id", IdentifierArgument.id())
                                 .suggests(suggestStageIds(stageService))
                                 .executes(context -> runStageLock(
                                         context.getSource(),
                                         stageService,
-                                        ResourceLocationArgument.getId(context, "id"),
+                                        IdentifierArgument.getId(context, "id"),
                                         sourcePlayer(context.getSource())))
                                 .then(Commands.argument("player", EntityArgument.player())
                                         .executes(context -> runStageLock(
                                                 context.getSource(),
                                                 stageService,
-                                                ResourceLocationArgument.getId(context, "id"),
+                                                IdentifierArgument.getId(context, "id"),
                                                 EntityArgument.getPlayer(context, "player"))))
                                 .then(Commands.literal("player")
                                         .then(Commands.argument("player", EntityArgument.player())
                                                 .executes(context -> runStageLock(
                                                         context.getSource(),
                                                         stageService,
-                                                        ResourceLocationArgument.getId(context, "id"),
+                                                        IdentifierArgument.getId(context, "id"),
                                                         EntityArgument.getPlayer(context, "player")))))
                                 .then(Commands.literal("global")
                                         .executes(context -> runStageLock(
                                                 context.getSource(),
                                                 stageService,
-                                                ResourceLocationArgument.getId(context, "id"),
+                                                IdentifierArgument.getId(context, "id"),
                                                 null)))));
     }
 
@@ -227,22 +256,22 @@ public final class WorldAwakenedCommands {
             WorldAwakenedDatapackService datapackService,
             WorldAwakenedTriggerService triggerService) {
         return Commands.literal("trigger")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()))
                 .then(Commands.literal("fire")
-                        .then(Commands.argument("id", ResourceLocationArgument.id())
+                        .then(Commands.argument("id", IdentifierArgument.id())
                                 .suggests(suggestTriggerIds(datapackService))
                                 .executes(context -> runTriggerFire(
                                         context.getSource(),
                                         datapackService,
                                         triggerService,
-                                        ResourceLocationArgument.getId(context, "id"),
+                                        IdentifierArgument.getId(context, "id"),
                                         sourcePlayer(context.getSource())))
                                 .then(Commands.argument("player", EntityArgument.player())
                                         .executes(context -> runTriggerFire(
                                                 context.getSource(),
                                                 datapackService,
                                                 triggerService,
-                                                ResourceLocationArgument.getId(context, "id"),
+                                                IdentifierArgument.getId(context, "id"),
                                                 EntityArgument.getPlayer(context, "player")))
                                         .then(Commands.literal("dimension")
                                                 .then(Commands.argument("dimension", DimensionArgument.dimension())
@@ -250,7 +279,7 @@ public final class WorldAwakenedCommands {
                                                                 context.getSource(),
                                                                 datapackService,
                                                                 triggerService,
-                                                                ResourceLocationArgument.getId(context, "id"),
+                                                                IdentifierArgument.getId(context, "id"),
                                                                 EntityArgument.getPlayer(context, "player"),
                                                                 DimensionArgument.getDimension(context, "dimension"))))))
                                 .then(Commands.literal("player")
@@ -259,7 +288,7 @@ public final class WorldAwakenedCommands {
                                                         context.getSource(),
                                                         datapackService,
                                                         triggerService,
-                                                        ResourceLocationArgument.getId(context, "id"),
+                                                        IdentifierArgument.getId(context, "id"),
                                                         EntityArgument.getPlayer(context, "player")))
                                                 .then(Commands.literal("dimension")
                                                         .then(Commands.argument("dimension", DimensionArgument.dimension())
@@ -267,7 +296,7 @@ public final class WorldAwakenedCommands {
                                                                         context.getSource(),
                                                                         datapackService,
                                                                         triggerService,
-                                                                        ResourceLocationArgument.getId(context, "id"),
+                                                                        IdentifierArgument.getId(context, "id"),
                                                                         EntityArgument.getPlayer(context, "player"),
                                                                         DimensionArgument.getDimension(context, "dimension")))))))
                                 .then(Commands.literal("global")
@@ -275,7 +304,7 @@ public final class WorldAwakenedCommands {
                                                 context.getSource(),
                                                 datapackService,
                                                 triggerService,
-                                                ResourceLocationArgument.getId(context, "id"),
+                                                IdentifierArgument.getId(context, "id"),
                                                 null))
                                         .then(Commands.literal("dimension")
                                                 .then(Commands.argument("dimension", DimensionArgument.dimension())
@@ -283,7 +312,7 @@ public final class WorldAwakenedCommands {
                                                                 context.getSource(),
                                                                 datapackService,
                                                                 triggerService,
-                                                                ResourceLocationArgument.getId(context, "id"),
+                                                                IdentifierArgument.getId(context, "id"),
                                                                 null,
                                                                 DimensionArgument.getDimension(context, "dimension"))))))));
     }
@@ -332,7 +361,7 @@ public final class WorldAwakenedCommands {
                                                 null,
                                                 DimensionArgument.getDimension(context, "dimension"))))));
         return Commands.literal("dump")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()))
                 .then(activeRules);
     }
 
@@ -363,7 +392,7 @@ public final class WorldAwakenedCommands {
             WorldAwakenedStageService stageService,
             ServerPlayer targetPlayer) {
         ServerLevel level = targetPlayer != null
-                ? targetPlayer.serverLevel()
+                ? targetPlayer.level()
                 : requireCommandLevel(source, "World Awakened stage operations require a server level context");
         if (level == null) {
             return 0;
@@ -373,7 +402,7 @@ public final class WorldAwakenedCommands {
         WorldAwakenedStageRegistry registry = stageService.stageRegistry();
         String targetLabel = targetPlayer == null
                 ? "global"
-                : "player=" + targetPlayer.getGameProfile().getName();
+                : "player=" + targetPlayer.getGameProfile().name();
 
         sendOperatorSummary(
                 source,
@@ -404,7 +433,7 @@ public final class WorldAwakenedCommands {
             }
         }
 
-        for (ResourceLocation inactiveStage : context.inactiveUnlockedStages()) {
+        for (Identifier inactiveStage : context.inactiveUnlockedStages()) {
             sendInspectLine(source, Component.literal(" - [UNLOCKED][INACTIVE] ")
                     .append(Component.literal(inactiveStage.toString()).withStyle(ChatFormatting.YELLOW))
                     .append(Component.literal(" "))
@@ -417,10 +446,10 @@ public final class WorldAwakenedCommands {
     private static int runStageUnlock(
             CommandSourceStack source,
             WorldAwakenedStageService stageService,
-            ResourceLocation stageId,
+            Identifier stageId,
             ServerPlayer targetPlayer) {
         ServerLevel level = targetPlayer != null
-                ? targetPlayer.serverLevel()
+                ? targetPlayer.level()
                 : requireCommandLevel(source, "World Awakened stage operations require a server level context");
         if (level == null) {
             return 0;
@@ -437,10 +466,10 @@ public final class WorldAwakenedCommands {
     private static int runStageLock(
             CommandSourceStack source,
             WorldAwakenedStageService stageService,
-            ResourceLocation stageId,
+            Identifier stageId,
             ServerPlayer targetPlayer) {
         ServerLevel level = targetPlayer != null
-                ? targetPlayer.serverLevel()
+                ? targetPlayer.level()
                 : requireCommandLevel(source, "World Awakened stage operations require a server level context");
         if (level == null) {
             return 0;
@@ -454,10 +483,10 @@ public final class WorldAwakenedCommands {
             CommandSourceStack source,
             WorldAwakenedDatapackService datapackService,
             WorldAwakenedTriggerService triggerService,
-            ResourceLocation triggerRuleId,
+            Identifier triggerRuleId,
             ServerPlayer targetPlayer) {
         ServerLevel level = targetPlayer != null
-                ? targetPlayer.serverLevel()
+                ? targetPlayer.level()
                 : requireCommandLevel(source, "World Awakened trigger operations require a server level context");
         if (level == null) {
             return 0;
@@ -469,7 +498,7 @@ public final class WorldAwakenedCommands {
             CommandSourceStack source,
             WorldAwakenedDatapackService datapackService,
             WorldAwakenedTriggerService triggerService,
-            ResourceLocation triggerRuleId,
+            Identifier triggerRuleId,
             ServerPlayer targetPlayer,
             ServerLevel level) {
         if (level == null) {
@@ -490,7 +519,7 @@ public final class WorldAwakenedCommands {
         WorldAwakenedTriggerRunResult result = triggerService.fireManualTrigger(level, targetPlayer, triggerRuleId);
         String targetLabel = targetPlayer == null
                 ? "global"
-                : "player=" + targetPlayer.getGameProfile().getName();
+                : "player=" + targetPlayer.getGameProfile().name();
         sendOperatorSummary(
                 source,
                 "World Awakened trigger fire "
@@ -498,7 +527,7 @@ public final class WorldAwakenedCommands {
                         + " target="
                         + targetLabel
                         + " dimension="
-                        + level.dimension().location()
+                        + level.dimension().identifier()
                         + ": matched="
                         + result.matchedRules()
                         + ", executed="
@@ -541,7 +570,7 @@ public final class WorldAwakenedCommands {
             WorldAwakenedRuleService ruleService,
             ServerPlayer targetPlayer) {
         ServerLevel level = targetPlayer != null
-                ? targetPlayer.serverLevel()
+                ? targetPlayer.level()
                 : requireCommandLevel(source, "World Awakened rule inspection requires a server level context");
         if (level == null) {
             return 0;
@@ -563,11 +592,11 @@ public final class WorldAwakenedCommands {
         long activeCount = views.stream().filter(WorldAwakenedRuleService.ActiveRuleView::eligible).count();
         String targetLabel = targetPlayer == null
                 ? "global"
-                : "player=" + targetPlayer.getGameProfile().getName();
+                : "player=" + targetPlayer.getGameProfile().name();
         sendOperatorSummary(source, "World Awakened active rules: target="
                 + targetLabel
                 + " dimension="
-                + level.dimension().location()
+                + level.dimension().identifier()
                 + " eligible="
                 + activeCount
                 + "/"
@@ -604,7 +633,7 @@ public final class WorldAwakenedCommands {
     private static LiteralArgumentBuilder<CommandSourceStack> buildCompatTree(
             WorldAwakenedCompatibilityService compatibilityService) {
         return Commands.literal("compat")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()))
                 .then(Commands.literal("list")
                         .executes(context -> runCompatList(context.getSource(), compatibilityService)));
     }
@@ -612,7 +641,7 @@ public final class WorldAwakenedCommands {
     private static LiteralArgumentBuilder<CommandSourceStack> buildApotheosisTree(
             WorldAwakenedCompatibilityService compatibilityService) {
         return Commands.literal("apotheosis")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()))
                 .then(Commands.literal("tier")
                         .then(Commands.literal("inspect")
                                 .executes(context -> runApotheosisTierInspect(
@@ -695,7 +724,7 @@ public final class WorldAwakenedCommands {
                         + " conditions="
                         + integration.specialConditionCount()
                         + " loot_targets="
-                        + formatResourceLocations(integration.lootTargets()));
+                        + formatIdentifiers(integration.lootTargets()));
             }
         }
         return (int) activeCount;
@@ -743,9 +772,9 @@ public final class WorldAwakenedCommands {
             sendOperatorDetail(source, "detail="
                     + tier.detail()
                     + " player="
-                    + (targetPlayer == null ? "<none>" : targetPlayer.getGameProfile().getName())
+                    + (targetPlayer == null ? "<none>" : targetPlayer.getGameProfile().name())
                     + " dimension="
-                    + level.dimension().location());
+                    + level.dimension().identifier());
             return 0;
         }
 
@@ -755,9 +784,9 @@ public final class WorldAwakenedCommands {
                 + formatNumber(tier.scalarContribution()), false);
         if (showVerboseOperatorDetails()) {
             sendOperatorDetail(source, "player="
-                    + (targetPlayer == null ? "<none>" : targetPlayer.getGameProfile().getName())
+                    + (targetPlayer == null ? "<none>" : targetPlayer.getGameProfile().name())
                     + " dimension="
-                    + level.dimension().location()
+                    + level.dimension().identifier()
                     + " provider="
                     + tier.providerKey());
             sendOperatorDetail(source, "gates: conditions="
@@ -787,7 +816,7 @@ public final class WorldAwakenedCommands {
                                 ascensionService,
                                 sourcePlayer(context.getSource())))
                         .then(Commands.argument("player", EntityArgument.player())
-                                .requires(source -> source.hasPermission(2))
+                                .requires(source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()))
                                 .executes(context -> runAscensionList(
                                         context.getSource(),
                                         datapackService,
@@ -800,7 +829,7 @@ public final class WorldAwakenedCommands {
                                 ascensionService,
                                 sourcePlayer(context.getSource())))
                         .then(Commands.argument("player", EntityArgument.player())
-                                .requires(source -> source.hasPermission(2))
+                                .requires(source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()))
                                 .executes(context -> runAscensionPending(
                                         context.getSource(),
                                         datapackService,
@@ -812,7 +841,7 @@ public final class WorldAwakenedCommands {
                                 ascensionService,
                                 sourcePlayer(context.getSource())))
                         .then(Commands.argument("player", EntityArgument.player())
-                                .requires(source -> source.hasPermission(2))
+                                .requires(source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()))
                                 .executes(context -> runAscensionOpen(
                                         context.getSource(),
                                         ascensionService,
@@ -824,34 +853,34 @@ public final class WorldAwakenedCommands {
                                 ascensionService,
                                 sourcePlayer(context.getSource())))
                         .then(Commands.argument("player", EntityArgument.player())
-                                .requires(source -> source.hasPermission(2))
+                                .requires(source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()))
                                 .executes(context -> runAscensionInspect(
                                         context.getSource(),
                                         datapackService,
                                         ascensionService,
                                         EntityArgument.getPlayer(context, "player")))))
                 .then(Commands.literal("reconcile")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()))
                         .then(Commands.argument("player", EntityArgument.player())
                                 .executes(context -> runAscensionReconcile(
                                         context.getSource(),
                                         ascensionService,
                                         EntityArgument.getPlayer(context, "player")))))
                 .then(Commands.literal("suppress")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()))
                         .then(Commands.literal("reward")
                                 .then(Commands.argument("player", EntityArgument.player())
-                                        .then(Commands.argument("reward_id", ResourceLocationArgument.id())
+                                        .then(Commands.argument("reward_id", IdentifierArgument.id())
                                                 .suggests(suggestChosenRewardIds(ascensionService))
                                                 .executes(context -> runAscensionSuppressReward(
                                                         context.getSource(),
                                                         datapackService,
                                                         ascensionService,
                                                         EntityArgument.getPlayer(context, "player"),
-                                                        ResourceLocationArgument.getId(context, "reward_id"))))))
+                                                        IdentifierArgument.getId(context, "reward_id"))))))
                         .then(Commands.literal("component")
                                 .then(Commands.argument("player", EntityArgument.player())
-                                        .then(Commands.argument("reward_id", ResourceLocationArgument.id())
+                                        .then(Commands.argument("reward_id", IdentifierArgument.id())
                                                 .suggests(suggestChosenRewardIds(ascensionService))
                                                 .then(Commands.argument("component_key", StringArgumentType.word())
                                                         .suggests(suggestSuppressibleComponentKeys(ascensionService))
@@ -860,23 +889,23 @@ public final class WorldAwakenedCommands {
                                                                 datapackService,
                                                                 ascensionService,
                                                                 EntityArgument.getPlayer(context, "player"),
-                                                                ResourceLocationArgument.getId(context, "reward_id"),
+                                                                IdentifierArgument.getId(context, "reward_id"),
                                                                 StringArgumentType.getString(context, "component_key"))))))))
                 .then(Commands.literal("unsuppress")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()))
                         .then(Commands.literal("reward")
                                 .then(Commands.argument("player", EntityArgument.player())
-                                        .then(Commands.argument("reward_id", ResourceLocationArgument.id())
+                                        .then(Commands.argument("reward_id", IdentifierArgument.id())
                                                 .suggests(suggestSuppressedRewardIds(ascensionService))
                                                 .executes(context -> runAscensionUnsuppressReward(
                                                         context.getSource(),
                                                         datapackService,
                                                         ascensionService,
                                                         EntityArgument.getPlayer(context, "player"),
-                                                        ResourceLocationArgument.getId(context, "reward_id"))))))
+                                                        IdentifierArgument.getId(context, "reward_id"))))))
                         .then(Commands.literal("component")
                                 .then(Commands.argument("player", EntityArgument.player())
-                                        .then(Commands.argument("reward_id", ResourceLocationArgument.id())
+                                        .then(Commands.argument("reward_id", IdentifierArgument.id())
                                                 .suggests(suggestChosenRewardIds(ascensionService))
                                                 .then(Commands.argument("component_key", StringArgumentType.word())
                                                         .suggests(suggestSuppressedComponentKeys(ascensionService))
@@ -885,25 +914,25 @@ public final class WorldAwakenedCommands {
                                                                 datapackService,
                                                                 ascensionService,
                                                                 EntityArgument.getPlayer(context, "player"),
-                                                                ResourceLocationArgument.getId(context, "reward_id"),
+                                                                IdentifierArgument.getId(context, "reward_id"),
                                                                 StringArgumentType.getString(context, "component_key"))))))))
                 .then(Commands.literal("grant_offer")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()))
                         .then(Commands.argument("player", EntityArgument.player())
-                                .then(Commands.argument("offer_id", ResourceLocationArgument.id())
+                                .then(Commands.argument("offer_id", IdentifierArgument.id())
                                         .suggests(suggestOfferIds(datapackService))
                                         .executes(context -> runAscensionGrantOffer(
                                                 context.getSource(),
                                                 datapackService,
                                                 ascensionService,
                                                 EntityArgument.getPlayer(context, "player"),
-                                                ResourceLocationArgument.getId(context, "offer_id"))))))
+                                                IdentifierArgument.getId(context, "offer_id"))))))
                 .then(Commands.literal("choose")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()))
                         .then(Commands.argument("player", EntityArgument.player())
                                 .then(Commands.argument("instance_id", StringArgumentType.word())
                                         .suggests(suggestPendingInstanceIds(ascensionService))
-                                        .then(Commands.argument("reward_id", ResourceLocationArgument.id())
+                                        .then(Commands.argument("reward_id", IdentifierArgument.id())
                                                 .suggests(suggestPendingRewardIds(ascensionService))
                                                 .executes(context -> runAscensionChoose(
                                                         context.getSource(),
@@ -911,20 +940,20 @@ public final class WorldAwakenedCommands {
                                                         ascensionService,
                                                         EntityArgument.getPlayer(context, "player"),
                                                         StringArgumentType.getString(context, "instance_id"),
-                                                        ResourceLocationArgument.getId(context, "reward_id")))))))
+                                                        IdentifierArgument.getId(context, "reward_id")))))))
                 .then(Commands.literal("active")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()))
                         .then(Commands.argument("player", EntityArgument.player())
-                                .then(Commands.argument("reward_id", ResourceLocationArgument.id())
+                                .then(Commands.argument("reward_id", IdentifierArgument.id())
                                         .suggests(suggestActiveRewardIds(ascensionService))
                                         .executes(context -> runAscensionChooseActive(
                                                 context.getSource(),
                                                 datapackService,
                                                 ascensionService,
                                                 EntityArgument.getPlayer(context, "player"),
-                                                ResourceLocationArgument.getId(context, "reward_id"))))))
+                                                IdentifierArgument.getId(context, "reward_id"))))))
                 .then(Commands.literal("reopen")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()))
                         .then(Commands.argument("player", EntityArgument.player())
                                 .then(Commands.argument("instance_id", StringArgumentType.word())
                                         .suggests(suggestResolvedInstanceIds(ascensionService))
@@ -934,7 +963,7 @@ public final class WorldAwakenedCommands {
                                                 EntityArgument.getPlayer(context, "player"),
                                                 StringArgumentType.getString(context, "instance_id"))))))
                 .then(Commands.literal("clear")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()))
                         .then(Commands.argument("player", EntityArgument.player())
                                 .then(Commands.argument("instance_id", StringArgumentType.word())
                                         .suggests(suggestAnyInstanceIds(ascensionService))
@@ -944,21 +973,21 @@ public final class WorldAwakenedCommands {
                                                 EntityArgument.getPlayer(context, "player"),
                                                 StringArgumentType.getString(context, "instance_id"))))))
                 .then(Commands.literal("revoke")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()))
                         .then(Commands.argument("player", EntityArgument.player())
-                                .then(Commands.argument("reward_id", ResourceLocationArgument.id())
+                                .then(Commands.argument("reward_id", IdentifierArgument.id())
                                         .suggests(suggestChosenRewardIds(ascensionService))
                                         .executes(context -> runAscensionRevoke(
                                                 context.getSource(),
                                                 datapackService,
                                                 ascensionService,
                                                 EntityArgument.getPlayer(context, "player"),
-                                                ResourceLocationArgument.getId(context, "reward_id"))))));
+                                                IdentifierArgument.getId(context, "reward_id"))))));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildMobTree(WorldAwakenedMutatorService mutatorService) {
         return Commands.literal("mob")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()))
                 .then(Commands.literal("inspect")
                         .executes(context -> runMobInspectLookedAt(
                                 context.getSource(),
@@ -978,14 +1007,14 @@ public final class WorldAwakenedCommands {
                         .then(Commands.literal("get")
                                 .executes(context -> runDifficultyGlobalGet(context.getSource(), difficultyScalarService)))
                         .then(Commands.literal("set")
-                                .requires(source -> source.hasPermission(2))
+                                .requires(source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()))
                                 .then(Commands.argument("value", DoubleArgumentType.doubleArg())
                                         .executes(context -> runDifficultyGlobalSet(
                                                 context.getSource(),
                                                 difficultyScalarService,
                                                 DoubleArgumentType.getDouble(context, "value")))))
                         .then(Commands.literal("reset")
-                                .requires(source -> source.hasPermission(2))
+                                .requires(source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()))
                                 .executes(context -> runDifficultyGlobalReset(context.getSource(), difficultyScalarService))))
                 .then(Commands.literal("personal")
                         .then(Commands.literal("get")
@@ -1016,14 +1045,14 @@ public final class WorldAwakenedCommands {
             WorldAwakenedDatapackService datapackService,
             WorldAwakenedInvasionService invasionService) {
         return Commands.literal("invasion")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()))
                 .then(Commands.literal("start")
-                        .then(Commands.argument("profile_id", ResourceLocationArgument.id())
+                        .then(Commands.argument("profile_id", IdentifierArgument.id())
                                 .suggests(suggestEnabledInvasionProfileIds(invasionService))
                                 .executes(context -> runInvasionStart(
                                         context.getSource(),
                                         invasionService,
-                                        ResourceLocationArgument.getId(context, "profile_id")))))
+                                        IdentifierArgument.getId(context, "profile_id")))))
                 .then(Commands.literal("stop")
                         .executes(context -> runInvasionStop(
                                 context.getSource(),
@@ -1034,20 +1063,20 @@ public final class WorldAwakenedCommands {
                                         context.getSource(),
                                         invasionService)))
                         .then(Commands.literal("profile")
-                                .then(Commands.argument("profile_id", ResourceLocationArgument.id())
+                                .then(Commands.argument("profile_id", IdentifierArgument.id())
                                         .suggests(suggestInvasionProfileIds(datapackService))
                                         .executes(context -> runInvasionInspectProfile(
                                                 context.getSource(),
                                                 datapackService,
                                                 invasionService,
-                                                ResourceLocationArgument.getId(context, "profile_id"))))));
+                                                IdentifierArgument.getId(context, "profile_id"))))));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildLootTree(
             WorldAwakenedDatapackService datapackService,
             WorldAwakenedLootService lootService) {
         return Commands.literal("loot")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()))
                 .then(buildLootEvaluateBranch(lootService))
                 .then(buildLootForceProfileBranch(datapackService, lootService));
     }
@@ -1057,12 +1086,12 @@ public final class WorldAwakenedCommands {
         return Commands.literal("evaluate")
                 .then(Commands.argument("target_type", StringArgumentType.word())
                         .suggests(suggestLootTargetTypes())
-                        .then(Commands.argument("target_id", ResourceLocationArgument.id())
+                        .then(Commands.argument("target_id", IdentifierArgument.id())
                                 .executes(context -> runLootEvaluate(
                                         context.getSource(),
                                         lootService,
                                         StringArgumentType.getString(context, "target_type"),
-                                        ResourceLocationArgument.getId(context, "target_id"),
+                                        IdentifierArgument.getId(context, "target_id"),
                                         sourcePlayer(context.getSource()),
                                         null))
                                 .then(Commands.argument("dimension", DimensionArgument.dimension())
@@ -1070,7 +1099,7 @@ public final class WorldAwakenedCommands {
                                                 context.getSource(),
                                                 lootService,
                                                 StringArgumentType.getString(context, "target_type"),
-                                                ResourceLocationArgument.getId(context, "target_id"),
+                                                IdentifierArgument.getId(context, "target_id"),
                                                 sourcePlayer(context.getSource()),
                                                 DimensionArgument.getDimension(context, "dimension"))))
                                 .then(Commands.argument("player", EntityArgument.player())
@@ -1078,7 +1107,7 @@ public final class WorldAwakenedCommands {
                                                 context.getSource(),
                                                 lootService,
                                                 StringArgumentType.getString(context, "target_type"),
-                                                ResourceLocationArgument.getId(context, "target_id"),
+                                                IdentifierArgument.getId(context, "target_id"),
                                                 EntityArgument.getPlayer(context, "player"),
                                                 null))
                                         .then(Commands.argument("dimension", DimensionArgument.dimension())
@@ -1086,7 +1115,7 @@ public final class WorldAwakenedCommands {
                                                         context.getSource(),
                                                         lootService,
                                                         StringArgumentType.getString(context, "target_type"),
-                                                        ResourceLocationArgument.getId(context, "target_id"),
+                                                        IdentifierArgument.getId(context, "target_id"),
                                                         EntityArgument.getPlayer(context, "player"),
                                                         DimensionArgument.getDimension(context, "dimension")))))));
     }
@@ -1095,49 +1124,50 @@ public final class WorldAwakenedCommands {
             WorldAwakenedDatapackService datapackService,
             WorldAwakenedLootService lootService) {
         return Commands.literal("force_profile")
-                .then(Commands.argument("profile_id", ResourceLocationArgument.id())
+                .then(Commands.argument("profile_id", IdentifierArgument.id())
                         .suggests(suggestLootProfileIds(datapackService))
                         .then(Commands.argument("target_type", StringArgumentType.word())
                                 .suggests(suggestLootTargetTypes())
-                                .then(Commands.argument("target_id", ResourceLocationArgument.id())
+                                .then(Commands.argument("target_id", IdentifierArgument.id())
                                         .executes(context -> runLootForceProfile(
                                                 context.getSource(),
                                                 lootService,
-                                                ResourceLocationArgument.getId(context, "profile_id"),
+                                                IdentifierArgument.getId(context, "profile_id"),
                                                 StringArgumentType.getString(context, "target_type"),
-                                                ResourceLocationArgument.getId(context, "target_id"),
+                                                IdentifierArgument.getId(context, "target_id"),
                                                 sourcePlayer(context.getSource()),
                                                 null))
                                         .then(Commands.argument("dimension", DimensionArgument.dimension())
                                                 .executes(context -> runLootForceProfile(
                                                         context.getSource(),
                                                         lootService,
-                                                        ResourceLocationArgument.getId(context, "profile_id"),
+                                                        IdentifierArgument.getId(context, "profile_id"),
                                                         StringArgumentType.getString(context, "target_type"),
-                                                        ResourceLocationArgument.getId(context, "target_id"),
+                                                        IdentifierArgument.getId(context, "target_id"),
                                                         sourcePlayer(context.getSource()),
                                                         DimensionArgument.getDimension(context, "dimension"))))
                                         .then(Commands.argument("player", EntityArgument.player())
                                                 .executes(context -> runLootForceProfile(
                                                         context.getSource(),
                                                         lootService,
-                                                        ResourceLocationArgument.getId(context, "profile_id"),
+                                                        IdentifierArgument.getId(context, "profile_id"),
                                                         StringArgumentType.getString(context, "target_type"),
-                                                        ResourceLocationArgument.getId(context, "target_id"),
+                                                        IdentifierArgument.getId(context, "target_id"),
                                                         EntityArgument.getPlayer(context, "player"),
                                                         null))
                                                 .then(Commands.argument("dimension", DimensionArgument.dimension())
                                                         .executes(context -> runLootForceProfile(
                                                                 context.getSource(),
                                                                 lootService,
-                                                                ResourceLocationArgument.getId(context, "profile_id"),
+                                                                IdentifierArgument.getId(context, "profile_id"),
                                                                 StringArgumentType.getString(context, "target_type"),
-                                                                ResourceLocationArgument.getId(context, "target_id"),
+                                                                IdentifierArgument.getId(context, "target_id"),
                                                                 EntityArgument.getPlayer(context, "player"),
                                                                 DimensionArgument.getDimension(context, "dimension"))))))));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildDebugTree(
+            WorldAwakenedRuleService ruleService,
             WorldAwakenedDatapackService datapackService,
             WorldAwakenedStageService stageService,
             WorldAwakenedAscensionService ascensionService,
@@ -1148,7 +1178,26 @@ public final class WorldAwakenedCommands {
             WorldAwakenedCompatibilityService compatibilityService,
             WorldAwakenedDebugCommandService debugCommandService) {
         LiteralArgumentBuilder<CommandSourceStack> debug = Commands.literal("debug")
-                .requires(source -> source.hasPermission(2) && WorldAwakenedCommonConfig.ENABLE_DEBUG_COMMANDS.get());
+                .requires(source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()) && WorldAwakenedCommonConfig.ENABLE_DEBUG_COMMANDS.get());
+
+        debug.then(Commands.literal("perf").executes(context -> {
+            CommandSourceStack source = context.getSource();
+            sendDebugHeader(source, "World Awakened timings since server start or reset (inclusive)");
+            sendDebugSection(source, "Rule candidates", "world / player / entity / both " + ruleService.ruleBucketSizes());
+            sendDebugSection(source, "Rules", RuntimeMetrics.evaluations.sum() + " evaluated, " + RuntimeMetrics.matched.sum()
+                    + " matched, capped passes " + RuntimeMetrics.cappedRules.sum() + ", capped action lists " + RuntimeMetrics.cappedActions.sum());
+            sendDebugSection(source, "Mutations", RuntimeMetrics.mutations.sum() + " applied, " + RuntimeMetrics.components.sum()
+                    + " components, capped spawns " + RuntimeMetrics.cappedMutators.sum() + ", rejected component lists "
+                    + RuntimeMetrics.cappedComponents.sum());
+            for (var metric : RuntimeMetrics.values()) {
+                sendDebugSection(source, metric.name(), metric.summary());
+            }
+            return 1;
+        }).then(Commands.literal("reset").executes(context -> {
+            RuntimeMetrics.reset();
+            sendDebugHeader(context.getSource(), "Runtime timings reset");
+            return 1;
+        })));
 
         LiteralArgumentBuilder<CommandSourceStack> resetBranch = Commands.literal("reset")
                 .then(buildDebugResetGlobalBranch("global", debugCommandService))
@@ -1185,29 +1234,29 @@ public final class WorldAwakenedCommands {
                 .then(Commands.literal("player")
                         .then(Commands.argument("player", EntityArgument.player())
                                 .then(Commands.literal("stage")
-                                        .then(Commands.argument("id", ResourceLocationArgument.id())
+                                        .then(Commands.argument("id", IdentifierArgument.id())
                                                 .suggests(suggestStageIds(stageService))
                                                 .executes(context -> runDebugClearPlayerStage(
                                                         context.getSource(),
                                                         debugCommandService,
                                                         EntityArgument.getPlayer(context, "player"),
-                                                        ResourceLocationArgument.getId(context, "id")))))
+                                                        IdentifierArgument.getId(context, "id")))))
                                 .then(Commands.literal("trigger")
-                                        .then(Commands.argument("id", ResourceLocationArgument.id())
+                                        .then(Commands.argument("id", IdentifierArgument.id())
                                                 .suggests(suggestTriggerIds(datapackService))
                                                 .executes(context -> runDebugClearPlayerTrigger(
                                                         context.getSource(),
                                                         debugCommandService,
                                                         EntityArgument.getPlayer(context, "player"),
-                                                        ResourceLocationArgument.getId(context, "id")))))
+                                                        IdentifierArgument.getId(context, "id")))))
                                 .then(Commands.literal("rule")
-                                        .then(Commands.argument("id", ResourceLocationArgument.id())
+                                        .then(Commands.argument("id", IdentifierArgument.id())
                                                 .suggests(suggestRuleIds(datapackService))
                                                 .executes(context -> runDebugClearPlayerRule(
                                                         context.getSource(),
                                                         debugCommandService,
                                                         EntityArgument.getPlayer(context, "player"),
-                                                        ResourceLocationArgument.getId(context, "id")))))
+                                                        IdentifierArgument.getId(context, "id")))))
                                 .then(Commands.literal("ascension_instance")
                                         .then(Commands.argument("instance_id", StringArgumentType.word())
                                                 .suggests(suggestAnyInstanceIds(ascensionService))
@@ -1251,26 +1300,26 @@ public final class WorldAwakenedCommands {
             WorldAwakenedDebugCommandService debugCommandService) {
         return Commands.literal(literal)
                 .then(Commands.literal("stage")
-                        .then(Commands.argument("id", ResourceLocationArgument.id())
+                        .then(Commands.argument("id", IdentifierArgument.id())
                                 .suggests(suggestStageIds(stageService))
                                 .executes(context -> runDebugClearWorldStage(
                                         context.getSource(),
                                         debugCommandService,
-                                        ResourceLocationArgument.getId(context, "id")))))
+                                        IdentifierArgument.getId(context, "id")))))
                 .then(Commands.literal("trigger")
-                        .then(Commands.argument("id", ResourceLocationArgument.id())
+                        .then(Commands.argument("id", IdentifierArgument.id())
                                 .suggests(suggestTriggerIds(datapackService))
                                 .executes(context -> runDebugClearWorldTrigger(
                                         context.getSource(),
                                         debugCommandService,
-                                        ResourceLocationArgument.getId(context, "id")))))
+                                        IdentifierArgument.getId(context, "id")))))
                 .then(Commands.literal("rule")
-                        .then(Commands.argument("id", ResourceLocationArgument.id())
+                        .then(Commands.argument("id", IdentifierArgument.id())
                                 .suggests(suggestRuleIds(datapackService))
                                 .executes(context -> runDebugClearWorldRule(
                                         context.getSource(),
                                         debugCommandService,
-                                        ResourceLocationArgument.getId(context, "id")))));
+                                        IdentifierArgument.getId(context, "id")))));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildDebugMutatorsTree(
@@ -1287,12 +1336,12 @@ public final class WorldAwakenedCommands {
     private static LiteralArgumentBuilder<CommandSourceStack> buildDebugMutatorsEvaluateBranch(
             WorldAwakenedMutatorService mutatorService) {
         return Commands.literal("evaluate")
-                .then(Commands.argument("entity_id", ResourceLocationArgument.id())
+                .then(Commands.argument("entity_id", IdentifierArgument.id())
                         .suggests(suggestEntityTypeIds())
                         .executes(context -> runDebugMutatorEvaluate(
                                 context.getSource(),
                                 mutatorService,
-                                ResourceLocationArgument.getId(context, "entity_id"),
+                                IdentifierArgument.getId(context, "entity_id"),
                                 null,
                                 null,
                                 null,
@@ -1301,7 +1350,7 @@ public final class WorldAwakenedCommands {
                                 .executes(context -> runDebugMutatorEvaluate(
                                         context.getSource(),
                                         mutatorService,
-                                        ResourceLocationArgument.getId(context, "entity_id"),
+                                        IdentifierArgument.getId(context, "entity_id"),
                                         DimensionArgument.getDimension(context, "dimension"),
                                         null,
                                         null,
@@ -1312,7 +1361,7 @@ public final class WorldAwakenedCommands {
                                                         .executes(context -> runDebugMutatorEvaluate(
                                                                 context.getSource(),
                                                                 mutatorService,
-                                                                ResourceLocationArgument.getId(context, "entity_id"),
+                                                                IdentifierArgument.getId(context, "entity_id"),
                                                                 DimensionArgument.getDimension(context, "dimension"),
                                                                 DoubleArgumentType.getDouble(context, "x"),
                                                                 DoubleArgumentType.getDouble(context, "y"),
@@ -1323,7 +1372,7 @@ public final class WorldAwakenedCommands {
                                                 .executes(context -> runDebugMutatorEvaluate(
                                                         context.getSource(),
                                                         mutatorService,
-                                                        ResourceLocationArgument.getId(context, "entity_id"),
+                                                        IdentifierArgument.getId(context, "entity_id"),
                                                         null,
                                                         DoubleArgumentType.getDouble(context, "x"),
                                                         DoubleArgumentType.getDouble(context, "y"),
@@ -1334,15 +1383,15 @@ public final class WorldAwakenedCommands {
             WorldAwakenedDatapackService datapackService,
             WorldAwakenedMutatorService mutatorService) {
         return Commands.literal("force_pool")
-                .then(Commands.argument("entity_id", ResourceLocationArgument.id())
+                .then(Commands.argument("entity_id", IdentifierArgument.id())
                         .suggests(suggestEntityTypeIds())
-                        .then(Commands.argument("pool_id", ResourceLocationArgument.id())
+                        .then(Commands.argument("pool_id", IdentifierArgument.id())
                                 .suggests(suggestMutationPoolIds(datapackService))
                                 .executes(context -> runDebugMutatorForcePool(
                                         context.getSource(),
                                         mutatorService,
-                                        ResourceLocationArgument.getId(context, "entity_id"),
-                                        ResourceLocationArgument.getId(context, "pool_id"),
+                                        IdentifierArgument.getId(context, "entity_id"),
+                                        IdentifierArgument.getId(context, "pool_id"),
                                         null,
                                         null,
                                         null,
@@ -1351,8 +1400,8 @@ public final class WorldAwakenedCommands {
                                         .executes(context -> runDebugMutatorForcePool(
                                                 context.getSource(),
                                                 mutatorService,
-                                                ResourceLocationArgument.getId(context, "entity_id"),
-                                                ResourceLocationArgument.getId(context, "pool_id"),
+                                                IdentifierArgument.getId(context, "entity_id"),
+                                                IdentifierArgument.getId(context, "pool_id"),
                                                 DimensionArgument.getDimension(context, "dimension"),
                                                 null,
                                                 null,
@@ -1363,8 +1412,8 @@ public final class WorldAwakenedCommands {
                                                                 .executes(context -> runDebugMutatorForcePool(
                                                                         context.getSource(),
                                                                         mutatorService,
-                                                                        ResourceLocationArgument.getId(context, "entity_id"),
-                                                                        ResourceLocationArgument.getId(context, "pool_id"),
+                                                                        IdentifierArgument.getId(context, "entity_id"),
+                                                                        IdentifierArgument.getId(context, "pool_id"),
                                                                         DimensionArgument.getDimension(context, "dimension"),
                                                                         DoubleArgumentType.getDouble(context, "x"),
                                                                         DoubleArgumentType.getDouble(context, "y"),
@@ -1375,8 +1424,8 @@ public final class WorldAwakenedCommands {
                                                         .executes(context -> runDebugMutatorForcePool(
                                                                 context.getSource(),
                                                                 mutatorService,
-                                                                ResourceLocationArgument.getId(context, "entity_id"),
-                                                                ResourceLocationArgument.getId(context, "pool_id"),
+                                                                IdentifierArgument.getId(context, "entity_id"),
+                                                                IdentifierArgument.getId(context, "pool_id"),
                                                                 null,
                                                                 DoubleArgumentType.getDouble(context, "x"),
                                                                 DoubleArgumentType.getDouble(context, "y"),
@@ -1387,15 +1436,15 @@ public final class WorldAwakenedCommands {
             WorldAwakenedDatapackService datapackService,
             WorldAwakenedMutatorService mutatorService) {
         return Commands.literal("force_mutator")
-                .then(Commands.argument("entity_id", ResourceLocationArgument.id())
+                .then(Commands.argument("entity_id", IdentifierArgument.id())
                         .suggests(suggestEntityTypeIds())
-                        .then(Commands.argument("mutator_id", ResourceLocationArgument.id())
+                        .then(Commands.argument("mutator_id", IdentifierArgument.id())
                                 .suggests(suggestMutatorIds(datapackService))
                                 .executes(context -> runDebugMutatorForceMutator(
                                         context.getSource(),
                                         mutatorService,
-                                        ResourceLocationArgument.getId(context, "entity_id"),
-                                        ResourceLocationArgument.getId(context, "mutator_id"),
+                                        IdentifierArgument.getId(context, "entity_id"),
+                                        IdentifierArgument.getId(context, "mutator_id"),
                                         null,
                                         null,
                                         null,
@@ -1404,8 +1453,8 @@ public final class WorldAwakenedCommands {
                                         .executes(context -> runDebugMutatorForceMutator(
                                                 context.getSource(),
                                                 mutatorService,
-                                                ResourceLocationArgument.getId(context, "entity_id"),
-                                                ResourceLocationArgument.getId(context, "mutator_id"),
+                                                IdentifierArgument.getId(context, "entity_id"),
+                                                IdentifierArgument.getId(context, "mutator_id"),
                                                 DimensionArgument.getDimension(context, "dimension"),
                                                 null,
                                                 null,
@@ -1416,8 +1465,8 @@ public final class WorldAwakenedCommands {
                                                                 .executes(context -> runDebugMutatorForceMutator(
                                                                         context.getSource(),
                                                                         mutatorService,
-                                                                        ResourceLocationArgument.getId(context, "entity_id"),
-                                                                        ResourceLocationArgument.getId(context, "mutator_id"),
+                                                                        IdentifierArgument.getId(context, "entity_id"),
+                                                                        IdentifierArgument.getId(context, "mutator_id"),
                                                                         DimensionArgument.getDimension(context, "dimension"),
                                                                         DoubleArgumentType.getDouble(context, "x"),
                                                                         DoubleArgumentType.getDouble(context, "y"),
@@ -1428,8 +1477,8 @@ public final class WorldAwakenedCommands {
                                                         .executes(context -> runDebugMutatorForceMutator(
                                                                 context.getSource(),
                                                                 mutatorService,
-                                                                ResourceLocationArgument.getId(context, "entity_id"),
-                                                                ResourceLocationArgument.getId(context, "mutator_id"),
+                                                                IdentifierArgument.getId(context, "entity_id"),
+                                                                IdentifierArgument.getId(context, "mutator_id"),
                                                                 null,
                                                                 DoubleArgumentType.getDouble(context, "x"),
                                                                 DoubleArgumentType.getDouble(context, "y"),
@@ -1440,12 +1489,12 @@ public final class WorldAwakenedCommands {
             WorldAwakenedMutatorService mutatorService) {
         return Commands.literal("spawn")
                 .then(Commands.literal("test")
-                        .then(Commands.argument("entity_id", ResourceLocationArgument.id())
+                        .then(Commands.argument("entity_id", IdentifierArgument.id())
                                 .suggests(suggestEntityTypeIds())
                                 .executes(context -> runDebugSpawnTest(
                                         context.getSource(),
                                         mutatorService,
-                                        ResourceLocationArgument.getId(context, "entity_id"),
+                                        IdentifierArgument.getId(context, "entity_id"),
                                         null,
                                         null,
                                         null,
@@ -1454,7 +1503,7 @@ public final class WorldAwakenedCommands {
                                         .executes(context -> runDebugSpawnTest(
                                                 context.getSource(),
                                                 mutatorService,
-                                                ResourceLocationArgument.getId(context, "entity_id"),
+                                                IdentifierArgument.getId(context, "entity_id"),
                                                 DimensionArgument.getDimension(context, "dimension"),
                                                 null,
                                                 null,
@@ -1465,7 +1514,7 @@ public final class WorldAwakenedCommands {
                                                                 .executes(context -> runDebugSpawnTest(
                                                                         context.getSource(),
                                                                         mutatorService,
-                                                                        ResourceLocationArgument.getId(context, "entity_id"),
+                                                                        IdentifierArgument.getId(context, "entity_id"),
                                                                         DimensionArgument.getDimension(context, "dimension"),
                                                                         DoubleArgumentType.getDouble(context, "x"),
                                                                         DoubleArgumentType.getDouble(context, "y"),
@@ -1476,7 +1525,7 @@ public final class WorldAwakenedCommands {
                                                         .executes(context -> runDebugSpawnTest(
                                                                 context.getSource(),
                                                                 mutatorService,
-                                                                ResourceLocationArgument.getId(context, "entity_id"),
+                                                                IdentifierArgument.getId(context, "entity_id"),
                                                                 null,
                                                                 DoubleArgumentType.getDouble(context, "x"),
                                                                 DoubleArgumentType.getDouble(context, "y"),
@@ -1496,12 +1545,12 @@ public final class WorldAwakenedCommands {
         return Commands.literal("evaluate")
                 .then(Commands.argument("target_type", StringArgumentType.word())
                         .suggests(suggestLootTargetTypes())
-                        .then(Commands.argument("target_id", ResourceLocationArgument.id())
+                        .then(Commands.argument("target_id", IdentifierArgument.id())
                                 .executes(context -> runDebugLootEvaluate(
                                         context.getSource(),
                                         lootService,
                                         StringArgumentType.getString(context, "target_type"),
-                                        ResourceLocationArgument.getId(context, "target_id"),
+                                        IdentifierArgument.getId(context, "target_id"),
                                         sourcePlayer(context.getSource()),
                                         null))
                                 .then(Commands.argument("dimension", DimensionArgument.dimension())
@@ -1509,7 +1558,7 @@ public final class WorldAwakenedCommands {
                                                 context.getSource(),
                                                 lootService,
                                                 StringArgumentType.getString(context, "target_type"),
-                                                ResourceLocationArgument.getId(context, "target_id"),
+                                                IdentifierArgument.getId(context, "target_id"),
                                                 sourcePlayer(context.getSource()),
                                                 DimensionArgument.getDimension(context, "dimension"))))
                                 .then(Commands.argument("player", EntityArgument.player())
@@ -1517,7 +1566,7 @@ public final class WorldAwakenedCommands {
                                                 context.getSource(),
                                                 lootService,
                                                 StringArgumentType.getString(context, "target_type"),
-                                                ResourceLocationArgument.getId(context, "target_id"),
+                                                IdentifierArgument.getId(context, "target_id"),
                                                 EntityArgument.getPlayer(context, "player"),
                                                 null))
                                         .then(Commands.argument("dimension", DimensionArgument.dimension())
@@ -1525,7 +1574,7 @@ public final class WorldAwakenedCommands {
                                                         context.getSource(),
                                                         lootService,
                                                         StringArgumentType.getString(context, "target_type"),
-                                                        ResourceLocationArgument.getId(context, "target_id"),
+                                                        IdentifierArgument.getId(context, "target_id"),
                                                         EntityArgument.getPlayer(context, "player"),
                                                         DimensionArgument.getDimension(context, "dimension")))))));
     }
@@ -1534,44 +1583,44 @@ public final class WorldAwakenedCommands {
             WorldAwakenedDatapackService datapackService,
             WorldAwakenedLootService lootService) {
         return Commands.literal("force_profile")
-                .then(Commands.argument("profile_id", ResourceLocationArgument.id())
+                .then(Commands.argument("profile_id", IdentifierArgument.id())
                         .suggests(suggestLootProfileIds(datapackService))
                         .then(Commands.argument("target_type", StringArgumentType.word())
                                 .suggests(suggestLootTargetTypes())
-                                .then(Commands.argument("target_id", ResourceLocationArgument.id())
+                                .then(Commands.argument("target_id", IdentifierArgument.id())
                                         .executes(context -> runDebugLootForceProfile(
                                                 context.getSource(),
                                                 lootService,
-                                                ResourceLocationArgument.getId(context, "profile_id"),
+                                                IdentifierArgument.getId(context, "profile_id"),
                                                 StringArgumentType.getString(context, "target_type"),
-                                                ResourceLocationArgument.getId(context, "target_id"),
+                                                IdentifierArgument.getId(context, "target_id"),
                                                 sourcePlayer(context.getSource()),
                                                 null))
                                         .then(Commands.argument("dimension", DimensionArgument.dimension())
                                                 .executes(context -> runDebugLootForceProfile(
                                                         context.getSource(),
                                                         lootService,
-                                                        ResourceLocationArgument.getId(context, "profile_id"),
+                                                        IdentifierArgument.getId(context, "profile_id"),
                                                         StringArgumentType.getString(context, "target_type"),
-                                                        ResourceLocationArgument.getId(context, "target_id"),
+                                                        IdentifierArgument.getId(context, "target_id"),
                                                         sourcePlayer(context.getSource()),
                                                         DimensionArgument.getDimension(context, "dimension"))))
                                         .then(Commands.argument("player", EntityArgument.player())
                                                 .executes(context -> runDebugLootForceProfile(
                                                         context.getSource(),
                                                         lootService,
-                                                        ResourceLocationArgument.getId(context, "profile_id"),
+                                                        IdentifierArgument.getId(context, "profile_id"),
                                                         StringArgumentType.getString(context, "target_type"),
-                                                        ResourceLocationArgument.getId(context, "target_id"),
+                                                        IdentifierArgument.getId(context, "target_id"),
                                                         EntityArgument.getPlayer(context, "player"),
                                                         null))
                                                 .then(Commands.argument("dimension", DimensionArgument.dimension())
                                                         .executes(context -> runDebugLootForceProfile(
                                                                 context.getSource(),
                                                                 lootService,
-                                                                ResourceLocationArgument.getId(context, "profile_id"),
+                                                                IdentifierArgument.getId(context, "profile_id"),
                                                                 StringArgumentType.getString(context, "target_type"),
-                                                                ResourceLocationArgument.getId(context, "target_id"),
+                                                                IdentifierArgument.getId(context, "target_id"),
                                                                 EntityArgument.getPlayer(context, "player"),
                                                                 DimensionArgument.getDimension(context, "dimension"))))))));
     }
@@ -1580,12 +1629,12 @@ public final class WorldAwakenedCommands {
             WorldAwakenedInvasionService invasionService) {
         return Commands.literal("invasion")
                 .then(Commands.literal("evaluate")
-                        .then(Commands.argument("profile_id", ResourceLocationArgument.id())
+                        .then(Commands.argument("profile_id", IdentifierArgument.id())
                                 .suggests(suggestEnabledInvasionProfileIds(invasionService))
                                 .executes(context -> runDebugInvasionEvaluate(
                                         context.getSource(),
                                         invasionService,
-                                        ResourceLocationArgument.getId(context, "profile_id"),
+                                        IdentifierArgument.getId(context, "profile_id"),
                                         null,
                                         null,
                                         null,
@@ -1594,7 +1643,7 @@ public final class WorldAwakenedCommands {
                                         .executes(context -> runDebugInvasionEvaluate(
                                                 context.getSource(),
                                                 invasionService,
-                                                ResourceLocationArgument.getId(context, "profile_id"),
+                                                IdentifierArgument.getId(context, "profile_id"),
                                                 DimensionArgument.getDimension(context, "dimension"),
                                                 null,
                                                 null,
@@ -1605,7 +1654,7 @@ public final class WorldAwakenedCommands {
                                                                 .executes(context -> runDebugInvasionEvaluate(
                                                                         context.getSource(),
                                                                         invasionService,
-                                                                        ResourceLocationArgument.getId(context, "profile_id"),
+                                                                        IdentifierArgument.getId(context, "profile_id"),
                                                                         DimensionArgument.getDimension(context, "dimension"),
                                                                         DoubleArgumentType.getDouble(context, "x"),
                                                                         DoubleArgumentType.getDouble(context, "y"),
@@ -1616,7 +1665,7 @@ public final class WorldAwakenedCommands {
                                                         .executes(context -> runDebugInvasionEvaluate(
                                                                 context.getSource(),
                                                                 invasionService,
-                                                                ResourceLocationArgument.getId(context, "profile_id"),
+                                                                IdentifierArgument.getId(context, "profile_id"),
                                                                 null,
                                                                 DoubleArgumentType.getDouble(context, "x"),
                                                                 DoubleArgumentType.getDouble(context, "y"),
@@ -1704,12 +1753,12 @@ public final class WorldAwakenedCommands {
     private static LiteralArgumentBuilder<CommandSourceStack> buildDebugCompatEvaluateBranch(
             WorldAwakenedCompatibilityService compatibilityService) {
         return Commands.literal("evaluate")
-                .then(Commands.argument("integration_id", ResourceLocationArgument.id())
+                .then(Commands.argument("integration_id", IdentifierArgument.id())
                         .suggests(suggestIntegrationIds(compatibilityService))
                         .executes(context -> runDebugCompatEvaluate(
                                 context.getSource(),
                                 compatibilityService,
-                                ResourceLocationArgument.getId(context, "integration_id"),
+                                IdentifierArgument.getId(context, "integration_id"),
                                 sourcePlayer(context.getSource()),
                                 null,
                                 null))
@@ -1717,7 +1766,7 @@ public final class WorldAwakenedCommands {
                                 .executes(context -> runDebugCompatEvaluate(
                                         context.getSource(),
                                         compatibilityService,
-                                        ResourceLocationArgument.getId(context, "integration_id"),
+                                        IdentifierArgument.getId(context, "integration_id"),
                                         sourcePlayer(context.getSource()),
                                         null,
                                         DimensionArgument.getDimension(context, "dimension"))))
@@ -1725,7 +1774,7 @@ public final class WorldAwakenedCommands {
                                 .executes(context -> runDebugCompatEvaluate(
                                         context.getSource(),
                                         compatibilityService,
-                                        ResourceLocationArgument.getId(context, "integration_id"),
+                                        IdentifierArgument.getId(context, "integration_id"),
                                         EntityArgument.getPlayer(context, "player"),
                                         null,
                                         null))
@@ -1733,7 +1782,7 @@ public final class WorldAwakenedCommands {
                                         .executes(context -> runDebugCompatEvaluate(
                                                 context.getSource(),
                                                 compatibilityService,
-                                                ResourceLocationArgument.getId(context, "integration_id"),
+                                                IdentifierArgument.getId(context, "integration_id"),
                                                 EntityArgument.getPlayer(context, "player"),
                                                 null,
                                                 DimensionArgument.getDimension(context, "dimension"))))
@@ -1741,7 +1790,7 @@ public final class WorldAwakenedCommands {
                                         .executes(context -> runDebugCompatEvaluate(
                                                 context.getSource(),
                                                 compatibilityService,
-                                                ResourceLocationArgument.getId(context, "integration_id"),
+                                                IdentifierArgument.getId(context, "integration_id"),
                                                 EntityArgument.getPlayer(context, "player"),
                                                 EntityArgument.getEntity(context, "entity"),
                                                 null))
@@ -1749,7 +1798,7 @@ public final class WorldAwakenedCommands {
                                                 .executes(context -> runDebugCompatEvaluate(
                                                         context.getSource(),
                                                         compatibilityService,
-                                                        ResourceLocationArgument.getId(context, "integration_id"),
+                                                        IdentifierArgument.getId(context, "integration_id"),
                                                         EntityArgument.getPlayer(context, "player"),
                                                         EntityArgument.getEntity(context, "entity"),
                                                         DimensionArgument.getDimension(context, "dimension"))))))
@@ -1757,7 +1806,7 @@ public final class WorldAwakenedCommands {
                                 .executes(context -> runDebugCompatEvaluate(
                                         context.getSource(),
                                         compatibilityService,
-                                        ResourceLocationArgument.getId(context, "integration_id"),
+                                        IdentifierArgument.getId(context, "integration_id"),
                                         sourcePlayer(context.getSource()),
                                         EntityArgument.getEntity(context, "entity"),
                                         null))
@@ -1765,7 +1814,7 @@ public final class WorldAwakenedCommands {
                                         .executes(context -> runDebugCompatEvaluate(
                                                 context.getSource(),
                                                 compatibilityService,
-                                                ResourceLocationArgument.getId(context, "integration_id"),
+                                                IdentifierArgument.getId(context, "integration_id"),
                                                 sourcePlayer(context.getSource()),
                                                 EntityArgument.getEntity(context, "entity"),
                                                 DimensionArgument.getDimension(context, "dimension"))))));
@@ -1868,11 +1917,11 @@ public final class WorldAwakenedCommands {
                 + formatMobVitals(mob)
                 + " has_provenance="
                 + inspect.hasProvenance());
-        sendInspectLine(source, " - mutation_pool=" + inspect.sourcePoolId().map(ResourceLocation::toString).orElse("<none>"));
-        sendInspectLine(source, " - source_rules=" + formatResourceLocations(inspect.sourceRuleIds()));
-        sendInspectLine(source, " - applied_mutation_ids=" + formatResourceLocations(inspect.mutatorIds()));
-        sendInspectLine(source, " - applied_components=" + formatResourceLocations(inspect.componentIds()));
-        sendInspectLine(source, " - mutation_stage_context=" + formatResourceLocations(inspect.stageContext()));
+        sendInspectLine(source, " - mutation_pool=" + inspect.sourcePoolId().map(Identifier::toString).orElse("<none>"));
+        sendInspectLine(source, " - source_rules=" + formatIdentifiers(inspect.sourceRuleIds()));
+        sendInspectLine(source, " - applied_mutation_ids=" + formatIdentifiers(inspect.mutatorIds()));
+        sendInspectLine(source, " - applied_components=" + formatIdentifiers(inspect.componentIds()));
+        sendInspectLine(source, " - mutation_stage_context=" + formatIdentifiers(inspect.stageContext()));
         sendInspectLine(source, " - mutation_trace_id=" + (inspect.traceId().isBlank() ? "<none>" : inspect.traceId()));
         sendInspectLine(source, " - mutation_depth="
                 + inspect.mutationDepth()
@@ -1894,12 +1943,12 @@ public final class WorldAwakenedCommands {
                 + WorldAwakenedMutationProvenance.WA_MUTATION_DEPTH
                 + ", "
                 + WorldAwakenedMutationProvenance.WA_ORIGIN);
-        sendInspectLine(source, " - resolvable_mutators=" + formatResourceLocations(inspect.resolvedMutatorIds()));
-        sendInspectLine(source, " - missing_mutators=" + formatResourceLocations(inspect.missingMutatorIds()));
+        sendInspectLine(source, " - resolvable_mutators=" + formatIdentifiers(inspect.resolvedMutatorIds()));
+        sendInspectLine(source, " - missing_mutators=" + formatIdentifiers(inspect.missingMutatorIds()));
         sendInspectLine(source, " - total_power=" + inspect.totalPower()
-                + " rarity=" + inspect.rarityId().map(ResourceLocation::toString).orElse("none"));
+                + " rarity=" + inspect.rarityId().map(Identifier::toString).orElse("none"));
         if (!inspect.generatedEffectIds().isEmpty()) {
-            sendInspectLine(source, " - generated_effects=" + formatResourceLocations(inspect.generatedEffectIds()));
+            sendInspectLine(source, " - generated_effects=" + formatIdentifiers(inspect.generatedEffectIds()));
             sendInspectLine(source, " - generated_resolved_components");
             for (WorldAwakenedMutationProvenance.ResolvedMutationComponent component
                     : inspect.generatedResolvedComponents()) {
@@ -1921,17 +1970,17 @@ public final class WorldAwakenedCommands {
                         ? " + " + formatNumber(mob.getAbsorptionAmount()) + " absorption"
                         : ""));
         sendInspectReadableField(source, "Offense", "attack "
-                + currentAttributeValue(inspect.attributes(), "minecraft:generic.attack_damage"));
+                + currentAttributeValue(inspect.attributes(), Attributes.ATTACK_DAMAGE));
         sendInspectReadableField(source, "Defense", "armor "
-                + currentAttributeValue(inspect.attributes(), "minecraft:generic.armor")
+                + currentAttributeValue(inspect.attributes(), Attributes.ARMOR)
                 + " | toughness "
-                + currentAttributeValue(inspect.attributes(), "minecraft:generic.armor_toughness")
+                + currentAttributeValue(inspect.attributes(), Attributes.ARMOR_TOUGHNESS)
                 + " | knockback resistance "
-                + currentAttributeValue(inspect.attributes(), "minecraft:generic.knockback_resistance"));
+                + currentAttributeValue(inspect.attributes(), Attributes.KNOCKBACK_RESISTANCE));
         sendInspectReadableField(source, "Mobility", "speed "
-                + currentAttributeValue(inspect.attributes(), "minecraft:generic.movement_speed")
+                + currentAttributeValue(inspect.attributes(), Attributes.MOVEMENT_SPEED)
                 + " | follow range "
-                + currentAttributeValue(inspect.attributes(), "minecraft:generic.follow_range"));
+                + currentAttributeValue(inspect.attributes(), Attributes.FOLLOW_RANGE));
         List<String> equipment = formatMobEquipment(mob);
         if (!equipment.isEmpty()) {
             sendInspectLine(source, " - Equipment");
@@ -2011,7 +2060,7 @@ public final class WorldAwakenedCommands {
         } else {
             for (WorldAwakenedMutationProvenance.ComponentFailureEntry failure : inspect.failedComponents()) {
                 sendInspectLine(source, Component.literal("   mutator="
-                        + failure.mutatorId().map(ResourceLocation::toString).orElse("<none>")
+                        + failure.mutatorId().map(Identifier::toString).orElse("<none>")
                         + " component="
                         + failure.componentType()
                         + " code="
@@ -2122,9 +2171,10 @@ public final class WorldAwakenedCommands {
 
     private static String currentAttributeValue(
             List<WorldAwakenedMutatorService.AttributeInspection> attributes,
-            String attributeId) {
+            Holder<Attribute> type) {
+        Identifier attributeId = type.unwrapKey().orElseThrow().identifier();
         return attributes.stream()
-                .filter(attribute -> attribute.attributeId().toString().equals(attributeId))
+                .filter(attribute -> attribute.attributeId().equals(attributeId))
                 .findFirst()
                 .map(attribute -> formatNumber(attribute.currentValue()))
                 .orElse("n/a");
@@ -2200,7 +2250,7 @@ public final class WorldAwakenedCommands {
     private static int runDebugMutatorEvaluate(
             CommandSourceStack source,
             WorldAwakenedMutatorService mutatorService,
-            ResourceLocation entityTypeId,
+            Identifier entityTypeId,
             ServerLevel explicitLevel,
             Double x,
             Double y,
@@ -2230,8 +2280,8 @@ public final class WorldAwakenedCommands {
     private static int runDebugMutatorForcePool(
             CommandSourceStack source,
             WorldAwakenedMutatorService mutatorService,
-            ResourceLocation entityTypeId,
-            ResourceLocation poolId,
+            Identifier entityTypeId,
+            Identifier poolId,
             ServerLevel explicitLevel,
             Double x,
             Double y,
@@ -2262,8 +2312,8 @@ public final class WorldAwakenedCommands {
     private static int runDebugMutatorForceMutator(
             CommandSourceStack source,
             WorldAwakenedMutatorService mutatorService,
-            ResourceLocation entityTypeId,
-            ResourceLocation mutatorId,
+            Identifier entityTypeId,
+            Identifier mutatorId,
             ServerLevel explicitLevel,
             Double x,
             Double y,
@@ -2294,7 +2344,7 @@ public final class WorldAwakenedCommands {
     private static int runDebugSpawnTest(
             CommandSourceStack source,
             WorldAwakenedMutatorService mutatorService,
-            ResourceLocation entityTypeId,
+            Identifier entityTypeId,
             ServerLevel explicitLevel,
             Double x,
             Double y,
@@ -2324,7 +2374,7 @@ public final class WorldAwakenedCommands {
     private static int runInvasionStart(
             CommandSourceStack source,
             WorldAwakenedInvasionService invasionService,
-            ResourceLocation profileId) {
+            Identifier profileId) {
         ServerLevel level = requireCommandLevel(source, "World Awakened invasion start requires a server level context.");
         if (level == null) {
             return 0;
@@ -2351,7 +2401,7 @@ public final class WorldAwakenedCommands {
         WorldAwakenedInvasionService.InvasionContextSnapshot context = result.context()
                 .orElseGet(() -> invasionService.contextSnapshot(level));
         sendOperatorSummary(source, Component.literal("Invasion started: profile="
-                + context.profileId().map(ResourceLocation::toString).orElse(profileId.toString())
+                + context.profileId().map(Identifier::toString).orElse(profileId.toString())
                 + " instance="
                 + context.instanceId()
                 + " warning_active="
@@ -2365,7 +2415,7 @@ public final class WorldAwakenedCommands {
         sendOperatorDetail(source, "display_name="
                 + (context.displayName().isBlank() ? "<none>" : context.displayName())
                 + " reward_profile="
-                + context.rewardProfile().map(ResourceLocation::toString).orElse("<none>")
+                + context.rewardProfile().map(Identifier::toString).orElse("<none>")
                 + " tags="
                 + formatStringSet(context.tags()));
         sendOperatorDetail(source, "trace_id=" + result.traceId());
@@ -2401,7 +2451,7 @@ public final class WorldAwakenedCommands {
         WorldAwakenedInvasionService.InvasionContextSnapshot stopped = result.stoppedContext()
                 .orElseGet(() -> invasionService.contextSnapshot(level));
         sendOperatorSummary(source, Component.literal("Invasion stopped: profile="
-                + stopped.profileId().map(ResourceLocation::toString).orElse("<unknown>")
+                + stopped.profileId().map(Identifier::toString).orElse("<unknown>")
                 + " instance="
                 + stopped.instanceId()
                 + " ")
@@ -2432,7 +2482,7 @@ public final class WorldAwakenedCommands {
         }
 
         sendOperatorSummary(source, "Invasion active: profile="
-                + context.profileId().map(ResourceLocation::toString).orElse("<unknown>")
+                + context.profileId().map(Identifier::toString).orElse("<unknown>")
                 + " display_name="
                 + (context.displayName().isBlank() ? "<none>" : context.displayName())
                 + " instance="
@@ -2443,7 +2493,7 @@ public final class WorldAwakenedCommands {
                 + context.remainingDurationSeconds()
                 + " pressure_modifier="
                 + formatNumber(context.pressureModifier()), false);
-        sendInspectLine(source, " - reward_profile=" + context.rewardProfile().map(ResourceLocation::toString).orElse("<none>"));
+        sendInspectLine(source, " - reward_profile=" + context.rewardProfile().map(Identifier::toString).orElse("<none>"));
         sendInspectLine(source, " - tags=" + formatStringSet(context.tags()));
         sendInspectLine(source, " - started_at_millis=" + context.startedAtMillis());
         sendInspectLine(source, " - profile_cooldown_remaining_ms=" + context.profileCooldownRemainingMillis());
@@ -2455,7 +2505,7 @@ public final class WorldAwakenedCommands {
             CommandSourceStack source,
             WorldAwakenedDatapackService datapackService,
             WorldAwakenedInvasionService invasionService,
-            ResourceLocation profileId) {
+            Identifier profileId) {
         ServerLevel level = requireCommandLevel(source, "World Awakened invasion inspect requires a server level context.");
         if (level == null) {
             return 0;
@@ -2492,9 +2542,9 @@ public final class WorldAwakenedCommands {
         sendInspectLine(source, " - pressure_modifier="
                 + formatNumber(profile.pressureModifier())
                 + " reward_profile="
-                + profile.rewardProfile().map(ResourceLocation::toString).orElse("<none>"));
-        sendInspectLine(source, " - dimensions=" + formatResourceLocations(profile.dimensions()));
-        sendInspectLine(source, " - biome_filters=" + formatResourceLocations(profile.biomeFilters()));
+                + profile.rewardProfile().map(Identifier::toString).orElse("<none>"));
+        sendInspectLine(source, " - dimensions=" + formatIdentifiers(profile.dimensions()));
+        sendInspectLine(source, " - biome_filters=" + formatIdentifiers(profile.biomeFilters()));
         sendInspectLine(source, " - tags=" + formatStringList(profile.tags()));
         sendInspectLine(source, " - conditions=" + profile.conditions().size());
         sendInspectLine(source, " - stage_filters=" + profile.stageFilters().map(JsonElement::toString).orElse("<none>"));
@@ -2512,7 +2562,7 @@ public final class WorldAwakenedCommands {
     private static int runDebugInvasionEvaluate(
             CommandSourceStack source,
             WorldAwakenedInvasionService invasionService,
-            ResourceLocation profileId,
+            Identifier profileId,
             ServerLevel explicitLevel,
             Double x,
             Double y,
@@ -2531,7 +2581,7 @@ public final class WorldAwakenedCommands {
         WorldAwakenedInvasionService.InvasionEvaluateResult result = invasionService.debugEvaluateProfile(
                 target.get().level(),
                 profileId,
-                target.get().level().dimension().location(),
+                target.get().level().dimension().identifier(),
                 target.get().position());
         sendDebugHeader(source, Component.literal("Invasion debug evaluate: trace_id="
                 + result.traceId())
@@ -2541,7 +2591,7 @@ public final class WorldAwakenedCommands {
                 "profile="
                         + result.profileId()
                         + " dimension="
-                        + target.get().level().dimension().location()
+                        + target.get().level().dimension().identifier()
                         + " pos="
                         + formatBlockPos(target.get().position()));
         sendDebugSection(source, "active_context",
@@ -2575,8 +2625,8 @@ public final class WorldAwakenedCommands {
         sendDebugSection(source, "eligibility_rejections", formatStringList(eligibility.rejectionReasons()));
 
         WorldAwakenedInvasionService.InvasionPoolSummary poolSummary = result.poolSummary().orElseThrow();
-        sendDebugSection(source, "pool_newly_eligible", formatResourceLocations(poolSummary.newlyEligiblePools()));
-        sendDebugSection(source, "pool_already_eligible", formatResourceLocations(poolSummary.alreadyEligiblePools()));
+        sendDebugSection(source, "pool_newly_eligible", formatIdentifiers(poolSummary.newlyEligiblePools()));
+        sendDebugSection(source, "pool_already_eligible", formatIdentifiers(poolSummary.alreadyEligiblePools()));
         sendDebugSection(source, "pool_rejected", formatInvasionRejectedPools(poolSummary.rejectedPools()));
         return 1;
     }
@@ -2585,7 +2635,7 @@ public final class WorldAwakenedCommands {
             CommandSourceStack source,
             WorldAwakenedLootService lootService,
             String rawTargetType,
-            ResourceLocation targetId,
+            Identifier targetId,
             ServerPlayer player,
             ServerLevel explicitLevel) {
         Optional<WorldAwakenedLootService.LootTargetType> targetType =
@@ -2612,9 +2662,9 @@ public final class WorldAwakenedCommands {
     private static int runLootForceProfile(
             CommandSourceStack source,
             WorldAwakenedLootService lootService,
-            ResourceLocation profileId,
+            Identifier profileId,
             String rawTargetType,
-            ResourceLocation targetId,
+            Identifier targetId,
             ServerPlayer player,
             ServerLevel explicitLevel) {
         Optional<WorldAwakenedLootService.LootTargetType> targetType =
@@ -2642,7 +2692,7 @@ public final class WorldAwakenedCommands {
             CommandSourceStack source,
             WorldAwakenedLootService lootService,
             String rawTargetType,
-            ResourceLocation targetId,
+            Identifier targetId,
             ServerPlayer player,
             ServerLevel explicitLevel) {
         Optional<WorldAwakenedLootService.LootTargetType> targetType =
@@ -2669,9 +2719,9 @@ public final class WorldAwakenedCommands {
     private static int runDebugLootForceProfile(
             CommandSourceStack source,
             WorldAwakenedLootService lootService,
-            ResourceLocation profileId,
+            Identifier profileId,
             String rawTargetType,
-            ResourceLocation targetId,
+            Identifier targetId,
             ServerPlayer player,
             ServerLevel explicitLevel) {
         Optional<WorldAwakenedLootService.LootTargetType> targetType =
@@ -2736,7 +2786,7 @@ public final class WorldAwakenedCommands {
                 + result.context().playerName().orElse("<none>")
                 + " dimension="
                 + result.context().dimensionId());
-        sendOperatorDetail(source, "candidates=" + formatResourceLocations(result.candidateProfiles()));
+        sendOperatorDetail(source, "candidates=" + formatIdentifiers(result.candidateProfiles()));
         sendOperatorDetail(source, "matched=" + formatLootMatched(result.profileDecisions()));
         sendOperatorDetail(source, "rejected=" + formatLootRejected(result.profileDecisions()));
         sendOperatorDetail(source, "operations=" + formatLootOperations(result.operations()));
@@ -2764,22 +2814,22 @@ public final class WorldAwakenedCommands {
                         + " target_id="
                         + result.context().targetId()
                         + " loot_table="
-                        + result.context().lootTableId().map(ResourceLocation::toString).orElse("<none>")
+                        + result.context().lootTableId().map(Identifier::toString).orElse("<none>")
                         + " entity_type="
-                        + result.context().entityTypeId().map(ResourceLocation::toString).orElse("<none>")
+                        + result.context().entityTypeId().map(Identifier::toString).orElse("<none>")
                         + " mutated="
                         + result.context().entityIsMutated()
                         + " mutation_tags="
-                        + formatResourceLocations(result.context().mutationTags())
+                        + formatIdentifiers(result.context().mutationTags())
                         + " player="
                         + result.context().playerName().orElse("<none>")
                         + " dimension="
                         + result.context().dimensionId());
         sendDebugSection(source, "stage_context",
                 "world="
-                        + formatResourceLocations(result.context().worldStageSnapshot())
+                        + formatIdentifiers(result.context().worldStageSnapshot())
                         + " player="
-                        + formatResourceLocations(result.context().playerStageSnapshot()));
+                        + formatIdentifiers(result.context().playerStageSnapshot()));
         sendDebugSection(source, "compat",
                 "apotheosis_active="
                         + result.context().apotheosisCompatActive()
@@ -2789,7 +2839,7 @@ public final class WorldAwakenedCommands {
                         : "<none>")
                         + " tier_detail="
                         + result.context().apotheosisTierDetail().orElse("<none>"));
-        sendDebugSection(source, "candidates", formatResourceLocations(result.candidateProfiles()));
+        sendDebugSection(source, "candidates", formatIdentifiers(result.candidateProfiles()));
         sendDebugSection(source, "matched", formatLootMatched(result.profileDecisions()));
         sendDebugSection(source, "rejected", formatLootRejected(result.profileDecisions()));
         sendDebugSection(source, "operations", formatLootOperations(result.operations()));
@@ -2898,7 +2948,7 @@ public final class WorldAwakenedCommands {
                 difficultyScalarService.setChallengeModifier(
                         level,
                         player,
-                        source.hasPermission(2),
+                        Commands.LEVEL_GAMEMASTERS.check(source.permissions()),
                         WorldAwakenedEffectiveDifficultyScalarService.ChallengeScope.PLAYER,
                         value,
                         actorName(source));
@@ -2932,7 +2982,7 @@ public final class WorldAwakenedCommands {
                 difficultyScalarService.setChallengeModifier(
                         level,
                         sourcePlayer(source),
-                        source.hasPermission(2),
+                        Commands.LEVEL_GAMEMASTERS.check(source.permissions()),
                         WorldAwakenedEffectiveDifficultyScalarService.ChallengeScope.WORLD,
                         value,
                         actorName(source));
@@ -2951,7 +3001,7 @@ public final class WorldAwakenedCommands {
             return 0;
         }
         WorldAwakenedEffectiveDifficultyScalarService.MutationResult result =
-                difficultyScalarService.submitVote(level, player, voteYes, player.getGameProfile().getName());
+                difficultyScalarService.submitVote(level, player, voteYes, player.getGameProfile().name());
         return emitDifficultyMutationResult(source, result, "vote");
     }
 
@@ -2975,7 +3025,7 @@ public final class WorldAwakenedCommands {
         sendDebugHeader(source, "Difficulty scalar debug");
         sendDebugSection(source, "context",
                 "player="
-                        + (targetPlayer == null ? "<none>" : targetPlayer.getGameProfile().getName())
+                        + (targetPlayer == null ? "<none>" : targetPlayer.getGameProfile().name())
                         + " scope="
                         + breakdown.challengeScopeUsed());
         sendDebugSection(source, "modifiers",
@@ -3002,7 +3052,7 @@ public final class WorldAwakenedCommands {
     private static int runDebugCompatEvaluate(
             CommandSourceStack source,
             WorldAwakenedCompatibilityService compatibilityService,
-            ResourceLocation integrationId,
+            Identifier integrationId,
             ServerPlayer targetPlayer,
             Entity targetEntity,
             ServerLevel explicitLevel) {
@@ -3026,13 +3076,13 @@ public final class WorldAwakenedCommands {
                 .append(copyButton("Copy ID", integration.integrationId().toString(), "Copy integration ID")));
         sendDebugSection(source, "context",
                 "player="
-                        + (targetPlayer == null ? "<none>" : targetPlayer.getGameProfile().getName())
+                        + (targetPlayer == null ? "<none>" : targetPlayer.getGameProfile().name())
                         + " entity="
                         + (targetEntity == null
                         ? "<none>"
                         : BuiltInRegistries.ENTITY_TYPE.getKey(targetEntity.getType()))
                         + " dimension="
-                        + level.dimension().location());
+                        + level.dimension().identifier());
         sendDebugSection(source, "activation",
                 "active="
                         + integration.active()
@@ -3062,7 +3112,7 @@ public final class WorldAwakenedCommands {
                         + " special_conditions="
                         + integration.specialConditionCount()
                         + " loot_targets="
-                        + formatResourceLocations(integration.lootTargets()));
+                        + formatIdentifiers(integration.lootTargets()));
 
         if ("apotheosis".equals(integration.modId())) {
             WorldAwakenedCompatibilityService.ApotheosisTierResolution tier =
@@ -3113,13 +3163,13 @@ public final class WorldAwakenedCommands {
                 .append(copyButton("Copy Key", evaluation.providerKey(), "Copy scalar provider key")));
         sendDebugSection(source, "context",
                 "player="
-                        + (targetPlayer == null ? "<none>" : targetPlayer.getGameProfile().getName())
+                        + (targetPlayer == null ? "<none>" : targetPlayer.getGameProfile().name())
                         + " entity="
                         + (targetEntity == null
                         ? "<none>"
                         : BuiltInRegistries.ENTITY_TYPE.getKey(targetEntity.getType()))
                         + " dimension="
-                        + level.dimension().location());
+                        + level.dimension().identifier());
         sendDebugSection(source, "evaluation",
                 "available="
                         + evaluation.available()
@@ -3204,7 +3254,7 @@ public final class WorldAwakenedCommands {
                         + " pos="
                         + formatBlockPos(snapshot.position())
                         + " biome="
-                        + snapshot.biomeId().map(ResourceLocation::toString).orElse("<unknown>")
+                        + snapshot.biomeId().map(Identifier::toString).orElse("<unknown>")
                         + " entity="
                         + snapshot.entityTypeId()
                         + " category="
@@ -3217,7 +3267,7 @@ public final class WorldAwakenedCommands {
                         + " progression_mode="
                         + snapshot.progressionMode()
                         + " stage_context="
-                        + formatResourceLocations(snapshot.stageContext()));
+                        + formatIdentifiers(snapshot.stageContext()));
         sendDebugSection(source, "attribution",
                 snapshot.attributedPlayer()
                         .map(player -> player.name() + "(" + player.uuid() + ")")
@@ -3265,7 +3315,7 @@ public final class WorldAwakenedCommands {
         }
         ServerLevel replayLevel = null;
         for (ServerLevel level : source.getServer().getAllLevels()) {
-            if (level.dimension().location().equals(snapshot.dimensionId())) {
+            if (level.dimension().identifier().equals(snapshot.dimensionId())) {
                 replayLevel = level;
                 break;
             }
@@ -3302,7 +3352,7 @@ public final class WorldAwakenedCommands {
                                 snapshot.categoryAllowed(),
                                 snapshot.peacefulBlocked(),
                                 snapshot.sourceKey()));
-        String replayPlayerName = replayPlayer == null ? "<none>" : replayPlayer.getGameProfile().getName();
+        String replayPlayerName = replayPlayer == null ? "<none>" : replayPlayer.getGameProfile().name();
         boolean replayMissingCapturedPlayer = missingReplayPlayer;
         sendDebugSection(source, "replay_scalar",
                 "base="
@@ -3354,7 +3404,7 @@ public final class WorldAwakenedCommands {
                 difficultyScalarService.resolveSpawnPressureScalar(
                         target.get().level(),
                         player,
-                        target.get().level().dimension().location(),
+                        target.get().level().dimension().identifier(),
                         1.0D,
                         Map.of(),
                         0.0D,
@@ -3367,11 +3417,11 @@ public final class WorldAwakenedCommands {
         sendDebugHeader(source, "Pressure evaluate debug");
         sendDebugSection(source, "context",
                 "dimension="
-                        + target.get().level().dimension().location()
+                        + target.get().level().dimension().identifier()
                         + " pos="
                         + formatBlockPos(target.get().position())
                         + " player="
-                        + (player == null ? "<none>" : player.getGameProfile().getName()));
+                        + (player == null ? "<none>" : player.getGameProfile().name()));
         sendDebugSection(source, "modifiers",
                 "base="
                         + formatNumber(breakdown.baseValue())
@@ -3427,7 +3477,7 @@ public final class WorldAwakenedCommands {
                         result.spawnOrigin(),
                         result.progressionMode(),
                         result.attributedPlayer()));
-        sendDebugSection(source, "stage_context", formatResourceLocations(result.stageContext()));
+        sendDebugSection(source, "stage_context", formatIdentifiers(result.stageContext()));
         sendDebugSection(source, "external_scalars",
                 formatScalarBreakdownInline(
                         result.chanceResult().flatMap(WorldAwakenedMutatorService.MutationChanceResult::scalarBreakdown)));
@@ -3444,19 +3494,19 @@ public final class WorldAwakenedCommands {
                         + "/total_pools="
                         + result.totalPoolCount()
                         + " candidate_pools="
-                        + formatResourceLocations(result.indexedCandidatePoolIds()));
-        sendDebugSection(source, "pools.candidate", formatResourceLocations(result.eligiblePoolIds()));
+                        + formatIdentifiers(result.indexedCandidatePoolIds()));
+        sendDebugSection(source, "pools.candidate", formatIdentifiers(result.eligiblePoolIds()));
         sendDebugSection(source, "pools.rejected", formatRejectedObjects(result.rejectedPools(), "pool"));
-        sendDebugSection(source, "pools.selected", result.selectedPoolId().map(ResourceLocation::toString).orElse("<none>"));
+        sendDebugSection(source, "pools.selected", result.selectedPoolId().map(Identifier::toString).orElse("<none>"));
         sendDebugSection(source, "chance", formatMutationChanceResult(result.chanceResult()));
         sendDebugSection(source, "limits",
                 "requested_mutator_cap="
                         + result.requestedMutatorCap()
                         + " enforced_mutator_cap="
                         + result.enforcedMutatorCap());
-        sendDebugSection(source, "mutators.candidate", formatResourceLocations(result.eligibleMutatorIds()));
+        sendDebugSection(source, "mutators.candidate", formatIdentifiers(result.eligibleMutatorIds()));
         sendDebugSection(source, "mutators.rejected", formatRejectedObjects(result.rejectedMutators(), "mutator"));
-        sendDebugSection(source, "mutators.selected", formatResourceLocations(result.selectedMutatorIds()));
+        sendDebugSection(source, "mutators.selected", formatIdentifiers(result.selectedMutatorIds()));
         sendDebugSection(source, "components.applied", formatAppliedMutations(result.appliedMutations()));
         sendDebugSection(source, "components.failed", formatComponentFailures(result.componentFailures()));
         if (result.skipped()) {
@@ -3527,7 +3577,7 @@ public final class WorldAwakenedCommands {
             String commandPath) {
         ServerLevel level = explicitLevel;
         if (level == null && targetPlayer != null) {
-            level = targetPlayer.serverLevel();
+            level = targetPlayer.level();
         }
         if (level == null && targetEntity != null && targetEntity.level() instanceof ServerLevel entityLevel) {
             level = entityLevel;
@@ -3542,11 +3592,11 @@ public final class WorldAwakenedCommands {
             sendOperatorDetail(source, Component.literal("context: command="
                     + commandPath
                     + " player="
-                    + (targetPlayer == null ? "<none>" : targetPlayer.getGameProfile().getName())
+                    + (targetPlayer == null ? "<none>" : targetPlayer.getGameProfile().name())
                     + " entity="
                     + (targetEntity == null ? "<none>" : targetEntity.getStringUUID())
                     + " dimension="
-                    + level.dimension().location()).withStyle(ChatFormatting.DARK_GRAY));
+                    + level.dimension().identifier()).withStyle(ChatFormatting.DARK_GRAY));
         }
         return level;
     }
@@ -3579,14 +3629,14 @@ public final class WorldAwakenedCommands {
             sendOperatorDetail(source, Component.literal("context: command="
                     + commandPath
                     + " dimension="
-                    + level.dimension().location()
+                    + level.dimension().identifier()
                     + " pos="
                     + formatBlockPos(position)).withStyle(ChatFormatting.DARK_GRAY));
         }
         return Optional.of(new SpawnCommandTarget(level, position));
     }
 
-    private static EntityType<?> resolveEntityType(CommandSourceStack source, ResourceLocation entityTypeId) {
+    private static EntityType<?> resolveEntityType(CommandSourceStack source, Identifier entityTypeId) {
         Optional<EntityType<?>> entityType = BuiltInRegistries.ENTITY_TYPE.getOptional(entityTypeId);
         if (entityType.isPresent()) {
             return entityType.get();
@@ -3622,7 +3672,7 @@ public final class WorldAwakenedCommands {
             return "<none>";
         }
         return appliedMutations.stream()
-                .map(applied -> applied.mutatorId() + " -> [" + formatResourceLocations(applied.appliedComponentTypes()) + "]")
+                .map(applied -> applied.mutatorId() + " -> [" + formatIdentifiers(applied.appliedComponentTypes()) + "]")
                 .collect(Collectors.joining(" | "));
     }
 
@@ -3647,7 +3697,7 @@ public final class WorldAwakenedCommands {
         }
         return failures.stream()
                 .map(failure -> "mutator="
-                        + failure.mutatorId().map(ResourceLocation::toString).orElse("<none>")
+                        + failure.mutatorId().map(Identifier::toString).orElse("<none>")
                         + " component="
                         + failure.componentType()
                         + " code="
@@ -3655,22 +3705,22 @@ public final class WorldAwakenedCommands {
                 .collect(Collectors.joining(" | "));
     }
 
-    private static String formatResourceLocations(List<ResourceLocation> ids) {
+    private static String formatIdentifiers(List<Identifier> ids) {
         if (ids == null || ids.isEmpty()) {
             return "<none>";
         }
         return ids.stream()
-                .map(ResourceLocation::toString)
+                .map(Identifier::toString)
                 .sorted()
                 .collect(Collectors.joining(", "));
     }
 
-    private static String formatResourceLocations(Set<ResourceLocation> ids) {
+    private static String formatIdentifiers(Set<Identifier> ids) {
         if (ids == null || ids.isEmpty()) {
             return "<none>";
         }
         return ids.stream()
-                .map(ResourceLocation::toString)
+                .map(Identifier::toString)
                 .sorted()
                 .collect(Collectors.joining(", "));
     }
@@ -3697,7 +3747,7 @@ public final class WorldAwakenedCommands {
         return "active="
                 + context.invasionActive()
                 + " profile="
-                + context.profileId().map(ResourceLocation::toString).orElse("<none>")
+                + context.profileId().map(Identifier::toString).orElse("<none>")
                 + " display_name="
                 + (context.displayName().isBlank() ? "<none>" : context.displayName())
                 + " instance="
@@ -3709,7 +3759,7 @@ public final class WorldAwakenedCommands {
                 + " pressure_modifier="
                 + formatNumber(context.pressureModifier())
                 + " reward_profile="
-                + context.rewardProfile().map(ResourceLocation::toString).orElse("<none>")
+                + context.rewardProfile().map(Identifier::toString).orElse("<none>")
                 + " tags="
                 + formatStringSet(context.tags())
                 + " global_cooldown_remaining_ms="
@@ -4108,7 +4158,7 @@ public final class WorldAwakenedCommands {
 
     private static SuggestionProvider<CommandSourceStack> suggestStageIds(WorldAwakenedStageService stageService) {
         return (context, builder) -> {
-            List<ResourceLocation> ids = new ArrayList<>(stageService.stageRegistry().canonicalStageIds());
+            List<Identifier> ids = new ArrayList<>(stageService.stageRegistry().canonicalStageIds());
             return SharedSuggestionProvider.suggestResource(ids, builder);
         };
     }
@@ -4135,7 +4185,7 @@ public final class WorldAwakenedCommands {
         return (context, builder) -> {
             ServerPlayer player = EntityArgument.getPlayer(context, "player");
             return suggestStrings(
-                    ascensionService.pendingOffers(player.serverLevel(), player).stream()
+                    ascensionService.pendingOffers(player.level(), player).stream()
                             .map(WorldAwakenedAscensionOfferRuntime::instanceId)
                             .toList(),
                     builder);
@@ -4146,7 +4196,7 @@ public final class WorldAwakenedCommands {
         return (context, builder) -> {
             ServerPlayer player = EntityArgument.getPlayer(context, "player");
             return suggestStrings(
-                    ascensionService.resolvedOffers(player.serverLevel(), player).stream()
+                    ascensionService.resolvedOffers(player.level(), player).stream()
                             .map(WorldAwakenedAscensionOfferRuntime::instanceId)
                             .toList(),
                     builder);
@@ -4157,10 +4207,10 @@ public final class WorldAwakenedCommands {
         return (context, builder) -> {
             ServerPlayer player = EntityArgument.getPlayer(context, "player");
             List<String> ids = new ArrayList<>();
-            ids.addAll(ascensionService.pendingOffers(player.serverLevel(), player).stream()
+            ids.addAll(ascensionService.pendingOffers(player.level(), player).stream()
                     .map(WorldAwakenedAscensionOfferRuntime::instanceId)
                     .toList());
-            ids.addAll(ascensionService.resolvedOffers(player.serverLevel(), player).stream()
+            ids.addAll(ascensionService.resolvedOffers(player.level(), player).stream()
                     .map(WorldAwakenedAscensionOfferRuntime::instanceId)
                     .toList());
             return suggestStrings(ids, builder);
@@ -4179,7 +4229,7 @@ public final class WorldAwakenedCommands {
         return (context, builder) -> {
             ServerPlayer player = EntityArgument.getPlayer(context, "player");
             String instanceId = StringArgumentType.getString(context, "instance_id");
-            Optional<WorldAwakenedAscensionOfferRuntime> runtime = ascensionService.pendingOffers(player.serverLevel(), player).stream()
+            Optional<WorldAwakenedAscensionOfferRuntime> runtime = ascensionService.pendingOffers(player.level(), player).stream()
                     .filter(candidate -> candidate.instanceId().equals(instanceId))
                     .findFirst();
             return SharedSuggestionProvider.suggestResource(
@@ -4191,7 +4241,7 @@ public final class WorldAwakenedCommands {
     private static SuggestionProvider<CommandSourceStack> suggestActiveRewardIds(WorldAwakenedAscensionService ascensionService) {
         return (context, builder) -> {
             ServerPlayer player = EntityArgument.getPlayer(context, "player");
-            Optional<WorldAwakenedAscensionOfferRuntime> runtime = ascensionService.activePendingOffer(player.serverLevel(), player);
+            Optional<WorldAwakenedAscensionOfferRuntime> runtime = ascensionService.activePendingOffer(player.level(), player);
             return SharedSuggestionProvider.suggestResource(
                     runtime.map(WorldAwakenedAscensionOfferRuntime::candidateRewards).orElse(List.of()),
                     builder);
@@ -4201,7 +4251,7 @@ public final class WorldAwakenedCommands {
     private static SuggestionProvider<CommandSourceStack> suggestChosenRewardIds(WorldAwakenedAscensionService ascensionService) {
         return (context, builder) -> {
             ServerPlayer player = EntityArgument.getPlayer(context, "player");
-            WorldAwakenedPlayerProgressionSavedData.PlayerStageState state = WorldAwakenedPlayerProgressionSavedData.get(player.serverLevel())
+            WorldAwakenedPlayerProgressionSavedData.PlayerStageState state = WorldAwakenedPlayerProgressionSavedData.get(player.level())
                     .getOrCreate(player.getUUID());
             return SharedSuggestionProvider.suggestResource(state.chosenAscensionRewards(), builder);
         };
@@ -4210,7 +4260,7 @@ public final class WorldAwakenedCommands {
     private static SuggestionProvider<CommandSourceStack> suggestSuppressedRewardIds(WorldAwakenedAscensionService ascensionService) {
         return (context, builder) -> {
             ServerPlayer player = EntityArgument.getPlayer(context, "player");
-            WorldAwakenedPlayerProgressionSavedData.PlayerStageState state = WorldAwakenedPlayerProgressionSavedData.get(player.serverLevel())
+            WorldAwakenedPlayerProgressionSavedData.PlayerStageState state = WorldAwakenedPlayerProgressionSavedData.get(player.level())
                     .getOrCreate(player.getUUID());
             return SharedSuggestionProvider.suggestResource(state.suppressedAscensionRewards(), builder);
         };
@@ -4219,9 +4269,9 @@ public final class WorldAwakenedCommands {
     private static SuggestionProvider<CommandSourceStack> suggestSuppressibleComponentKeys(WorldAwakenedAscensionService ascensionService) {
         return (context, builder) -> {
             ServerPlayer player = EntityArgument.getPlayer(context, "player");
-            ResourceLocation rewardId = ResourceLocationArgument.getId(context, "reward_id");
+            Identifier rewardId = IdentifierArgument.getId(context, "reward_id");
             return suggestStrings(
-                    ascensionService.suppressibleComponentKeys(player.serverLevel(), player, rewardId),
+                    ascensionService.suppressibleComponentKeys(player.level(), player, rewardId),
                     builder);
         };
     }
@@ -4229,9 +4279,9 @@ public final class WorldAwakenedCommands {
     private static SuggestionProvider<CommandSourceStack> suggestSuppressedComponentKeys(WorldAwakenedAscensionService ascensionService) {
         return (context, builder) -> {
             ServerPlayer player = EntityArgument.getPlayer(context, "player");
-            ResourceLocation rewardId = ResourceLocationArgument.getId(context, "reward_id");
+            Identifier rewardId = IdentifierArgument.getId(context, "reward_id");
             return suggestStrings(
-                    ascensionService.suppressedComponentKeys(player.serverLevel(), player, rewardId),
+                    ascensionService.suppressedComponentKeys(player.level(), player, rewardId),
                     builder);
         };
     }
@@ -4344,9 +4394,10 @@ public final class WorldAwakenedCommands {
             return Component.literal(value.isBlank() ? fallback : value);
         }
         try {
-            MutableComponent parsed = Component.Serializer.fromJson(element, source.getServer().registryAccess());
+            Component parsed = ComponentSerialization.CODEC.parse(source.getServer().registryAccess().createSerializationContext(JsonOps.INSTANCE), element)
+                    .result().orElse(null);
             if (parsed != null) {
-                return parsed;
+                return parsed.copy();
             }
         } catch (Exception ignored) {
         }
@@ -4356,7 +4407,7 @@ public final class WorldAwakenedCommands {
     private static MutableComponent offerDisplayComponent(
             WorldAwakenedDatapackService datapackService,
             CommandSourceStack source,
-            ResourceLocation offerId) {
+            Identifier offerId) {
         AscensionOfferDefinition offer = datapackService.currentSnapshot().data().ascensionOffers().get(offerId);
         if (offer == null) {
             return Component.literal(offerId.toString());
@@ -4367,7 +4418,7 @@ public final class WorldAwakenedCommands {
     private static MutableComponent rewardDisplayComponent(
             WorldAwakenedDatapackService datapackService,
             CommandSourceStack source,
-            ResourceLocation rewardId) {
+            Identifier rewardId) {
         AscensionRewardDefinition reward = datapackService.currentSnapshot().data().ascensionRewards().get(rewardId);
         if (reward == null) {
             return Component.literal(rewardId.toString());
@@ -4375,7 +4426,7 @@ public final class WorldAwakenedCommands {
         return displayComponent(reward.displayName(), source, reward.id().toString());
     }
 
-    private static String rewardPlainText(WorldAwakenedDatapackService datapackService, ResourceLocation rewardId) {
+    private static String rewardPlainText(WorldAwakenedDatapackService datapackService, Identifier rewardId) {
         AscensionRewardDefinition reward = datapackService.currentSnapshot().data().ascensionRewards().get(rewardId);
         if (reward == null) {
             return rewardId.toString();
@@ -4397,7 +4448,7 @@ public final class WorldAwakenedCommands {
             String choosePrefix) {
         MutableComponent line = Component.literal("   Choices: ").withStyle(ChatFormatting.GRAY);
         for (int index = 0; index < runtime.candidateRewards().size(); index++) {
-            ResourceLocation rewardId = runtime.candidateRewards().get(index);
+            Identifier rewardId = runtime.candidateRewards().get(index);
             if (index > 0) {
                 line.append(Component.literal(" | ").withStyle(ChatFormatting.DARK_GRAY));
             }
@@ -4412,24 +4463,24 @@ public final class WorldAwakenedCommands {
         return Component.literal("[" + label + "]").withStyle(Style.EMPTY
                 .withColor(ChatFormatting.GRAY)
                 .withUnderlined(true)
-                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(hoverText)))
-                .withClickEvent(new ClickEvent(ClickEvent.Action.COPY_TO_CLIPBOARD, value)));
+                .withHoverEvent(new HoverEvent.ShowText(Component.literal(hoverText)))
+                .withClickEvent(new ClickEvent.CopyToClipboard(value)));
     }
 
     private static MutableComponent suggestCommandButton(String label, String command, String hoverText) {
         return Component.literal("[" + label + "]").withStyle(Style.EMPTY
                 .withColor(ChatFormatting.GOLD)
                 .withUnderlined(true)
-                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(hoverText)))
-                .withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, command)));
+                .withHoverEvent(new HoverEvent.ShowText(Component.literal(hoverText)))
+                .withClickEvent(new ClickEvent.SuggestCommand(command)));
     }
 
     private static MutableComponent runCommandButton(String label, String command, String hoverText) {
         return Component.literal("[" + label + "]").withStyle(Style.EMPTY
                 .withColor(ChatFormatting.GREEN)
                 .withUnderlined(true)
-                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(hoverText)))
-                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, command)));
+                .withHoverEvent(new HoverEvent.ShowText(Component.literal(hoverText)))
+                .withClickEvent(new ClickEvent.RunCommand(command)));
     }
 
     private static MutableComponent debugCodeSuffix(String detail) {
@@ -4655,10 +4706,10 @@ public final class WorldAwakenedCommands {
             sendOperatorFailure(source, "Choose a player for /wa ascension reconcile.");
             return 0;
         }
-        ascensionService.reconcilePlayerRewards(target.serverLevel(), target, "ascension_manual_reconcile");
+        ascensionService.reconcilePlayerRewards(target.level(), target, "ascension_manual_reconcile");
         sendOperatorSummary(source,
                 Component.literal("Reconciled ascension rewards for ")
-                        .append(Component.literal(target.getGameProfile().getName()).withStyle(ChatFormatting.AQUA)),
+                        .append(Component.literal(target.getGameProfile().name()).withStyle(ChatFormatting.AQUA)),
                 true);
         return 1;
     }
@@ -4668,14 +4719,14 @@ public final class WorldAwakenedCommands {
             WorldAwakenedDatapackService datapackService,
             WorldAwakenedAscensionService ascensionService,
             ServerPlayer target,
-            ResourceLocation rewardId) {
+            Identifier rewardId) {
         WorldAwakenedAscensionService.SuppressionMutationResult result =
-                ascensionService.suppressReward(target.serverLevel(), target, rewardId);
+                ascensionService.suppressReward(target.level(), target, rewardId);
         if (result.changed()) {
             sendOperatorSummary(source, Component.literal("Suppressed ")
                     .append(rewardDisplayComponent(datapackService, source, rewardId).withStyle(ChatFormatting.AQUA))
                     .append(Component.literal(" for "))
-                    .append(Component.literal(target.getGameProfile().getName()).withStyle(ChatFormatting.AQUA)), true);
+                    .append(Component.literal(target.getGameProfile().name()).withStyle(ChatFormatting.AQUA)), true);
             if (showVerboseOperatorDetails()) {
                 sendOperatorDetail(source, Component.literal("code="
                         + result.diagnosticCode()
@@ -4697,14 +4748,14 @@ public final class WorldAwakenedCommands {
             WorldAwakenedDatapackService datapackService,
             WorldAwakenedAscensionService ascensionService,
             ServerPlayer target,
-            ResourceLocation rewardId) {
+            Identifier rewardId) {
         WorldAwakenedAscensionService.SuppressionMutationResult result =
-                ascensionService.unsuppressReward(target.serverLevel(), target, rewardId);
+                ascensionService.unsuppressReward(target.level(), target, rewardId);
         if (result.changed()) {
             sendOperatorSummary(source, Component.literal("Re-enabled ")
                     .append(rewardDisplayComponent(datapackService, source, rewardId).withStyle(ChatFormatting.AQUA))
                     .append(Component.literal(" for "))
-                    .append(Component.literal(target.getGameProfile().getName()).withStyle(ChatFormatting.AQUA)), true);
+                    .append(Component.literal(target.getGameProfile().name()).withStyle(ChatFormatting.AQUA)), true);
             if (showVerboseOperatorDetails()) {
                 sendOperatorDetail(source, Component.literal("code="
                         + result.diagnosticCode()
@@ -4726,15 +4777,15 @@ public final class WorldAwakenedCommands {
             WorldAwakenedDatapackService datapackService,
             WorldAwakenedAscensionService ascensionService,
             ServerPlayer target,
-            ResourceLocation rewardId,
+            Identifier rewardId,
             String componentKey) {
         WorldAwakenedAscensionService.SuppressionMutationResult result =
-                ascensionService.suppressComponent(target.serverLevel(), target, rewardId, componentKey);
+                ascensionService.suppressComponent(target.level(), target, rewardId, componentKey);
         if (result.changed()) {
             sendOperatorSummary(source, Component.literal("Suppressed component state for ")
                     .append(rewardDisplayComponent(datapackService, source, rewardId).withStyle(ChatFormatting.AQUA))
                     .append(Component.literal(" on "))
-                    .append(Component.literal(target.getGameProfile().getName()).withStyle(ChatFormatting.AQUA)), true);
+                    .append(Component.literal(target.getGameProfile().name()).withStyle(ChatFormatting.AQUA)), true);
             if (showVerboseOperatorDetails()) {
                 sendOperatorDetail(source, Component.literal("keys="
                         + result.componentKeys()
@@ -4758,15 +4809,15 @@ public final class WorldAwakenedCommands {
             WorldAwakenedDatapackService datapackService,
             WorldAwakenedAscensionService ascensionService,
             ServerPlayer target,
-            ResourceLocation rewardId,
+            Identifier rewardId,
             String componentKey) {
         WorldAwakenedAscensionService.SuppressionMutationResult result =
-                ascensionService.unsuppressComponent(target.serverLevel(), target, rewardId, componentKey);
+                ascensionService.unsuppressComponent(target.level(), target, rewardId, componentKey);
         if (result.changed()) {
             sendOperatorSummary(source, Component.literal("Re-enabled component state for ")
                     .append(rewardDisplayComponent(datapackService, source, rewardId).withStyle(ChatFormatting.AQUA))
                     .append(Component.literal(" on "))
-                    .append(Component.literal(target.getGameProfile().getName()).withStyle(ChatFormatting.AQUA)), true);
+                    .append(Component.literal(target.getGameProfile().name()).withStyle(ChatFormatting.AQUA)), true);
             if (showVerboseOperatorDetails()) {
                 sendOperatorDetail(source, Component.literal("keys="
                         + result.componentKeys()
@@ -4790,13 +4841,13 @@ public final class WorldAwakenedCommands {
             WorldAwakenedAscensionService ascensionService,
             ServerPlayer target,
             String instanceId) {
-        if (ascensionService.reopenOffer(target.serverLevel(), target, instanceId)) {
+        if (ascensionService.reopenOffer(target.level(), target, instanceId)) {
             MutableComponent message = Component.literal("Reopened ascension offer for ")
-                    .append(Component.literal(target.getGameProfile().getName()).withStyle(ChatFormatting.AQUA))
+                    .append(Component.literal(target.getGameProfile().name()).withStyle(ChatFormatting.AQUA))
                     .append(Component.literal(" "))
                     .append(copyButton("Copy Instance", instanceId, instanceId))
                     .append(Component.literal(" "))
-                    .append(runCommandButton("Open", "/wa ascension open " + target.getGameProfile().getName(), "Open the active ascension offer"));
+                    .append(runCommandButton("Open", "/wa ascension open " + target.getGameProfile().name(), "Open the active ascension offer"));
             sendOperatorSummary(source, message, true);
             if (showVerboseOperatorDetails()) {
                 sendOperatorDetail(source, "instance=" + instanceId);
@@ -4813,9 +4864,9 @@ public final class WorldAwakenedCommands {
             WorldAwakenedAscensionService ascensionService,
             ServerPlayer target,
             String instanceId) {
-        if (ascensionService.clearOfferInstance(target.serverLevel(), target, instanceId)) {
+        if (ascensionService.clearOfferInstance(target.level(), target, instanceId)) {
             MutableComponent message = Component.literal("Removed ascension offer for ")
-                    .append(Component.literal(target.getGameProfile().getName()).withStyle(ChatFormatting.AQUA))
+                    .append(Component.literal(target.getGameProfile().name()).withStyle(ChatFormatting.AQUA))
                     .append(Component.literal(" "))
                     .append(copyButton("Copy Instance", instanceId, instanceId));
             sendOperatorSummary(source, message, true);
@@ -4898,7 +4949,7 @@ public final class WorldAwakenedCommands {
             ServerPlayer target) {
         WorldAwakenedProgressionStateEditor.StageResetSummary summary = debugCommandService.resetPlayerStages(target);
         source.sendSuccess(() -> Component.literal("World Awakened debug reset player stages: player="
-                + target.getGameProfile().getName()
+                + target.getGameProfile().name()
                 + " cleared="
                 + summary.clearedStages()), true);
         return summary.clearedStages();
@@ -4910,7 +4961,7 @@ public final class WorldAwakenedCommands {
             ServerPlayer target) {
         WorldAwakenedProgressionStateEditor.TriggerResetSummary summary = debugCommandService.resetPlayerTriggers(target);
         source.sendSuccess(() -> Component.literal("World Awakened debug reset player triggers: player="
-                + target.getGameProfile().getName()
+                + target.getGameProfile().name()
                 + " cooldowns="
                 + summary.clearedCooldowns()
                 + ", consumed="
@@ -4926,7 +4977,7 @@ public final class WorldAwakenedCommands {
             ServerPlayer target) {
         WorldAwakenedProgressionStateEditor.RuleResetSummary summary = debugCommandService.resetPlayerRules(target);
         source.sendSuccess(() -> Component.literal("World Awakened debug reset player rules: player="
-                + target.getGameProfile().getName()
+                + target.getGameProfile().name()
                 + " cooldowns="
                 + summary.clearedCooldowns()
                 + ", consumed="
@@ -4940,7 +4991,7 @@ public final class WorldAwakenedCommands {
             ServerPlayer target) {
         WorldAwakenedAscensionService.ResetSummary summary = debugCommandService.resetPlayerAscension(target);
         source.sendSuccess(() -> Component.literal("World Awakened debug reset player ascension: player="
-                + target.getGameProfile().getName()
+                + target.getGameProfile().name()
                 + " pending="
                 + summary.pendingOffers()
                 + ", resolved="
@@ -4961,7 +5012,7 @@ public final class WorldAwakenedCommands {
         WorldAwakenedProgressionStateEditor.RuleResetSummary rules = debugCommandService.resetPlayerRules(target);
         WorldAwakenedAscensionService.ResetSummary ascension = debugCommandService.resetPlayerAscension(target);
         source.sendSuccess(() -> Component.literal("World Awakened debug reset player all: player="
-                + target.getGameProfile().getName()
+                + target.getGameProfile().name()
                 + " stages="
                 + stages.clearedStages()
                 + ", trigger_entries="
@@ -4976,7 +5027,7 @@ public final class WorldAwakenedCommands {
     private static int runDebugClearWorldStage(
             CommandSourceStack source,
             WorldAwakenedDebugCommandService debugCommandService,
-            ResourceLocation stageId) {
+            Identifier stageId) {
         ServerLevel level = requireCommandLevel(source, "World Awakened debug stage clear requires a server level context");
         if (level == null) {
             return 0;
@@ -4987,7 +5038,7 @@ public final class WorldAwakenedCommands {
     private static int runDebugClearWorldTrigger(
             CommandSourceStack source,
             WorldAwakenedDebugCommandService debugCommandService,
-            ResourceLocation triggerId) {
+            Identifier triggerId) {
         ServerLevel level = requireCommandLevel(source, "World Awakened debug trigger clear requires a server level context");
         if (level == null) {
             return 0;
@@ -5003,7 +5054,7 @@ public final class WorldAwakenedCommands {
     private static int runDebugClearWorldRule(
             CommandSourceStack source,
             WorldAwakenedDebugCommandService debugCommandService,
-            ResourceLocation ruleId) {
+            Identifier ruleId) {
         ServerLevel level = requireCommandLevel(source, "World Awakened debug rule clear requires a server level context");
         if (level == null) {
             return 0;
@@ -5020,7 +5071,7 @@ public final class WorldAwakenedCommands {
             CommandSourceStack source,
             WorldAwakenedDebugCommandService debugCommandService,
             ServerPlayer target,
-            ResourceLocation stageId) {
+            Identifier stageId) {
         return reportStageMutation(source, debugCommandService.clearPlayerStage(target, stageId), target);
     }
 
@@ -5028,10 +5079,10 @@ public final class WorldAwakenedCommands {
             CommandSourceStack source,
             WorldAwakenedDebugCommandService debugCommandService,
             ServerPlayer target,
-            ResourceLocation triggerId) {
+            Identifier triggerId) {
         if (debugCommandService.clearPlayerTrigger(target, triggerId)) {
             source.sendSuccess(() -> Component.literal("World Awakened debug cleared player trigger state: player="
-                    + target.getGameProfile().getName()
+                    + target.getGameProfile().name()
                     + " trigger="
                     + triggerId), true);
             return 1;
@@ -5044,10 +5095,10 @@ public final class WorldAwakenedCommands {
             CommandSourceStack source,
             WorldAwakenedDebugCommandService debugCommandService,
             ServerPlayer target,
-            ResourceLocation ruleId) {
+            Identifier ruleId) {
         if (debugCommandService.clearPlayerRule(target, ruleId)) {
             source.sendSuccess(() -> Component.literal("World Awakened debug cleared player rule state: player="
-                    + target.getGameProfile().getName()
+                    + target.getGameProfile().name()
                     + " rule="
                     + ruleId), true);
             return 1;
@@ -5063,7 +5114,7 @@ public final class WorldAwakenedCommands {
             String instanceId) {
         if (debugCommandService.clearPlayerAscensionInstance(target, instanceId)) {
             source.sendSuccess(() -> Component.literal("World Awakened debug cleared ascension instance: player="
-                    + target.getGameProfile().getName()
+                    + target.getGameProfile().name()
                     + " instance="
                     + instanceId), true);
             return 1;
@@ -5082,13 +5133,13 @@ public final class WorldAwakenedCommands {
             return 0;
         }
 
-        ServerLevel level = target.serverLevel();
+        ServerLevel level = target.level();
         List<WorldAwakenedAscensionOfferRuntime> pending = ascensionService.pendingOffers(level, target);
         List<WorldAwakenedAscensionOfferRuntime> resolved = ascensionService.resolvedOffers(level, target);
         WorldAwakenedPlayerProgressionSavedData.PlayerStageState state = WorldAwakenedPlayerProgressionSavedData.get(level).getOrCreate(target.getUUID());
 
         sendOperatorSummary(source, "Ascension state for "
-                + target.getGameProfile().getName()
+                + target.getGameProfile().name()
                 + ": pending="
                 + pending.size()
                 + ", resolved="
@@ -5096,7 +5147,7 @@ public final class WorldAwakenedCommands {
                 + ", chosen="
                 + state.chosenAscensionRewards().size(),
                 false);
-        for (ResourceLocation chosen : state.chosenAscensionRewards()) {
+        for (Identifier chosen : state.chosenAscensionRewards()) {
             sendInspectLine(source, Component.literal(" - chosen: ")
                     .append(rewardDisplayComponent(datapackService, source, chosen).withStyle(ChatFormatting.AQUA))
                     .append(Component.literal(" "))
@@ -5116,21 +5167,21 @@ public final class WorldAwakenedCommands {
             return 0;
         }
 
-        List<WorldAwakenedAscensionOfferRuntime> pending = ascensionService.pendingOffers(target.serverLevel(), target);
+        List<WorldAwakenedAscensionOfferRuntime> pending = ascensionService.pendingOffers(target.level(), target);
         if (pending.isEmpty()) {
-            sendOperatorSummary(source, target.getGameProfile().getName() + " has no pending ascension offers.", false);
+            sendOperatorSummary(source, target.getGameProfile().name() + " has no pending ascension offers.", false);
             return 0;
         }
         sendOperatorSummary(source, "Pending ascension offers for "
-                + target.getGameProfile().getName()
+                + target.getGameProfile().name()
                 + ": "
                 + pending.size(), false);
         for (WorldAwakenedAscensionOfferRuntime runtime : pending) {
-            String choosePrefix = "/wa ascension choose " + target.getGameProfile().getName() + " " + runtime.instanceId() + " ";
+            String choosePrefix = "/wa ascension choose " + target.getGameProfile().name() + " " + runtime.instanceId() + " ";
             MutableComponent line = Component.literal(" - ")
                     .append(offerDisplayComponent(datapackService, source, runtime.offerId()).withStyle(ChatFormatting.AQUA))
                     .append(Component.literal(" "))
-                    .append(runCommandButton("Open", "/wa ascension open " + target.getGameProfile().getName(), "Open the active ascension offer"))
+                    .append(runCommandButton("Open", "/wa ascension open " + target.getGameProfile().name(), "Open the active ascension offer"))
                     .append(Component.literal(" "))
                     .append(copyButton("Copy Instance", runtime.instanceId(), runtime.instanceId()));
             sendInspectLine(source, line);
@@ -5156,14 +5207,14 @@ public final class WorldAwakenedCommands {
             return 0;
         }
 
-        return ascensionService.activeOfferView(target.serverLevel(), target)
+        return ascensionService.activeOfferView(target.level(), target)
                 .map(view -> {
                     WorldAwakenedNetwork.sendOpenAscensionOffer(target, view);
                     if (!samePlayerActor(source, target) || showVerboseOperatorDetails()) {
                         sendOperatorSummary(source, Component.literal("Opened ")
                                 .append(Component.literal(view.title()).withStyle(ChatFormatting.AQUA))
                                 .append(Component.literal(" for "))
-                                .append(Component.literal(target.getGameProfile().getName()).withStyle(ChatFormatting.AQUA)),
+                                .append(Component.literal(target.getGameProfile().name()).withStyle(ChatFormatting.AQUA)),
                                 true);
                     }
                     if (showVerboseOperatorDetails()) {
@@ -5176,7 +5227,7 @@ public final class WorldAwakenedCommands {
                     return 1;
                 })
                 .orElseGet(() -> {
-                    sendOperatorFailure(source, target.getGameProfile().getName() + " has no pending ascension offers.");
+                    sendOperatorFailure(source, target.getGameProfile().name() + " has no pending ascension offers.");
                     return 0;
                 });
     }
@@ -5186,14 +5237,14 @@ public final class WorldAwakenedCommands {
             WorldAwakenedDatapackService datapackService,
             WorldAwakenedAscensionService ascensionService,
             ServerPlayer target,
-            ResourceLocation offerId) {
-        WorldAwakenedAscensionService.GrantResult result = ascensionService.grantOfferFromCommand(target.serverLevel(), target, offerId);
+            Identifier offerId) {
+        WorldAwakenedAscensionService.GrantResult result = ascensionService.grantOfferFromCommand(target.level(), target, offerId);
         if (result.status() == WorldAwakenedAscensionService.GrantStatus.GRANTED) {
             if (!samePlayerActor(source, target) || showVerboseOperatorDetails()) {
                 MutableComponent message = Component.literal("Granted ")
                         .append(offerDisplayComponent(datapackService, source, offerId).withStyle(ChatFormatting.AQUA))
                         .append(Component.literal(" to "))
-                        .append(Component.literal(target.getGameProfile().getName()).withStyle(ChatFormatting.AQUA));
+                        .append(Component.literal(target.getGameProfile().name()).withStyle(ChatFormatting.AQUA));
                 sendOperatorSummary(source, message, true);
             }
             if (showVerboseOperatorDetails()) {
@@ -5219,23 +5270,23 @@ public final class WorldAwakenedCommands {
             WorldAwakenedAscensionService ascensionService,
             ServerPlayer target,
             String instanceId,
-            ResourceLocation rewardId) {
+            Identifier rewardId) {
         if (instanceId == null || instanceId.isBlank()) {
             sendOperatorFailure(source, "Choose an offer instance first.");
             return 0;
         }
-        Optional<WorldAwakenedAscensionOfferRuntime> runtime = ascensionService.pendingOffers(target.serverLevel(), target).stream()
+        Optional<WorldAwakenedAscensionOfferRuntime> runtime = ascensionService.pendingOffers(target.level(), target).stream()
                 .filter(candidate -> candidate.instanceId().equals(instanceId))
                 .findFirst();
         WorldAwakenedAscensionService.ChooseResult result = ascensionService.chooseReward(
-                target.serverLevel(),
+                target.level(),
                 target,
                 instanceId,
                 rewardId,
                 "command");
         if (result.status() == WorldAwakenedAscensionService.ChooseStatus.ACCEPTED) {
             if (!samePlayerActor(source, target) || showVerboseOperatorDetails()) {
-                MutableComponent message = Component.literal(target.getGameProfile().getName() + " chose ")
+                MutableComponent message = Component.literal(target.getGameProfile().name() + " chose ")
                         .append(rewardDisplayComponent(datapackService, source, rewardId).withStyle(ChatFormatting.AQUA));
                 runtime.ifPresent(value -> message.append(Component.literal(" from "))
                         .append(offerDisplayComponent(datapackService, source, value.offerId()).withStyle(ChatFormatting.AQUA)));
@@ -5259,13 +5310,13 @@ public final class WorldAwakenedCommands {
             WorldAwakenedDatapackService datapackService,
             WorldAwakenedAscensionService ascensionService,
             ServerPlayer target,
-            ResourceLocation rewardId) {
-        WorldAwakenedAscensionService.RevokeSummary summary = ascensionService.revokeReward(target.serverLevel(), target, rewardId);
+            Identifier rewardId) {
+        WorldAwakenedAscensionService.RevokeSummary summary = ascensionService.revokeReward(target.level(), target, rewardId);
         if (summary.changed()) {
             MutableComponent message = Component.literal("Revoked ")
                     .append(rewardDisplayComponent(datapackService, source, rewardId).withStyle(ChatFormatting.AQUA))
                     .append(Component.literal(" from "))
-                    .append(Component.literal(target.getGameProfile().getName()).withStyle(ChatFormatting.AQUA));
+                    .append(Component.literal(target.getGameProfile().name()).withStyle(ChatFormatting.AQUA));
             sendOperatorSummary(source, message, true);
             if (showVerboseOperatorDetails()) {
                 sendOperatorDetail(source, Component.literal("reward_id="
@@ -5291,15 +5342,15 @@ public final class WorldAwakenedCommands {
             return 0;
         }
 
-        ServerLevel level = target.serverLevel();
+        ServerLevel level = target.level();
         WorldAwakenedPlayerProgressionSavedData.PlayerStageState state = WorldAwakenedPlayerProgressionSavedData.get(level).getOrCreate(target.getUUID());
         List<WorldAwakenedAscensionOfferRuntime> pending = ascensionService.pendingOffers(level, target);
         List<WorldAwakenedAscensionOfferRuntime> resolved = ascensionService.resolvedOffers(level, target);
-        Map<ResourceLocation, WorldAwakenedAscensionService.RewardSuppressionView> suppressionViews = new LinkedHashMap<>();
-        for (ResourceLocation rewardId : state.chosenAscensionRewards()) {
+        Map<Identifier, WorldAwakenedAscensionService.RewardSuppressionView> suppressionViews = new LinkedHashMap<>();
+        for (Identifier rewardId : state.chosenAscensionRewards()) {
             suppressionViews.put(rewardId, ascensionService.inspectRewardSuppression(level, target, rewardId));
         }
-        Map<ResourceLocation, ResourceLocation> ownedCarriers = WorldAwakenedOwnedCarrierService.snapshot(target);
+        Map<Identifier, Identifier> ownedCarriers = WorldAwakenedOwnedCarrierService.snapshot(target);
         List<OwnedModifierView> liveModifiers = collectOwnedModifierViews(target);
         List<FailedClosedRewardComponentView> failedClosed = collectFailedClosedRewardComponents(
                 datapackService.currentSnapshot(),
@@ -5310,7 +5361,7 @@ public final class WorldAwakenedCommands {
         List<ForeignModifierView> foreignModifiers = collectForeignModifierViews(target);
 
         sendOperatorSummary(source, "Ascension inspect for "
-                + target.getGameProfile().getName()
+                + target.getGameProfile().name()
                 + ": pending="
                 + pending.size()
                 + ", resolved="
@@ -5324,11 +5375,11 @@ public final class WorldAwakenedCommands {
 
         sendInspectLine(source, " - Pending offers");
         for (WorldAwakenedAscensionOfferRuntime runtime : pending) {
-            String choosePrefix = "/wa ascension choose " + target.getGameProfile().getName() + " " + runtime.instanceId() + " ";
+            String choosePrefix = "/wa ascension choose " + target.getGameProfile().name() + " " + runtime.instanceId() + " ";
             MutableComponent line = Component.literal("   ")
                     .append(offerDisplayComponent(datapackService, source, runtime.offerId()).withStyle(ChatFormatting.AQUA))
                     .append(Component.literal(" "))
-                    .append(runCommandButton("Open", "/wa ascension open " + target.getGameProfile().getName(), "Open the active ascension offer"))
+                    .append(runCommandButton("Open", "/wa ascension open " + target.getGameProfile().name(), "Open the active ascension offer"))
                     .append(Component.literal(" "))
                     .append(copyButton("Copy Instance", runtime.instanceId(), runtime.instanceId()))
                     .append(Component.literal(" "))
@@ -5356,12 +5407,12 @@ public final class WorldAwakenedCommands {
                     .append(Component.literal(" "))
                     .append(suggestCommandButton(
                             "Reopen",
-                            "/wa ascension reopen " + target.getGameProfile().getName() + " " + runtime.instanceId(),
+                            "/wa ascension reopen " + target.getGameProfile().name() + " " + runtime.instanceId(),
                             "Prefill a reopen command"))
                     .append(Component.literal(" "))
                     .append(suggestCommandButton(
                             "Clear",
-                            "/wa ascension clear " + target.getGameProfile().getName() + " " + runtime.instanceId(),
+                            "/wa ascension clear " + target.getGameProfile().name() + " " + runtime.instanceId(),
                             "Prefill a clear command"));
             sendInspectLine(source, line);
             sendInspectLine(source, Component.literal("   offer_id="
@@ -5369,11 +5420,11 @@ public final class WorldAwakenedCommands {
                     + " instance="
                     + runtime.instanceId()
                     + " chosen_id="
-                    + runtime.chosenRewardId().map(ResourceLocation::toString).orElse("<none>")).withStyle(ChatFormatting.DARK_GRAY));
+                    + runtime.chosenRewardId().map(Identifier::toString).orElse("<none>")).withStyle(ChatFormatting.DARK_GRAY));
         }
 
         sendInspectLine(source, " - Chosen rewards");
-        for (ResourceLocation rewardId : state.chosenAscensionRewards()) {
+        for (Identifier rewardId : state.chosenAscensionRewards()) {
             var rewardDefinition = datapackService.currentSnapshot().data().ascensionRewards().get(rewardId);
             WorldAwakenedAscensionService.RewardSuppressionView suppressionViewRaw = suppressionViews.get(rewardId);
             final WorldAwakenedAscensionService.RewardSuppressionView suppressionView = suppressionViewRaw != null
@@ -5394,8 +5445,8 @@ public final class WorldAwakenedCommands {
                         .withStyle(ChatFormatting.RED));
                 continue;
             }
-            String suppressCommand = "/wa ascension suppress reward " + target.getGameProfile().getName() + " " + rewardId;
-            String unsuppressCommand = "/wa ascension unsuppress reward " + target.getGameProfile().getName() + " " + rewardId;
+            String suppressCommand = "/wa ascension suppress reward " + target.getGameProfile().name() + " " + rewardId;
+            String unsuppressCommand = "/wa ascension unsuppress reward " + target.getGameProfile().name() + " " + rewardId;
             MutableComponent rewardLine = Component.literal("   ")
                     .append(rewardDisplayComponent(datapackService, source, rewardId).withStyle(ChatFormatting.AQUA))
                     .append(Component.literal(" "))
@@ -5405,7 +5456,7 @@ public final class WorldAwakenedCommands {
                     .append(Component.literal(" "))
                     .append(suggestCommandButton("Unsuppress", unsuppressCommand, "Prefill reward unsuppression"));
             sendInspectLine(source, rewardLine);
-            List<ResourceLocation> componentTypes = rewardDefinition.components().stream()
+            List<Identifier> componentTypes = rewardDefinition.components().stream()
                     .map(component -> component.type())
                     .toList();
             String debugText = WorldAwakenedComponentDebugFormatter.formatChosenAscensionReward(rewardId, componentTypes);
@@ -5527,10 +5578,10 @@ public final class WorldAwakenedCommands {
             WorldAwakenedDatapackService datapackService,
             WorldAwakenedAscensionService ascensionService,
             ServerPlayer target,
-            ResourceLocation rewardId) {
-        Optional<WorldAwakenedAscensionOfferRuntime> runtime = ascensionService.activePendingOffer(target.serverLevel(), target);
+            Identifier rewardId) {
+        Optional<WorldAwakenedAscensionOfferRuntime> runtime = ascensionService.activePendingOffer(target.level(), target);
         if (runtime.isEmpty()) {
-            sendOperatorFailure(source, Component.literal(target.getGameProfile().getName() + " has no pending ascension offers.")
+            sendOperatorFailure(source, Component.literal(target.getGameProfile().name() + " has no pending ascension offers.")
                     .append(debugCodeSuffix("no_pending_offer")));
             return 0;
         }
@@ -5548,8 +5599,8 @@ public final class WorldAwakenedCommands {
     }
 
     private static String formatStageResult(WorldAwakenedStageMutationResult result, ServerPlayer targetPlayer) {
-        ResourceLocation primaryStageId = result.resolvedStageId().orElse(result.requestedStageId());
-        String targetSuffix = targetPlayer == null ? "" : " for " + targetPlayer.getGameProfile().getName();
+        Identifier primaryStageId = result.resolvedStageId().orElse(result.requestedStageId());
+        String targetSuffix = targetPlayer == null ? "" : " for " + targetPlayer.getGameProfile().name();
         return switch (result.status()) {
             case UNLOCKED -> "Unlocked stage " + primaryStageId + targetSuffix + replacedStageSuffix(result);
             case ALREADY_UNLOCKED -> "Stage " + primaryStageId + " was already unlocked" + targetSuffix + ".";
@@ -5603,8 +5654,8 @@ public final class WorldAwakenedCommands {
         if (!showVerboseOperatorDetails()) {
             return;
         }
-        String resolved = result.resolvedStageId().map(ResourceLocation::toString).orElse("<none>");
-        String replaced = result.replacedStageId().map(ResourceLocation::toString).orElse("<none>");
+        String resolved = result.resolvedStageId().map(Identifier::toString).orElse("<none>");
+        String replaced = result.replacedStageId().map(Identifier::toString).orElse("<none>");
         sendOperatorDetail(source, Component.literal("requested="
                 + result.requestedStageId()
                 + " resolved="
@@ -5652,8 +5703,8 @@ public final class WorldAwakenedCommands {
 
     private static boolean canEditConfig(CommandSourceStack source) {
         ServerPlayer player = sourcePlayer(source);
-        return source.hasPermission(2)
-                || (player != null && source.getServer().isSingleplayerOwner(player.getGameProfile()));
+        return Commands.LEVEL_GAMEMASTERS.check(source.permissions())
+                || (player != null && source.getServer().isSingleplayerOwner(player.nameAndId()));
     }
 
     private static int runOpenConfig(CommandSourceStack source) {
@@ -5672,7 +5723,7 @@ public final class WorldAwakenedCommands {
 
     private static String actorName(CommandSourceStack source) {
         if (source.getEntity() instanceof ServerPlayer player) {
-            return player.getGameProfile().getName();
+            return player.getGameProfile().name();
         }
         return source.getTextName();
     }
@@ -5684,7 +5735,7 @@ public final class WorldAwakenedCommands {
             if (instance == null) {
                 continue;
             }
-            String attributeId = attribute.unwrapKey().map(key -> key.location().toString()).orElse("<unknown>");
+            String attributeId = attribute.unwrapKey().map(key -> key.identifier().toString()).orElse("<unknown>");
             for (AttributeModifier modifier : instance.getModifiers()) {
                 if (WorldAwakenedAscensionRewardEffects.isWorldAwakenedOwnedModifier(modifier.id())) {
                     views.add(new OwnedModifierView(
@@ -5705,7 +5756,7 @@ public final class WorldAwakenedCommands {
             if (instance == null) {
                 continue;
             }
-            String attributeId = attribute.unwrapKey().map(key -> key.location().toString()).orElse("<unknown>");
+            String attributeId = attribute.unwrapKey().map(key -> key.identifier().toString()).orElse("<unknown>");
             for (AttributeModifier modifier : instance.getModifiers()) {
                 if (!WorldAwakenedAscensionRewardEffects.isWorldAwakenedOwnedModifier(modifier.id())) {
                     views.add(new ForeignModifierView(attributeId, modifier.id().toString()));
@@ -5719,10 +5770,10 @@ public final class WorldAwakenedCommands {
             WorldAwakenedDatapackSnapshot snapshot,
             ServerPlayer target,
             WorldAwakenedPlayerProgressionSavedData.PlayerStageState state,
-            Map<ResourceLocation, ResourceLocation> ownedCarriers,
-            Map<ResourceLocation, WorldAwakenedAscensionService.RewardSuppressionView> suppressionViews) {
+            Map<Identifier, Identifier> ownedCarriers,
+            Map<Identifier, WorldAwakenedAscensionService.RewardSuppressionView> suppressionViews) {
         List<FailedClosedRewardComponentView> failures = new ArrayList<>();
-        for (ResourceLocation rewardId : state.chosenAscensionRewards()) {
+        for (Identifier rewardId : state.chosenAscensionRewards()) {
             WorldAwakenedAscensionService.RewardSuppressionView suppressionView = suppressionViews.get(rewardId);
             if (suppressionView != null
                     && suppressionView.liveState() == WorldAwakenedAscensionService.RewardLiveState.SUPPRESSED) {
@@ -5746,7 +5797,7 @@ public final class WorldAwakenedCommands {
                 if (suppressionView != null && suppressionView.effectiveSuppressedComponentKeys().contains(componentKey)) {
                     continue;
                 }
-                ResourceLocation componentType = component.type();
+                Identifier componentType = component.type();
                 Optional<Holder<Attribute>> attribute = WorldAwakenedAscensionRewardEffects.managedAttributeForComponent(componentType);
                 if (attribute.isPresent()) {
                     if (!component.parameters().has("amount")
@@ -5767,7 +5818,7 @@ public final class WorldAwakenedCommands {
                                 "required attribute surface is unavailable"));
                         continue;
                     }
-                    ResourceLocation expectedKey = WorldAwakenedAscensionRewardEffects.stableOwnedKeyForComponent(rewardId, index);
+                    Identifier expectedKey = WorldAwakenedAscensionRewardEffects.stableOwnedKeyForComponent(rewardId, index);
                     boolean present = collectOwnedModifierViews(target).stream()
                             .anyMatch(view -> view.modifierId().equals(expectedKey.toString()));
                     if (!present) {
@@ -5780,10 +5831,10 @@ public final class WorldAwakenedCommands {
                     continue;
                 }
 
-                Optional<ResourceLocation> carrierId = WorldAwakenedAscensionRewardEffects.ownedCarrierForComponent(componentType);
+                Optional<Identifier> carrierId = WorldAwakenedAscensionRewardEffects.ownedCarrierForComponent(componentType);
                 if (carrierId.isPresent()) {
-                    ResourceLocation stableKey = WorldAwakenedAscensionRewardEffects.stableOwnedKeyForComponent(rewardId, index);
-                    ResourceLocation actualCarrier = ownedCarriers.get(stableKey);
+                    Identifier stableKey = WorldAwakenedAscensionRewardEffects.stableOwnedKeyForComponent(rewardId, index);
+                    Identifier actualCarrier = ownedCarriers.get(stableKey);
                     if (actualCarrier == null) {
                         failures.add(new FailedClosedRewardComponentView(
                                 rewardId.toString(),

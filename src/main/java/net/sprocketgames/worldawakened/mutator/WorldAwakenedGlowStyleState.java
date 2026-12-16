@@ -9,8 +9,10 @@ import java.util.regex.Pattern;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
+import net.minecraft.nbt.ByteTag;
+import net.minecraft.nbt.IntTag;
+import net.minecraft.nbt.NumericTag;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.Tag;
 
 public final class WorldAwakenedGlowStyleState {
     public static final String WA_GLOW_STYLE = "WA_GLOW_STYLE";
@@ -79,27 +81,27 @@ public final class WorldAwakenedGlowStyleState {
     }
 
     public static Optional<GlowStyleDefinition> read(CompoundTag entityTag) {
-        if (!entityTag.contains(WA_GLOW_STYLE, Tag.TAG_COMPOUND)) {
+        if (!(entityTag.get(WA_GLOW_STYLE) instanceof CompoundTag)) {
             return Optional.empty();
         }
-        CompoundTag root = entityTag.getCompound(WA_GLOW_STYLE);
-        int colorRgb = root.contains(TAG_COLOR_RGB, Tag.TAG_INT)
-                ? sanitizeColor(root.getInt(TAG_COLOR_RGB))
+        CompoundTag root = entityTag.getCompoundOrEmpty(WA_GLOW_STYLE);
+        int colorRgb = root.get(TAG_COLOR_RGB) instanceof IntTag
+                ? sanitizeColor(root.getIntOr(TAG_COLOR_RGB, 0))
                 : DEFAULT_COLOR_RGB;
-        float brightness = root.contains(TAG_BRIGHTNESS, Tag.TAG_ANY_NUMERIC)
-                ? clampBrightness(root.getFloat(TAG_BRIGHTNESS))
+        float brightness = root.get(TAG_BRIGHTNESS) instanceof NumericTag
+                ? clampBrightness(root.getFloatOr(TAG_BRIGHTNESS, 0.0F))
                 : DEFAULT_BRIGHTNESS;
-        boolean seeThroughWalls = root.contains(TAG_SEE_THROUGH_WALLS, Tag.TAG_BYTE)
-                ? root.getBoolean(TAG_SEE_THROUGH_WALLS)
+        boolean seeThroughWalls = root.get(TAG_SEE_THROUGH_WALLS) instanceof ByteTag
+                ? root.getBooleanOr(TAG_SEE_THROUGH_WALLS, false)
                 : DEFAULT_SEE_THROUGH_WALLS;
-        boolean pulse = root.contains(TAG_PULSE, Tag.TAG_BYTE)
-                ? root.getBoolean(TAG_PULSE)
+        boolean pulse = root.get(TAG_PULSE) instanceof ByteTag
+                ? root.getBooleanOr(TAG_PULSE, false)
                 : DEFAULT_PULSE;
-        float pulseSpeed = root.contains(TAG_PULSE_SPEED, Tag.TAG_ANY_NUMERIC)
-                ? clampPulseSpeed(root.getFloat(TAG_PULSE_SPEED))
+        float pulseSpeed = root.get(TAG_PULSE_SPEED) instanceof NumericTag
+                ? clampPulseSpeed(root.getFloatOr(TAG_PULSE_SPEED, 0.0F))
                 : DEFAULT_PULSE_SPEED;
-        float pulseStrength = root.contains(TAG_PULSE_STRENGTH, Tag.TAG_ANY_NUMERIC)
-                ? clampPulseStrength(root.getFloat(TAG_PULSE_STRENGTH))
+        float pulseStrength = root.get(TAG_PULSE_STRENGTH) instanceof NumericTag
+                ? clampPulseStrength(root.getFloatOr(TAG_PULSE_STRENGTH, 0.0F))
                 : DEFAULT_PULSE_STRENGTH;
         return Optional.of(new GlowStyleDefinition(
                 colorRgb,

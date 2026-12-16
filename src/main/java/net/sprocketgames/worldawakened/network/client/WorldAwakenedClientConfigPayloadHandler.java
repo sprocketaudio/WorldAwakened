@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -23,12 +24,14 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import net.minecraft.ChatFormatting;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.input.InputWithModifiers;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.locale.Language;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -39,16 +42,19 @@ import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.core.particles.ParticleType;
 import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.item.Equipable;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.equipment.Equippable;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
+import net.sprocketgames.worldawakened.ascension.AscensionPreview;
+import net.sprocketgames.worldawakened.ascension.AscensionThemeId;
 import net.sprocketgames.worldawakened.ascension.WorldAwakenedAscensionRewardEffects;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.sprocketgames.worldawakened.client.ascension.AscensionThemePicker;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import net.sprocketgames.worldawakened.config.WorldAwakenedEditorSettings;
 import net.sprocketgames.worldawakened.config.WorldAwakenedEditorListLayout;
 import net.sprocketgames.worldawakened.config.WorldAwakenedMutatorWeightList;
@@ -56,6 +62,7 @@ import net.sprocketgames.worldawakened.mutator.WorldAwakenedMutationProbability;
 import net.sprocketgames.worldawakened.network.WorldAwakenedApplyConfigPayload;
 import net.sprocketgames.worldawakened.network.WorldAwakenedApplyMutationPoolPayload;
 import net.sprocketgames.worldawakened.network.WorldAwakenedApplyAuthoringPayload;
+import net.sprocketgames.worldawakened.network.WorldAwakenedOpenAscensionOfferPayload;
 import net.sprocketgames.worldawakened.network.WorldAwakenedProfileOperationPayload;
 
 public final class WorldAwakenedClientConfigPayloadHandler {
@@ -173,14 +180,18 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             JsonArray rarities = copyArray(root, "rarities");
             JsonArray authoredRarities = copyArray(root, "world_authored_rarities");
             List<ConfiguredEffectModel> configuredEffects = new ArrayList<>();
+            JsonArray ascensionEffects = new JsonArray();
+            JsonArray ascensionPools = new JsonArray();
             if (root.has("configured_effects")) root.getAsJsonArray("configured_effects").forEach(value -> {
                 JsonObject definition = value.getAsJsonObject().deepCopy();
+                if ("ascension".equals(read(definition, "scope", ""))) ascensionEffects.add(definition);
                 if (!"mob_mutation".equals(read(definition, "scope", ""))) return;
                 configuredEffects.add(configuredEffectModel(definition));
             });
             List<EffectGenerationPoolModel> effectGenerationPools = new ArrayList<>();
             if (root.has("effect_generation_pools")) root.getAsJsonArray("effect_generation_pools").forEach(value -> {
                 JsonObject definition = value.getAsJsonObject().deepCopy();
+                if ("ascension".equals(read(definition, "scope", ""))) ascensionPools.add(definition);
                 if (!"mob_mutation".equals(read(definition, "scope", ""))) return;
                 String id = read(definition, "id", "");
                 effectGenerationPools.add(new EffectGenerationPoolModel(id, definition));
@@ -235,7 +246,9 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     List.copyOf(advancements), lootProfiles, authoredLootProfiles,
                     List.copyOf(items), List.copyOf(chestLootTables), List.copyOf(configuredEffects),
                     List.copyOf(effectGenerationPools), authoredConfiguredEffects, authoredEffectGenerationPools,
-                    rarities, authoredRarities);
+                    rarities, authoredRarities, ascensionEffects, ascensionPools,
+                    copyArray(root,"narratives"),copyArray(root,"world_authored_narratives"),
+                    copyArray(root,"journal_entries"),copyArray(root,"world_authored_journal_entries"));
         } catch (RuntimeException exception) {
             return null;
         }
@@ -341,7 +354,8 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             List<AdvancementModel> advancements, JsonArray lootProfiles, JsonArray authoredLootProfiles,
             List<ItemModel> items, List<String> chestLootTables, List<ConfiguredEffectModel> configuredEffects,
             List<EffectGenerationPoolModel> effectGenerationPools, JsonArray authoredConfiguredEffects,
-            JsonArray authoredEffectGenerationPools, JsonArray rarities, JsonArray authoredRarities) {
+            JsonArray authoredEffectGenerationPools, JsonArray rarities, JsonArray authoredRarities,
+            JsonArray ascensionEffects, JsonArray ascensionPools, JsonArray stories, JsonArray authoredStories, JsonArray entries, JsonArray authoredEntries) {
         PoolModel pool(String id) { return pools.stream().filter(pool -> pool.id().equals(id)).findFirst().orElse(null); }
         MutatorModel mutator(String id) { return mutators.stream().filter(mutator -> mutator.id().equals(id)).findFirst().orElse(null); }
         ConfiguredEffectModel configuredEffect(String id) { return configuredEffects.stream().filter(effect -> effect.id().equals(id)).findFirst().orElse(null); }
@@ -412,14 +426,14 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         protected EditorScreen(String title, ClientModel model) { super(Component.literal(title)); this.model = model; }
         protected int panelWidth() { return Math.min(760, width - 20); }
         protected int panelLeft() { return (width - panelWidth()) / 2; }
-        protected void header(GuiGraphics graphics, String heading, String breadcrumb) {
+        protected void header(GuiGraphicsExtractor graphics, String heading, String breadcrumb) {
             int half = Math.max(40, panelWidth() / 2 - 8);
-            drawMarqueeLeft(graphics, font, Component.literal("WorldAwakened").withStyle(ChatFormatting.BOLD), panelLeft(), 10, half, 0xFFFFFF);
-            drawMarqueeLeft(graphics, font, Component.literal(heading), width / 2 + 8, 10, half, 0xFFFFFF);
+            drawMarqueeLeft(graphics, font, Component.literal("WorldAwakened").withStyle(ChatFormatting.BOLD), panelLeft(), 10, half, 0xFFFFFFFF);
+            drawMarqueeLeft(graphics, font, Component.literal(heading), width / 2 + 8, 10, half, 0xFFFFFFFF);
             renderedNotice = activeStatusNotice();
             if (renderedNotice == null) {
                 noticeX = noticeY = noticeWidth = 0;
-                drawMarqueeLeft(graphics, font, Component.literal(breadcrumb), panelLeft(), 23, panelWidth(), 0x9A9A9A);
+                drawMarqueeLeft(graphics, font, Component.literal(breadcrumb), panelLeft(), 23, panelWidth(), 0xFF9A9A9A);
                 return;
             }
             String summary = conciseStatusMessage(renderedNotice.status(), renderedNotice.message());
@@ -429,11 +443,11 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             noticeY = 23;
             int breadcrumbWidth = Math.max(40, noticeX - panelLeft() - 12);
             drawMarqueeLeft(graphics, font, Component.literal(breadcrumb), panelLeft(), noticeY,
-                    breadcrumbWidth, 0x9A9A9A);
+                    breadcrumbWidth, 0xFF9A9A9A);
             drawMarqueeLeft(graphics, font, Component.literal(summary), noticeX, noticeY, noticeWidth,
-                    "applied".equals(renderedNotice.status()) ? 0x66FF66 : 0xFF7777);
+                    "applied".equals(renderedNotice.status()) ? 0xFF66FF66 : 0xFFFF7777);
         }
-        protected void panel(GuiGraphics graphics, int x, int y, int w, int h) {
+        protected void panel(GuiGraphicsExtractor graphics, int x, int y, int w, int h) {
             graphics.fill(x, y, x + w, y + h, 0xB0101010);
             graphics.fill(x, y, x + w, y + 1, 0xFF555555);
             graphics.fill(x, y + h - 1, x + w, y + h, 0xFF282828);
@@ -451,13 +465,13 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             if (tooltip != null && !tooltip.isBlank()) button.setTooltip(Tooltip.create(Component.literal(tooltip)));
             return button;
         }
-        protected void renderWidgets(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        protected void renderWidgets(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
             for (Renderable renderable : renderables) {
-                renderable.render(graphics, mouseX, mouseY, partialTick);
+                renderable.extractRenderState(graphics, mouseX, mouseY, partialTick);
             }
             if (renderedNotice != null && mouseX >= noticeX && mouseX < noticeX + noticeWidth
                     && mouseY >= noticeY - 2 && mouseY < noticeY + font.lineHeight + 2) {
-                graphics.renderTooltip(font, font.split(Component.literal(renderedNotice.message()),
+                graphics.setTooltipForNextFrame(font, font.split(Component.literal(renderedNotice.message()),
                         Math.max(200, Math.min(420, width / 2))), mouseX, mouseY);
             }
         }
@@ -499,18 +513,21 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             tile(left, 172, column, "World Events", "Pressure events — coming later", false, ignored -> {});
             tile(left + column + gap, 172, column, "Global Settings", "Basic live runtime controls", true,
                     ignored -> minecraft.setScreen(new GlobalSettingsScreen(model)));
-            button(width / 2 - 50, Math.min(height - 26, 222), 100, "Close", ignored -> onClose(), null);
+            button(left,Math.min(height-26,212),column,"Narratives  >",b->minecraft.setScreen(new StoryList(model)),
+                    "Write, preview and deliver narrative sequences.");
+            button(left+column+gap,Math.min(height-26,212),column-65,"Journal  >",b->minecraft.setScreen(new NotesList(model)),
+                    "Write recaps and bestiary pages.");
+            button(left+w-60, Math.min(height - 26,212), 60, "Close", ignored -> onClose(), null);
         }
         private void tile(int x, int y, int w, String title, String description, boolean available, Button.OnPress press) {
             Button tile = button(x, y, w, title + (available ? "  >" : "  [Unavailable]"), press, description);
             tile.active = available;
         }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick);
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
             header(graphics, "Gameplay Profile Editor", "Administration");
-            graphics.drawString(font, "ACTIVE PROFILE", panelLeft(), 38, 0xAAAAAA);
+            graphics.text(font, "ACTIVE PROFILE", panelLeft(), 38, 0xFFAAAAAA);
             drawMarqueeLeft(graphics, font, Component.literal(model.profileSummary()), panelLeft() + 4, 74,
-                    panelWidth() - 8, 0xBEBEBE);
+                    panelWidth() - 8, 0xFFBEBEBE);
             renderWidgets(graphics, mx, my, tick);
         }
     }
@@ -540,21 +557,90 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 default -> "Confirm";
             };
             minecraft.setScreen(new ConfirmActionScreen(model, prompt, detail, actionLabel, () -> {
-                PacketDistributor.sendToServer(new WorldAwakenedProfileOperationPayload(model.settingsRevision(),
+                ClientPacketDistributor.sendToServer(new WorldAwakenedProfileOperationPayload(model.settingsRevision(),
                         model.profileRevision(), operation));
             }, () -> minecraft.setScreen(this)));
         }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick); header(graphics, "Active Profile", "Profile Editor > Profile");
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            header(graphics, "Active Profile", "Profile Editor > Profile");
             panel(graphics, panelLeft(), 47, panelWidth(), height - 77);
-            graphics.drawString(font, "CURRENT: " + model.activeProfile(), panelLeft() + 12, 55, 0xFFFFAA00);
-            graphics.drawWordWrap(font, Component.literal("Profile changes are server-authoritative and keep persisted stage history. External datapacks remain additive and predictable."),
+            graphics.text(font, "CURRENT: " + model.activeProfile(), panelLeft() + 12, 55, 0xFFFFAA00);
+            graphics.textWithWordWrap(font, Component.literal("Profile changes are server-authoritative and keep persisted stage history. External datapacks remain additive and predictable."),
                     panelLeft() + 12, 188, panelWidth() - 24, 0xFFBEBEBE);
             renderWidgets(graphics, mx, my, tick);
         }
     }
 
-    private static final class ProgressionScreen extends EditorScreen implements UnlockTargetOwner {
+    private abstract static class DetailScreen extends EditorScreen {
+        private final List<AbstractWidget> detailWidgets = new ArrayList<>();
+        private EditorScrollbar detailScrollbar;
+        private int detailLeft, detailTop, detailRight;
+        protected int detailOffset;
+        protected DetailScreen(String title, ClientModel model) { super(title, model); }
+
+        protected void clearDetails() {
+            detailWidgets.clear();
+            detailScrollbar = null;
+        }
+
+        // The browser and footer stay fixed. Move input hitboxes together with the scrolling text.
+        protected void configureDetails(int firstWidget, int x, int y, int width, int bottom) {
+            detailLeft = x;
+            detailTop = y;
+            detailRight = x + width;
+            int viewportHeight = Math.max(1, height - 31 - y);
+            int contentHeight = bottom + 4 - y;
+            if (contentHeight <= viewportHeight) {
+                detailOffset = 0;
+                return;
+            }
+            for (int i = firstWidget; i < renderables.size(); i++) {
+                if (renderables.get(i) instanceof AbstractWidget widget) detailWidgets.add(widget);
+            }
+            detailScrollbar = addRenderableWidget(new EditorScrollbar(detailRight - 5, y, 5,
+                    viewportHeight, contentHeight, viewportHeight, detailOffset, this::scrollDetails));
+            detailOffset = 0;
+            scrollDetails(detailScrollbar.offset);
+        }
+
+        private void scrollDetails(int next) {
+            for (AbstractWidget widget : detailWidgets) {
+                widget.setY(widget.getY() + detailOffset - next);
+                widget.visible = widget.getY() >= detailTop && widget.getBottom() <= height - 31;
+            }
+            detailOffset = next;
+        }
+
+        protected boolean scrollDetailsAt(double mx, double my, double dy) {
+            if (detailScrollbar == null || mx < detailLeft || mx >= detailRight
+                    || my < detailTop || my >= height - 31 || dy == 0) return false;
+            detailScrollbar.setOffset(detailOffset + (dy < 0 ? 20 : -20));
+            return true;
+        }
+
+        protected void beginDetails(GuiGraphicsExtractor graphics) {
+            graphics.enableScissor(detailLeft + 5, detailTop, detailRight - 5, height - 31);
+            graphics.pose().pushMatrix();
+            graphics.pose().translate(0, -detailOffset);
+        }
+
+        protected void endDetails(GuiGraphicsExtractor graphics) {
+            graphics.pose().popMatrix();
+            graphics.disableScissor();
+        }
+
+        protected record Footer(int x, int width) {
+            int resetWidth() { return Math.min(126, width * 26 / 100); }
+            int applyWidth() { return Math.min(72, width * 18 / 100); }
+            int restoreWidth() { return Math.min(112, width * 26 / 100); }
+            int discardWidth() { return Math.min(104, width - resetWidth() - applyWidth() - restoreWidth() - 12); }
+            int discardX() { return x + width - discardWidth(); }
+            int restoreX() { return discardX() - 4 - restoreWidth(); }
+            int applyX() { return restoreX() - 4 - applyWidth(); }
+        }
+    }
+
+    private static final class ProgressionScreen extends DetailScreen implements UnlockTargetOwner {
         private static final int CONTENT_TOP = 52;
         private static final int PHASE_ROW_HEIGHT = 36;
         private static final int SECTION_GAP = 6;
@@ -576,6 +662,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         ProgressionScreen(ClientModel model) { super("World Phases", model); }
         @Override protected void init() {
             clearWidgets();
+            clearDetails();
             conditionValueFields.clear();
             unlockSeparatorYs.clear();
             int left = panelLeft(), w = panelWidth(), browser = Math.min(280, Math.max(210, w * 38 / 100)); browserWidth = browser;
@@ -657,8 +744,14 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 default -> "Manual unlock";
             };
         }
-        private void selectStage(StageModel stage) { selectedId = stage.id(); draft = new StageDraft(model, stage); clearLocalNotice(); }
+        private void selectStage(StageModel stage) {
+            detailOffset = 0;
+            selectedId = stage.id();
+            draft = new StageDraft(model, stage);
+            clearLocalNotice();
+        }
         private void addPhaseDetails(int x, int y, int w, StageModel selected) {
+            int firstDetailWidget = renderables.size();
             detailSectionX = x + 5;
             detailSectionW = w - 10;
             int innerX = detailSectionX + 6, innerW = detailSectionW - 12, half = (innerW - 5) / 2;
@@ -723,6 +816,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 unlockExplanationY = unlockSectionY + 45;
                 unlockSectionHeight = wrappedSectionHeight(unlockExplanationText, innerW, unlockExplanationY);
             } else addUnlockConditionControls(innerX, innerW);
+            configureDetails(firstDetailWidget, x, CONTENT_TOP, w, unlockSectionY + unlockSectionHeight);
             addPhaseFooter(x, w, selected);
         }
 
@@ -834,23 +928,16 @@ public final class WorldAwakenedClientConfigPayloadHandler {
 
         private void addPhaseFooter(int x, int w, StageModel selected) {
             int footer = height - 25;
-            boolean narrow = w < 430;
-            int resetWidth = narrow ? Math.max(70, w * 26 / 100) : 126;
-            int applyWidth = narrow ? Math.max(48, w * 18 / 100) : 72;
-            int restoreWidth = narrow ? Math.max(70, w * 26 / 100) : 112;
-            int discardWidth = narrow ? Math.max(1, w - resetWidth - applyWidth - restoreWidth - 12) : 104;
-            int applyX = narrow ? x + resetWidth + 4 : x + Math.max(0, w - 296);
-            int restoreX = narrow ? applyX + applyWidth + 4 : x + Math.max(76, w - 220);
-            int discardX = narrow ? restoreX + restoreWidth + 4 : x + Math.max(192, w - 104);
-            button(x, footer, resetWidth, "Reset All Defaults", ignored -> confirmResetAll(),
+            Footer layout = new Footer(x, w);
+            button(x, footer, layout.resetWidth(), "Reset All Defaults", ignored -> confirmResetAll(),
                     "Restore bundled Standard and every global editor setting to its built-in default.").active = model.editable();
-            Button apply = button(applyX, footer, applyWidth, "Apply", ignored -> applyStage(selected),
+            Button apply = button(layout.applyX(), footer, layout.applyWidth(), "Apply", ignored -> applyStage(selected),
                     "Validate and atomically save this phase and its direct unlock trigger.");
             apply.active = model.editable() && draft.dirty;
             boolean canRestore = selected.worldAuthored() && selected.sourceBacked();
             boolean custom = selected.worldAuthored() && !selected.sourceBacked();
             String restoreLabel = canRestore ? "Restore Source" : custom ? "Delete Phase" : "Using Source";
-            Button restore = button(restoreX, footer, restoreWidth, restoreLabel, ignored -> {
+            Button restore = button(layout.restoreX(), footer, layout.restoreWidth(), restoreLabel, ignored -> {
                 if (canRestore) minecraft.setScreen(new ConfirmActionScreen(model, "Restore source phase?",
                         "This removes the selected world override and reveals its bundled or datapack source.",
                         "Restore",
@@ -860,7 +947,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     : custom ? "Delete this world-authored phase after dependency validation."
                     : "This phase already matches its bundled or datapack source.");
             restore.active = model.editable() && (canRestore || custom);
-            Button discard = button(discardX, footer, discardWidth, "Discard Changes",
+            Button discard = button(layout.discardX(), footer, layout.discardWidth(), "Discard Changes",
                     ignored -> discardStageDraft(selected), "Discard unsaved changes to this phase.");
             discard.active = draft.dirty;
         }
@@ -878,7 +965,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     "Reset All",
                     () -> {
                         reopenProgression = true;
-                        PacketDistributor.sendToServer(new WorldAwakenedProfileOperationPayload(model.settingsRevision(),
+                        ClientPacketDistributor.sendToServer(new WorldAwakenedProfileOperationPayload(model.settingsRevision(),
                                 model.profileRevision(), "reset_defaults"));
                     }, () -> minecraft.setScreen(this)));
         }
@@ -979,48 +1066,50 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     () -> minecraft.setScreen(this)));
         }
         @Override public boolean mouseScrolled(double mx, double my, double dx, double dy) {
+            if (scrollDetailsAt(mx, my, dy)) return true;
             int rows = Math.max(1, visibleRows);
             int next = listOffset(offset + (dy < 0 ? 1 : -1), totalRows, rows);
             if (next != offset) { offset = next; rebuildWidgets(); return true; }
             return super.mouseScrolled(mx, my, dx, dy);
         }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick);
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
             header(graphics, "World Phases", "Profile Editor > World Phases");
             int left = panelLeft(), w = panelWidth(), browser = Math.min(280, Math.max(210, w * 38 / 100));
             int contentBottom = height - 31;
             panel(graphics, left, CONTENT_TOP, browser, contentBottom - CONTENT_TOP);
             panel(graphics, left + browser + 10, CONTENT_TOP, w - browser - 10, contentBottom - CONTENT_TOP);
             StageModel selected = stage(model, selectedId);
-            if (selected == null) graphics.drawWordWrap(font, Component.literal("Create the first shared progression phase."),
+            if (selected == null) graphics.textWithWordWrap(font, Component.literal("Create the first shared progression phase."),
                     left + browser + 25, CONTENT_TOP + 34, w - browser - 35, 0xFFBEBEBE);
             else {
+                beginDetails(graphics);
                 int innerX = detailSectionX + 6, innerW = detailSectionW - 12;
                 String source = selected.worldAuthored()
                         ? selected.sourceBacked() ? "World override" : "World authored"
                         : "Bundled or datapack source";
                 drawScaledMarqueeLeft(graphics, font, Component.literal(draft.name).withStyle(ChatFormatting.BOLD),
-                        innerX, CONTENT_TOP + 4, Math.max(30, innerW), 0xFFFFFF, 1.15F);
+                        innerX, CONTENT_TOP + 4, Math.max(30, innerW), 0xFFFFFFFF, 1.15F);
                 drawMarqueeLeft(graphics, font, Component.literal(source), innerX, CONTENT_TOP + 18,
-                        Math.max(30, innerW), 0xAAAAAA);
+                        Math.max(30, innerW), 0xFFAAAAAA);
 
                 sectionOutline(graphics, detailSectionX, generalSectionY, detailSectionW, 74);
-                graphics.drawString(font, "GENERAL", innerX, generalSectionY + 5, 0xFFFFAA00);
+                graphics.text(font, "GENERAL", innerX, generalSectionY + 5, 0xFFFFAA00);
                 sectionOutline(graphics, detailSectionX, mutationSectionY, detailSectionW, 62);
-                graphics.drawString(font, "MOB MUTATION DIMENSIONS", innerX, mutationSectionY + 5, 0xFFFFAA00);
+                graphics.text(font, "MOB MUTATION DIMENSIONS", innerX, mutationSectionY + 5, 0xFFFFAA00);
                 drawMarqueeLeft(graphics, font, Component.literal(draft.mutationDimensions.isEmpty() ? "None"
                         : draft.mutationDimensions.stream().map(WorldAwakenedClientConfigPayloadHandler::readableId)
                                 .reduce((a, b) -> a + ", " + b).orElse("None")),
                         innerX, mutationSectionY + 44, innerW, 0xFFAAAAAA);
                 sectionOutline(graphics, detailSectionX, unlockSectionY, detailSectionW, unlockSectionHeight);
-                graphics.drawString(font, "UNLOCK CONDITIONS", innerX, unlockSectionY + 5, 0xFFFFAA00);
+                graphics.text(font, "UNLOCK CONDITIONS", innerX, unlockSectionY + 5, 0xFFFFAA00);
                 for (int separatorY : unlockSeparatorYs) {
                     String operator = draft.requireAll ? "AND" : "OR";
-                    graphics.drawString(font, operator, innerX + (innerW - font.width(operator)) / 2,
+                    graphics.text(font, operator, innerX + (innerW - font.width(operator)) / 2,
                             separatorY, 0xFFFFAA00, false);
                 }
-                graphics.drawWordWrap(font, Component.literal(unlockExplanationText), innerX,
+                graphics.textWithWordWrap(font, Component.literal(unlockExplanationText), innerX,
                         unlockExplanationY, innerW, 0xFFAAAAAA);
+                endDetails(graphics);
             }
             if (totalRows > visibleRows) renderScrollbar(graphics,
                     phaseViewportX + phaseViewportWidth - 6, phaseViewportY,
@@ -1273,32 +1362,32 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             sendAuthoring(model, removeById(model.authoredStages(), source.id()),
                     removeDirectTriggersForStage(model.authoredTriggers(), source.id()), model.authoredPools(), model.tracks());
         }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick); header(graphics, source == null ? "Create Phase" : "Phase Details", "Profile Editor > World Phases");
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            header(graphics, source == null ? "Create Phase" : "Phase Details", "Profile Editor > World Phases");
             int left = panelLeft(), w = panelWidth(); panel(graphics, left, 47, w, height - 77);
             int sectionX = left + 10, sectionW = w - 20;
             editorSection(graphics, sectionX, generalSectionY, sectionW, 116);
             editorSection(graphics, sectionX, unlockSectionY, sectionW,
                     mutationSectionY - unlockSectionY - 6);
             editorSection(graphics, sectionX, mutationSectionY, sectionW, 58);
-            graphics.drawString(font, "GENERAL", left + 14, generalSectionY + 6, 0xFFFFAA00);
-            graphics.drawString(font, "Name", left + 14, generalSectionY + 19, 0xFFBEBEBE);
-            graphics.drawString(font, "Description", left + 14, generalSectionY + 53, 0xFFBEBEBE);
-            graphics.drawString(font, "UNLOCK CONDITIONS", left + 14, unlockSectionY + 6, 0xFFFFAA00);
+            graphics.text(font, "GENERAL", left + 14, generalSectionY + 6, 0xFFFFAA00);
+            graphics.text(font, "Name", left + 14, generalSectionY + 19, 0xFFBEBEBE);
+            graphics.text(font, "Description", left + 14, generalSectionY + 53, 0xFFBEBEBE);
+            graphics.text(font, "UNLOCK CONDITIONS", left + 14, unlockSectionY + 6, 0xFFFFAA00);
             String explanation = unlockConditions.size() > 1
                     ? requireAll ? "Unlocks once all conditions have been satisfied, in any order."
                             : "Unlocks when any one condition is satisfied."
                     : unlockExplanation();
-            graphics.drawWordWrap(font, Component.literal(explanation), left + 14, unlockExplanationY, w - 28, 0xFFBEBEBE);
-            graphics.drawString(font, "MOB MUTATION DIMENSIONS", left + 14, mutationSectionY + 6, 0xFFFFAA00);
+            graphics.textWithWordWrap(font, Component.literal(explanation), left + 14, unlockExplanationY, w - 28, 0xFFBEBEBE);
+            graphics.text(font, "MOB MUTATION DIMENSIONS", left + 14, mutationSectionY + 6, 0xFFFFAA00);
             String scopeText = "per_player".equals(model.progressionMode())
                     ? "Per-player progression: each player advances when they complete this milestone. Unattributed spawn contexts fail closed."
                     : "World progression: when any player completes this milestone, the shared world progression advances.";
-            graphics.drawWordWrap(font, Component.literal(scopeText), left + 14, scopeTextY, w - 28, 0xFF8FB8D8);
-            if (!error.isBlank()) graphics.drawWordWrap(font, Component.literal(error), left + 14, height - 48, w - 220, 0xFFFF6666);
+            graphics.textWithWordWrap(font, Component.literal(scopeText), left + 14, scopeTextY, w - 28, 0xFF8FB8D8);
+            if (!error.isBlank()) graphics.textWithWordWrap(font, Component.literal(error), left + 14, height - 48, w - 220, 0xFFFF6666);
             renderWidgets(graphics, mx, my, tick);
         }
-        private void editorSection(GuiGraphics graphics, int x, int y, int width, int height) {
+        private void editorSection(GuiGraphicsExtractor graphics, int x, int y, int width, int height) {
             graphics.fill(x, y, x + width, y + height, 0x50101010);
             graphics.fill(x, y, x + width, y + 1, 0xFF666666);
             graphics.fill(x, y + height - 1, x + width, y + height, 0xFF333333);
@@ -1369,13 +1458,13 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             if (next != offset) { offset = next; rebuildWidgets(); return true; }
             return super.mouseScrolled(mx, my, dx, dy);
         }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick); header(graphics, "Select Unlock Target", "Progression > Stage");
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            header(graphics, "Select Unlock Target", "Progression > Stage");
             panel(graphics, panelLeft(), 47, panelWidth(), height - 77);
-            graphics.drawString(font, owner.selectedUnlockType() == 3 ? "ADVANCEMENTS"
+            graphics.text(font, owner.selectedUnlockType() == 3 ? "ADVANCEMENTS"
                     : owner.selectedUnlockType() == 4 ? "MOBS AND BOSSES" : "DIMENSIONS",
                     panelLeft() + 8, 39, 0xFFFFAA00);
-            if (filtered.isEmpty()) graphics.drawCenteredString(font, "No entries match this search.", width / 2, 91, 0xFFAAAAAA);
+            if (filtered.isEmpty()) graphics.centeredText(font, "No entries match this search.", width / 2, 91, 0xFFAAAAAA);
             if (totalRows > visibleRows) renderScrollbar(graphics, panelLeft() + panelWidth() - 6, 77,
                     Math.max(1, height - 137), totalRows, visibleRows, offset);
             renderWidgets(graphics, mx, my, tick);
@@ -1418,8 +1507,8 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             if (next != offset) { offset = next; rebuildWidgets(); return true; }
             return super.mouseScrolled(mx, my, dx, dy);
         }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick); header(graphics, "Mob Mutation Dimensions", "World Phases > " + phaseName);
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            header(graphics, "Mob Mutation Dimensions", "World Phases > " + phaseName);
             panel(graphics, panelLeft(), 47, panelWidth(), height - 77);
             if (totalRows > visibleRows) renderScrollbar(graphics, panelLeft() + panelWidth() - 6, 77,
                     Math.max(1, height - 116), totalRows, visibleRows, offset);
@@ -1503,10 +1592,10 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     "Existing Standard and external pools are left ungrouped unless their relationship is explicitly authored.");
             button(left, height - 25, 72, "Back", ignored -> minecraft.setScreen(new DashboardScreen(model)), null);
         }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick); header(graphics, "Mob Mutations", "Profile Editor > Difficulty Tracks");
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            header(graphics, "Mob Mutations", "Profile Editor > Difficulty Tracks");
             panel(graphics, panelLeft(), 47, panelWidth(), height - 77);
-            graphics.drawString(font, "DIFFICULTY TRACKS", panelLeft() + 7, 37, 0xFFFFAA00);
+            graphics.text(font, "DIFFICULTY TRACKS", panelLeft() + 7, 37, 0xFFFFAA00);
             if (totalTracks > visibleTracks) renderScrollbar(graphics, panelLeft() + panelWidth() - 6, 76,
                     Math.max(1, height - 111), totalTracks, visibleTracks, offset);
             if (tierTotalRows > tierVisibleRows && tierVisibleRows > 0) renderScrollbar(graphics,
@@ -1597,15 +1686,15 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             for (JsonElement tier : WorldAwakenedEditorTrackJson.tiers(source)) pools = removeById(pools, tier.getAsJsonObject().get("pool_id").getAsString());
             sendTracks(model, removeById(model.tracks(), source.get("id").getAsString()), pools, null);
         }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick); header(graphics, source == null ? "New Track" : "Track Details", "Profile Editor > Mob Mutations");
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            header(graphics, source == null ? "New Track" : "Track Details", "Profile Editor > Mob Mutations");
             panel(graphics, panelLeft(), 47, panelWidth(), height - 77);
-            graphics.drawString(font, "GENERAL", panelLeft() + 10, 55, 0xFFFFAA00);
-            graphics.drawString(font, "Name", panelLeft() + 14, 60, 0xFFBEBEBE);
-            graphics.drawString(font, "Description", panelLeft() + 14, 98, 0xFFBEBEBE);
-            graphics.drawWordWrap(font, Component.literal("A track organises stage-specific mutation pools. It does not create separate progression state."),
+            graphics.text(font, "GENERAL", panelLeft() + 10, 55, 0xFFFFAA00);
+            graphics.text(font, "Name", panelLeft() + 14, 60, 0xFFBEBEBE);
+            graphics.text(font, "Description", panelLeft() + 14, 98, 0xFFBEBEBE);
+            graphics.textWithWordWrap(font, Component.literal("A track organises stage-specific mutation pools. It does not create separate progression state."),
                     panelLeft() + 14, 180, panelWidth() - 28, 0xFFBEBEBE);
-            if (!error.isBlank()) graphics.drawString(font, error, panelLeft() + 14, height - 45, 0xFFFF6666);
+            if (!error.isBlank()) graphics.text(font, error, panelLeft() + 14, height - 45, 0xFFFF6666);
             renderWidgets(graphics, mx, my, tick);
         }
     }
@@ -1642,8 +1731,8 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             if (next != offset) { offset = next; rebuildWidgets(); return true; }
             return super.mouseScrolled(mx, my, dx, dy);
         }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick); header(graphics, "Select Dimensions", "Mob Mutations > Track");
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            header(graphics, "Select Dimensions", "Mob Mutations > Track");
             panel(graphics, panelLeft(), 47, panelWidth(), height - 77);
             if (totalRows > visibleRows) renderScrollbar(graphics, panelLeft() + panelWidth() - 6, 77,
                     Math.max(1, height - 112), totalRows, visibleRows, offset);
@@ -1726,14 +1815,14 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             JsonArray pools = replaceById(model.authoredPools(), pool);
             sendTracks(model, replaceById(model.tracks(), track), pools, poolId);
         }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick); header(graphics, "Add Difficulty Tier", "Mob Mutations > " + read(track, "display_name", "Track"));
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            header(graphics, "Add Difficulty Tier", "Mob Mutations > " + read(track, "display_name", "Track"));
             panel(graphics, panelLeft(), 47, panelWidth(), height - 77);
-            graphics.drawString(font, "CHOOSE A SHARED PROGRESSION STAGE", panelLeft() + 12, 55, 0xFFFFAA00);
-            if (totalRows == 0) graphics.drawCenteredString(font, "No available stages match this search.", width / 2, 102, 0xFFAAAAAA);
+            graphics.text(font, "CHOOSE A SHARED PROGRESSION STAGE", panelLeft() + 12, 55, 0xFFFFAA00);
+            if (totalRows == 0) graphics.centeredText(font, "No available stages match this search.", width / 2, 102, 0xFFAAAAAA);
             if (totalRows > visibleRows) renderScrollbar(graphics, panelLeft() + panelWidth() - 7, 91,
                     Math.max(1, visibleRows * 34), totalRows, visibleRows, offset);
-            if (!error.isBlank()) graphics.drawString(font, error, panelLeft() + 12, height - 45, 0xFFFF6666);
+            if (!error.isBlank()) graphics.text(font, error, panelLeft() + 12, height - 45, 0xFFFF6666);
             renderWidgets(graphics, mx, my, tick);
         }
     }
@@ -1764,8 +1853,8 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             if (next != offset) { offset = next; rebuildWidgets(); return true; }
             return super.mouseScrolled(mx, my, dx, dy);
         }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick); header(graphics, "Select Starter Mutator", "Mob Mutations > Add Tier");
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            header(graphics, "Select Starter Mutator", "Mob Mutations > Add Tier");
             panel(graphics, panelLeft(), 47, panelWidth(), height - 77);
             if (totalRows > visibleRows) renderScrollbar(graphics, panelLeft() + panelWidth() - 6, 77,
                     Math.max(1, height - 112), totalRows, visibleRows, offset);
@@ -1804,19 +1893,18 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             int contentBottom = detailY() + Math.max(1, detailLines().size()) * font.lineHeight;
             return Math.min(height - 24, Math.max(height / 2 + 24, contentBottom + 12));
         }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick);
-            graphics.drawCenteredString(font, prompt, width / 2, height / 2 - 28, 0xFFFFFFFF);
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            graphics.centeredText(font, prompt, width / 2, height / 2 - 28, 0xFFFFFFFF);
             List<FormattedCharSequence> lines = detailLines();
             for (int line = 0; line < lines.size(); line++) {
-                graphics.drawCenteredString(font, lines.get(line), width / 2,
+                graphics.centeredText(font, lines.get(line), width / 2,
                         detailY() + line * font.lineHeight, 0xFFBEBEBE);
             }
             renderWidgets(graphics, mx, my, tick);
         }
     }
 
-    private static final class AscensionOffersScreen extends EditorScreen implements UnlockTargetOwner {
+    private static final class AscensionOffersScreen extends DetailScreen implements UnlockTargetOwner {
         private static final int MAX_OFFER_CHOICES = 5;
         private static final int TOP = 52;
         private static final int ROW = 38;
@@ -1833,6 +1921,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
 
         @Override protected void init() {
             clearWidgets();
+            clearDetails();
             int left = panelLeft(), width = panelWidth(), browser = Math.min(270, Math.max(210, width * 36 / 100));
             int bottom = height - 31;
             search = new EditBox(font, left + 5, TOP + 5, browser - 92, 18, Component.literal("Search offers"));
@@ -1861,7 +1950,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 boolean selected = offer.id().equals(selectedId);
                 PoolTierRowButton entry = new PoolTierRowButton(left + 5, viewportY + row * ROW, rowWidth, ROW - 2,
                         offer.name(), availabilitySummary(model, offer.definition()), offerEnabled(offer.definition()) ? "On" : "Off",
-                        selected, selected && draft != null && draft.dirty, ignored -> changeSelection(offer));
+                        selected, selected && draft != null && draft.hasEdits(), ignored -> changeSelection(offer));
                 entry.setTooltip(Tooltip.create(Component.literal(offer.description().isBlank()
                         ? "Configure when this personal Ascension choice becomes available." : offer.description())));
                 addRenderableWidget(entry);
@@ -1870,25 +1959,23 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     shown.size(), visible, offset, value -> { offset = value; rebuildWidgets(); }));
             if (draft != null) addDetails(left + browser + 10, TOP, width - browser - 10);
             button(left, height - 25, 72, "Back", ignored -> leave(() -> minecraft.setScreen(new DashboardScreen(model))), null);
-            button(left + browser + 10, height - 25, 126, "Reset All Defaults", ignored ->
+            button(left + browser + 10, height - 25, new Footer(left + browser + 10, width - browser - 10).resetWidth(), "Reset All Defaults", ignored ->
                     minecraft.setScreen(new ConfirmActionScreen(model, "Reset every editor setting?",
                             "This removes all world-authored changes and restores the built-in Standard profile. This cannot be undone.",
                             "Reset All", () -> {
-                                PacketDistributor.sendToServer(new WorldAwakenedProfileOperationPayload(
+                                ClientPacketDistributor.sendToServer(new WorldAwakenedProfileOperationPayload(
                                         model.settingsRevision(), model.profileRevision(), "reset_defaults"));
                             }, () -> minecraft.setScreen(this))), "Restore the complete built-in profile and clear world-authored changes.");
         }
 
         private void addDetails(int x, int y, int width) {
+            int firstDetailWidget = renderables.size();
             int sx = x + 5, sw = width - 10, ix = sx + 6, iw = sw - 12;
             generalSectionY = y + 43;
             availabilitySectionHeight = draft.phaseLinked ? 80 : offerAvailabilityHeight();
-            choicesSectionY = generalSectionY + 98;
-            int contentBottom = height - 36;
-            // Reserve the complete five-choice footprint so the availability controls do not move as choices are edited.
-            int preferredChoicesHeight = 30 + MAX_OFFER_CHOICES * 32;
-            choicesSectionHeight = Math.max(56, Math.min(preferredChoicesHeight,
-                    contentBottom - choicesSectionY - availabilitySectionHeight - 6));
+            choicesSectionY = generalSectionY + 107;
+            // Reserve the complete five-choice footprint so editing never shifts the availability controls.
+            choicesSectionHeight = 30 + MAX_OFFER_CHOICES * 32;
             availabilitySectionY = choicesSectionY + choicesSectionHeight + 6;
             int generalY = generalSectionY, availabilityY = availabilitySectionY;
             int half = (iw - 5) / 2;
@@ -1907,6 +1994,11 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     "Repeat: " + (draft.oncePerPlayer ? "Once per player" : "Once per source"), ignored -> {
                         draft.oncePerPlayer = !draft.oncePerPlayer; draft.dirty = true; rebuildWidgets();
                     }, "Once per player is recommended. Once per source is an advanced repeatable mode.");
+            String setting = draft.theme.isEmpty() ? AscensionThemePicker.label("inherit") : draft.theme;
+            button(ix, generalY + 73, iw, AscensionThemePicker.label("offer", setting),
+                    ignored -> minecraft.setScreen(new AscensionThemePicker(this, draft.theme,
+                            model.settings().ascensionTheme(), model.rarities(), value -> draft.theme = value,
+                            theme -> draft.preview(model, theme))), AscensionThemePicker.label("offer_hint"));
 
             button(ix, availabilityY + 21, iw,
                     draft.phaseLinked ? "When World Phase unlocks" : "When custom conditions are met", ignored -> {
@@ -1936,19 +2028,21 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     minecraft.setScreen(new AscensionRewardSelectorScreen(model, this, draft)),
                     "Choose, create, edit, or remove the permanent rewards offered to the player.");
 
+            configureDetails(firstDetailWidget, x, y, width, availabilitySectionY + availabilitySectionHeight);
+            Footer layout = new Footer(x, width);
             int footerY = height - 25;
-            Button apply = button(x + width - 300, footerY, 92, "Apply", ignored -> apply(),
+            Button apply = button(layout.applyX(), footerY, layout.applyWidth(), "Apply", ignored -> apply(),
                     "Validate and atomically save this offer and its availability rules.");
-            apply.active = model.editable() && draft.dirty;
+            apply.active = model.editable() && draft.hasEdits();
             boolean overridden = containsId(model.authoredOffers(), draft.source.id());
-            Button restore = button(x + width - 203, footerY, 98, overridden ? "Restore Source" : "Using Source", ignored ->
+            Button restore = button(layout.restoreX(), footerY, layout.restoreWidth(), overridden ? "Restore Source" : "Using Source", ignored ->
                     minecraft.setScreen(new ConfirmActionScreen(model, "Restore source offer?",
                             "This discards the world-authored version and restores the built-in definition.", "Restore",
                             this::restore, () -> minecraft.setScreen(this))), "Restore the built-in offer definition.");
             restore.active = overridden;
-            Button discard = button(x + width - 100, footerY, 100, "Discard Changes", ignored -> discard(),
+            Button discard = button(layout.discardX(), footerY, layout.discardWidth(), "Discard Changes", ignored -> discard(),
                     "Discard unsaved changes to this offer.");
-            discard.active = draft.dirty;
+            discard.active = draft.hasEdits();
         }
 
         private void addOfferConditionControls(int x, int y, int width) {
@@ -1994,20 +2088,25 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         }
 
         private void apply() {
+            // A presentation-only edit must preserve translated text, tags, generated pools,
+            // choice counts and advanced eligibility that the compact controls cannot express.
+            if (!draft.dirty) {
+                JsonObject themed = withOfferTheme(draft.source.definition(), draft.theme);
+                sendAscensionAuthoring(model, model.authoredTriggers(), replaceById(model.authoredOffers(), themed),
+                        model.authoredRewards());
+                return;
+            }
             if (draft.name.isBlank()) { showLocalError("Offer name is required."); return; }
-            if (draft.rewardIds.isEmpty()) { showLocalError("Choose at least one reward."); return; }
+            if (!draft.hasCandidates()) { showLocalError("Choose at least one reward."); return; }
             if (draft.phaseLinked && (draft.phaseId == null || draft.phaseId.isBlank())) {
                 showLocalError("Choose a World Phase."); return;
             }
             for (UnlockConditionDraft condition : draft.conditions) if (condition.target == null || condition.target.isBlank()) {
                 showLocalError("Choose a value for every custom condition."); return;
             }
-            JsonObject definition = draft.source.definition().deepCopy();
-            definition.addProperty("display_name", draft.name); definition.addProperty("description", draft.description);
+            JsonObject definition = draft.presentation();
             definition.addProperty("enabled", draft.enabled);
             definition.addProperty("offer_repeat_policy", draft.oncePerPlayer ? "once_per_player" : "once_per_source");
-            JsonArray rewards = new JsonArray(); draft.rewardIds.forEach(rewards::add); definition.add("candidate_rewards", rewards);
-            definition.addProperty("choice_count", Math.min(MAX_OFFER_CHOICES, draft.rewardIds.size())); definition.addProperty("selection_count", 1);
             definition.add("trigger_conditions", new JsonArray());
             if (draft.phaseLinked) {
                 JsonObject filters = new JsonObject(); JsonArray all = new JsonArray(); all.add(draft.phaseId);
@@ -2049,10 +2148,10 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 selectedId = id; draft = new OfferDraft(model, offer); draft.dirty = true; rebuildWidgets();
             });
         }
-        private void select(OfferModel offer) { selectedId = offer.id(); draft = new OfferDraft(model, offer); clearLocalNotice(); }
+        private void select(OfferModel offer) { detailOffset = 0; selectedId = offer.id(); draft = new OfferDraft(model, offer); clearLocalNotice(); }
         private void changeSelection(OfferModel offer) { leave(() -> { select(offer); rebuildWidgets(); }); }
         private void leave(Runnable action) {
-            if (draft != null && draft.dirty) minecraft.setScreen(new ConfirmActionScreen(model,
+            if (draft != null && draft.hasEdits()) minecraft.setScreen(new ConfirmActionScreen(model,
                     "Discard unsaved Ascension changes?", "The selected offer has changes which have not been applied.",
                     "Discard", () -> {
                         minecraft.setScreen(this);
@@ -2098,16 +2197,17 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         @Override public void chooseUnlockTarget(String value) { draft.conditions.get(selectedConditionIndex).target = value; draft.dirty = true; }
         @Override public int selectedUnlockType() { return draft.conditions.get(selectedConditionIndex).type; }
 
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick); header(graphics, "Ascension", "Profile Editor > Ascension");
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            header(graphics, "Ascension", "Profile Editor > Ascension");
             int left = panelLeft(), width = panelWidth(), browser = Math.min(270, Math.max(210, width * 36 / 100));
             panel(graphics, left, TOP, browser, height - TOP - 31);
             if (draft != null) {
                 int x = left + browser + 10, w = width - browser - 10, sx = x + 5, sw = w - 10;
                 panel(graphics, x, TOP, w, height - TOP - 31);
-                graphics.drawString(font, Component.literal(draft.name).withStyle(ChatFormatting.BOLD), x + 10, TOP + 7, 0xFFFFFF);
-                graphics.drawString(font, containsId(model.authoredOffers(), draft.source.id()) ? "World override" : "Bundled or datapack source", x + 10, TOP + 20, 0xBEBEBE);
-                ascensionSection(graphics, sx, generalSectionY, sw, 92, "GENERAL");
+                beginDetails(graphics);
+                graphics.text(font, Component.literal(draft.name).withStyle(ChatFormatting.BOLD), x + 10, TOP + 7, 0xFFFFFFFF);
+                graphics.text(font, containsId(model.authoredOffers(), draft.source.id()) ? "World override" : "Bundled or datapack source", x + 10, TOP + 20, 0xFFBEBEBE);
+                ascensionSection(graphics, sx, generalSectionY, sw, 101, "GENERAL");
                 ascensionSection(graphics, sx, choicesSectionY, sw, choicesSectionHeight, "ASCENSION CHOICES");
                 int ry = choicesSectionY + 27, shown = 0;
                 for (String rewardId : draft.rewardIds) {
@@ -2122,27 +2222,28 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     ry += 32; shown++;
                 }
                 if (shown < draft.rewardIds.size() && ry + font.lineHeight <= choicesSectionY + choicesSectionHeight - 3)
-                    graphics.drawString(font, "+ " + (draft.rewardIds.size() - shown) + " more choices", sx + 10, ry, 0xFFBEBEBE);
-                ascensionSection(graphics, sx, availabilitySectionY, sw,
-                        Math.max(56, height - 31 - availabilitySectionY - 5), "WHEN TO OFFER");
+                    graphics.text(font, "+ " + (draft.rewardIds.size() - shown) + " more choices", sx + 10, ry, 0xFFBEBEBE);
+                ascensionSection(graphics, sx, availabilitySectionY, sw, availabilitySectionHeight, "WHEN TO OFFER");
                 if (!draft.phaseLinked && draft.conditions.size() > 1) {
                     int separatorY = availabilitySectionY + 94;
                     for (int index = 0; index < draft.conditions.size() - 1; index++) {
-                        graphics.drawCenteredString(font, draft.requireAll ? "AND" : "OR", sx + sw / 2,
+                        graphics.centeredText(font, draft.requireAll ? "AND" : "OR", sx + sw / 2,
                                 separatorY + index * OFFER_CONDITION_ROW_SPACING, 0xFFFFAA00);
                     }
                 }
                 if (!draft.phaseLinked) {
                     int explanationY = offerAddConditionY(availabilitySectionY) + 25;
-                    graphics.drawString(font, draft.requireAll
+                    graphics.text(font, draft.requireAll
                                     ? "Every condition must be completed, in any order."
                                     : "Any one condition makes this offer available.",
                             sx + 8, explanationY, 0xFFBEBEBE);
                 }
+                endDetails(graphics);
             }
             renderWidgets(graphics, mx, my, tick);
         }
         @Override public boolean mouseScrolled(double mx, double my, double dx, double dy) {
+            if (scrollDetailsAt(mx, my, dy)) return true;
             if (mx >= browserX && mx < browserX + browserW && my >= browserY && my < browserY + browserH
                     && browserTotal > browserVisible) {
                 int next = listOffset(offset + (dy < 0 ? 1 : -1), browserTotal, browserVisible);
@@ -2150,11 +2251,18 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             }
             return super.mouseScrolled(mx, my, dx, dy);
         }
-        private void ascensionSection(GuiGraphics graphics, int x, int y, int w, int h, String title) {
+        private void ascensionSection(GuiGraphicsExtractor graphics, int x, int y, int w, int h, String title) {
             graphics.fill(x, y, x + w, y + h, 0x50101010); graphics.fill(x, y, x + w, y + 1, 0xFF666666);
             graphics.fill(x, y + h - 1, x + w, y + h, 0xFF333333); graphics.fill(x, y, x + 1, y + h, 0xFF666666);
-            graphics.fill(x + w - 1, y, x + w, y + h, 0xFF333333); graphics.drawString(font, title, x + 6, y + 6, 0xFFFFAA00);
+            graphics.fill(x + w - 1, y, x + w, y + h, 0xFF333333); graphics.text(font, title, x + 6, y + 6, 0xFFFFAA00);
         }
+    }
+
+    static JsonObject withOfferTheme(JsonObject source, String theme) {
+        JsonObject definition = source.deepCopy();
+        if (theme.isEmpty()) definition.remove("theme");
+        else definition.addProperty("theme", theme);
+        return definition;
     }
 
     private static final class OfferDraft {
@@ -2162,16 +2270,55 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         final LinkedHashSet<String> rewardIds = new LinkedHashSet<>();
         final LinkedHashMap<String, JsonObject> newRewards = new LinkedHashMap<>();
         final LinkedHashSet<String> deletedRewardIds = new LinkedHashSet<>();
-        String name, description, phaseId; boolean enabled, phaseLinked, requireAll = true, oncePerPlayer, dirty;
+        String name, description, phaseId, theme; boolean enabled, phaseLinked, requireAll = true, oncePerPlayer, dirty;
         OfferDraft(ClientModel model, OfferModel source) {
             this.source = source; name = source.name(); description = source.description();
             JsonObject definition = source.definition(); enabled = offerEnabled(definition);
+            theme = read(definition, "theme", "");
             rewardIds.addAll(offerRewardIds(definition));
             oncePerPlayer = !"once_per_source".equals(read(definition, "offer_repeat_policy", "once_per_player"));
             phaseId = offerPhaseId(definition); phaseLinked = phaseId != null;
             if (!phaseLinked) readOfferConditions(model, source.id(), conditions);
             if (conditions.isEmpty()) conditions.add(new UnlockConditionDraft(1, "3"));
         }
+        boolean hasEdits() {
+            return dirty || !theme.equals(read(source.definition(), "theme", ""));
+        }
+
+        boolean hasCandidates() {
+            JsonObject original = source.definition();
+            return !rewardIds.isEmpty() || original.has("effect_generation_pool")
+                    || (original.has("candidate_reward_tags") && !original.getAsJsonArray("candidate_reward_tags").isEmpty());
+        }
+
+        private JsonObject presentation() {
+            JsonObject result = withOfferTheme(source.definition(), theme);
+            if (!name.equals(source.name())) result.addProperty("display_name", name);
+            if (!description.equals(source.description())) result.addProperty("description", description);
+            if (!List.copyOf(rewardIds).equals(offerRewardIds(source.definition()))) {
+                JsonArray rewards = new JsonArray();
+                rewardIds.forEach(rewards::add);
+                result.add("candidate_rewards", rewards);
+                if (!rewardIds.isEmpty() && !result.has("effect_generation_pool")) {
+                    result.addProperty("choice_count", Math.min(AscensionOffersScreen.MAX_OFFER_CHOICES, rewardIds.size()));
+                }
+            }
+            return result;
+        }
+
+        private Optional<WorldAwakenedOpenAscensionOfferPayload> preview(ClientModel model, String selectedTheme) {
+            JsonArray rewards = new JsonArray();
+            for (RewardModel reward : model.rewards()) {
+                if (!deletedRewardIds.contains(reward.id()) && !newRewards.containsKey(reward.id())) {
+                    rewards.add(reward.definition());
+                }
+            }
+            newRewards.values().forEach(rewards::add);
+            return AscensionPreview.configured(presentation(), rewards, model.ascensionEffects(), model.ascensionPools(),
+                    model.rarities(), model.settings().maximumGeneratedAscensionNameDescriptors(),
+                    selectedTheme, model.settings().ascensionTheme());
+        }
+
         RewardModel reward(ClientModel model, String id) {
             JsonObject created = newRewards.get(id);
             if (created != null) return new RewardModel(id,
@@ -2209,10 +2356,10 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                         shown.size(), visible, offset, value -> { offset = value; rebuildWidgets(); }));
             button(left, height - 25, 72, "Cancel", ignored -> minecraft.setScreen(parent), null);
         }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick); header(graphics, "Select World Phase", "Ascension > Availability");
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            header(graphics, "Select World Phase", "Ascension > Availability");
             panel(graphics, panelLeft(), 52, panelWidth(), height - 83); renderWidgets(graphics, mx, my, tick);
-            graphics.drawString(font, "WORLD PHASES", panelLeft() + 6, 58, 0xD8B84A, false);
+            graphics.text(font, "WORLD PHASES", panelLeft() + 6, 58, 0xFFD8B84A, false);
         }
         @Override public boolean mouseScrolled(double mx, double my, double dx, double dy) {
             int next = listOffset(offset + (dy < 0 ? 1 : -1), totalRows, visibleRows);
@@ -2221,7 +2368,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         }
     }
 
-    private record AscensionChoiceEffect(String id, String label, boolean amount, String defaultAmount, double maximum, String help, boolean live) {
+    private record AscensionChoiceEffect(String id, String label, boolean amount, String defaultAmount, double maximum, String help, boolean simpleForm) {
         AscensionChoiceEffect(String id, String label, boolean amount, String defaultAmount, double maximum, String help) {
             this(id, label, amount, defaultAmount, maximum, help, true);
         }
@@ -2236,26 +2383,26 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             new AscensionChoiceEffect("worldawakened:luck_bonus", "Luck", true, "0.5", 10, "Adds permanent luck (maximum 10)."),
             new AscensionChoiceEffect("worldawakened:fire_resistance_passive", "Fire Resistance", false, "", 0, "Grants WorldAwakened's persistent fire-resistance passive."),
             new AscensionChoiceEffect("worldawakened:night_vision_passive", "Night Vision", false, "", 0, "Grants WorldAwakened's persistent night-vision passive."),
-            new AscensionChoiceEffect("worldawakened:fall_damage_reduction", "Fall Damage Reduction", true, "0.1", 1, "Reduces fall damage.", false),
-            new AscensionChoiceEffect("worldawakened:debuff_resistance", "Debuff Resistance", true, "0.1", 1, "Reduces harmful effect duration.", false),
+            new AscensionChoiceEffect("worldawakened:fall_damage_reduction", "Fall Damage Reduction", true, "0.1", 1, "Reduces fall damage."),
+            new AscensionChoiceEffect("worldawakened:debuff_resistance", "Debuff Resistance", true, "0.1", 1, "Gives a chance to resist each harmful effect."),
             new AscensionChoiceEffect("worldawakened:damage_type_resistance", "Damage Type Resistance", false, "", 0, "Reduces one chosen damage type.", false),
-            new AscensionChoiceEffect("worldawakened:healing_efficiency_bonus", "Healing Efficiency", true, "0.1", 1, "Improves healing received.", false),
-            new AscensionChoiceEffect("worldawakened:extra_revival_buffer", "Extra Revival Buffer", true, "1", 20, "Adds a revival safety buffer.", false),
-            new AscensionChoiceEffect("worldawakened:step_height_bonus", "Step Height", true, "0.1", 2, "Raises step height.", false),
-            new AscensionChoiceEffect("worldawakened:sprint_efficiency", "Sprint Efficiency", true, "0.1", 1, "Improves sprint efficiency.", false),
-            new AscensionChoiceEffect("worldawakened:jump_bonus", "Jump Bonus", true, "0.1", 5, "Improves jump ability.", false),
-            new AscensionChoiceEffect("worldawakened:water_mobility_bonus", "Water Mobility", true, "0.1", 1, "Improves movement in water.", false),
-            new AscensionChoiceEffect("worldawakened:hostile_wall_sense", "Hostile Wall Sense", false, "", 0, "Helps detect hostile mobs through walls.", false),
-            new AscensionChoiceEffect("worldawakened:loot_detection", "Loot Detection", false, "", 0, "Helps detect valuable loot.", false),
-            new AscensionChoiceEffect("worldawakened:crit_bonus", "Critical Hit Bonus", true, "0.1", 1, "Improves critical hits.", false),
-            new AscensionChoiceEffect("worldawakened:attack_reach_bonus", "Attack Reach", true, "0.1", 5, "Increases attack reach.", false),
+            new AscensionChoiceEffect("worldawakened:healing_efficiency_bonus", "Healing Efficiency", true, "0.1", 10, "Improves healing received."),
+            new AscensionChoiceEffect("worldawakened:extra_revival_buffer", "Extra Revival Buffer", true, "1", 20, "Grants extra health on a successful totem revival."),
+            new AscensionChoiceEffect("worldawakened:step_height_bonus", "Step Height", true, "0.1", 4, "Raises step height."),
+            new AscensionChoiceEffect("worldawakened:sprint_efficiency", "Sprint Efficiency", true, "0.1", 1, "Improves sprint efficiency."),
+            new AscensionChoiceEffect("worldawakened:jump_bonus", "Jump Bonus", true, "0.1", 1, "Improves jump ability."),
+            new AscensionChoiceEffect("worldawakened:water_mobility_bonus", "Water Mobility", true, "0.1", 1, "Improves movement in water."),
+            new AscensionChoiceEffect("worldawakened:hostile_wall_sense", "Hostile Wall Sense", false, "", 0, "Helps detect hostile mobs through walls."),
+            new AscensionChoiceEffect("worldawakened:loot_detection", "Loot Detection", false, "", 0, "Points to nearby unopened loot containers."),
+            new AscensionChoiceEffect("worldawakened:crit_bonus", "Critical Hit Bonus", true, "0.1", 1, "Improves critical hits."),
+            new AscensionChoiceEffect("worldawakened:attack_reach_bonus", "Attack Reach", true, "0.1", 6, "Increases attack reach."),
             new AscensionChoiceEffect("worldawakened:on_hit_effect_passive", "On-Hit Effect", false, "", 0, "Applies a chosen effect when attacking.", false),
-            new AscensionChoiceEffect("worldawakened:life_steal_minor", "Minor Life Steal", true, "0.05", 1, "Restores health from attacks.", false),
-            new AscensionChoiceEffect("worldawakened:xp_gain_bonus", "Experience Gain", true, "0.1", 10, "Increases experience gained.", false),
-            new AscensionChoiceEffect("worldawakened:loot_quality_bonus", "Loot Quality", true, "0.1", 10, "Improves WorldAwakened loot quality.", false),
-            new AscensionChoiceEffect("worldawakened:invasion_reward_bonus", "Pressure Event Rewards", true, "0.1", 10, "Improves pressure-event rewards.", false),
-            new AscensionChoiceEffect("worldawakened:mutation_resistance_bonus", "Mutation Resistance", true, "0.1", 1, "Reduces mutation pressure.", false),
-            new AscensionChoiceEffect("worldawakened:elite_detection", "Elite Detection", false, "", 0, "Helps identify elite enemies.", false));
+            new AscensionChoiceEffect("worldawakened:life_steal_minor", "Minor Life Steal", true, "0.05", 1, "Restores health from attacks."),
+            new AscensionChoiceEffect("worldawakened:xp_gain_bonus", "Experience Gain", true, "0.1", 10, "Increases experience gained."),
+            new AscensionChoiceEffect("worldawakened:loot_quality_bonus", "Loot Quality", true, "0.1", 1, "Increases the chance of additive World Awakened item drops."),
+            new AscensionChoiceEffect("worldawakened:invasion_reward_bonus", "Pressure Event Rewards", true, "0.1", 1, "Increases kill XP and bonus item chances during active pressure."),
+            new AscensionChoiceEffect("worldawakened:mutation_resistance_bonus", "Mutation Resistance", true, "0.1", 1, "Reduces damage from mutated mobs."),
+            new AscensionChoiceEffect("worldawakened:elite_detection", "Elite Detection", false, "", 0, "Outlines mutated mobs in gold."));
 
     private static AscensionChoiceEffect ascensionChoiceEffect(String id) {
         return ASCENSION_CHOICE_EFFECTS.stream().filter(effect -> effect.id().equals(id)).findFirst().orElse(null);
@@ -2273,7 +2420,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
 
     static boolean ascensionChoiceEffectHasLiveRuntimeHandler(String id) {
         AscensionChoiceEffect effect = ascensionChoiceEffect(id);
-        return effect != null && effect.live() && WorldAwakenedAscensionRewardEffects.hasLiveRuntimeHandler(ResourceLocation.parse(id));
+        return effect != null && WorldAwakenedAscensionRewardEffects.hasLiveRuntimeHandler(Identifier.parse(id));
     }
 
     private static String ascensionChoiceEffectCategory(String id) {
@@ -2419,7 +2566,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         private int firstUnusedEffect() {
             for (int candidate = 0; candidate < ASCENSION_CHOICE_EFFECTS.size(); candidate++) {
                 int value = candidate;
-                if (ASCENSION_CHOICE_EFFECTS.get(candidate).live()
+                if (ASCENSION_CHOICE_EFFECTS.get(candidate).simpleForm()
                         && effects.stream().noneMatch(effect -> effect.effectIndex == value)) return candidate;
             }
             return 0;
@@ -2436,8 +2583,8 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             reward.addProperty("enabled", enabled); JsonArray components = new JsonArray();
             for (ChoiceEffectDraft effectDraft : effects) {
                 AscensionChoiceEffect effect = ASCENSION_CHOICE_EFFECTS.get(effectDraft.effectIndex);
-                if (!effect.live() || !WorldAwakenedAscensionRewardEffects.hasLiveRuntimeHandler(ResourceLocation.parse(effect.id()))) {
-                    showLocalError(effect.label() + " is not available yet because it has no live player runtime handler.");
+                if (!effect.simpleForm() || !WorldAwakenedAscensionRewardEffects.hasLiveRuntimeHandler(Identifier.parse(effect.id()))) {
+                    showLocalError(effect.label() + " requires additional parameters. Define it in a datapack.");
                     return;
                 }
                 double numericAmount = 0;
@@ -2459,22 +2606,21 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             draft.deletedRewardIds.remove(id); draft.newRewards.put(id, reward); draft.rewardIds.add(id); draft.dirty = true;
             minecraft.setScreen(parent);
         }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            String title = existing == null ? "Create Ascension Choice" : "Edit Ascension Choice";
-            renderBackground(graphics, mx, my, tick); header(graphics, title, "Ascension > Reward Choices");
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            String title = existing == null ? "Create Ascension Choice" : "Edit Ascension Choice";header(graphics, title, "Ascension > Reward Choices");
             int left = panelLeft(), width = panelWidth(), top = 52;
             panel(graphics, left, top, width, height - top - 31);
             ascensionChoiceSection(graphics, left + 6, top + 6, width - 12, 84, "GENERAL");
             int effectHeight = 58 + effects.size() * 28;
             ascensionChoiceSection(graphics, left + 6, top + 96, width - 12, effectHeight, "PERMANENT EFFECTS");
-            graphics.drawString(font, "A choice may combine up to three different live effects.",
+            graphics.text(font, "A choice may combine up to three different live effects.",
                     left + 12, top + 96 + effectHeight + 6, 0xFFBEBEBE);
             renderWidgets(graphics, mx, my, tick);
         }
-        private void ascensionChoiceSection(GuiGraphics graphics, int x, int y, int w, int h, String title) {
+        private void ascensionChoiceSection(GuiGraphicsExtractor graphics, int x, int y, int w, int h, String title) {
             graphics.fill(x, y, x + w, y + h, 0x50101010); graphics.fill(x, y, x + w, y + 1, 0xFF666666);
             graphics.fill(x, y + h - 1, x + w, y + h, 0xFF333333); graphics.fill(x, y, x + 1, y + h, 0xFF666666);
-            graphics.fill(x + w - 1, y, x + w, y + h, 0xFF333333); graphics.drawString(font, title, x + 6, y + 6, 0xFFFFAA00);
+            graphics.fill(x + w - 1, y, x + w, y + h, 0xFF333333); graphics.text(font, title, x + 6, y + 6, 0xFFFFAA00);
         }
     }
 
@@ -2514,10 +2660,10 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                         list.rowWidth(), ROW_HEIGHT - 2, effect.label(), effect.help(), index == selected, ignored -> {
                     callback.accept(index); minecraft.setScreen(parent);
                 }, false);
-                entry.active = effect.live();
-                entry.setTooltip(Tooltip.create(Component.literal(effect.live()
+                entry.active = effect.simpleForm();
+                entry.setTooltip(Tooltip.create(Component.literal(effect.simpleForm()
                         ? ascensionEffectTooltip(effect)
-                        : "Not available yet: this reward effect has no live player runtime handler.")));
+                        : "Define this effect in a datapack to supply its additional parameters.")));
                 addRenderableWidget(entry);
             }
             button(left, height - 25, 72, "Cancel", ignored -> minecraft.setScreen(parent), null);
@@ -2526,22 +2672,22 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             if (list.contains(mx, my) && list.scroll(dy)) { rebuildWidgets(); return true; }
             return super.mouseScrolled(mx, my, dx, dy);
         }
-        @Override public boolean mouseClicked(double mx, double my, int button) { if (button == 0 && list.beginDrag(mx, my)) { rebuildWidgets(); return true; } return super.mouseClicked(mx, my, button); }
-        @Override public boolean mouseDragged(double mx, double my, int button, double dx, double dy) { if (button == 0 && list.dragging) { if (list.drag(my)) rebuildWidgets(); return true; } return super.mouseDragged(mx, my, button, dx, dy); }
-        @Override public boolean mouseReleased(double mx, double my, int button) { list.release(); return super.mouseReleased(mx, my, button); }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick); header(graphics, "Select Effect", "Ascension > Reward Choice");
+        @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) { if (event.button() == 0 && list.beginDrag(event.x(), event.y())) { rebuildWidgets(); return true; } return super.mouseClicked(event, doubleClick); }
+        @Override public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) { if (event.button() == 0 && list.dragging) { if (list.drag(event.y())) rebuildWidgets(); return true; } return super.mouseDragged(event, dx, dy); }
+        @Override public boolean mouseReleased(MouseButtonEvent event) { list.release(); return super.mouseReleased(event); }
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            header(graphics, "Select Effect", "Ascension > Reward Choice");
             panel(graphics, panelLeft(), 39, panelWidth(), height - 84); list.render(graphics);
             for (int row = 0; row < Math.min(list.visible, Math.max(0, entries.size() - list.offset)); row++) {
                 AscensionPickerEntry entry = entries.get(list.offset + row);
                 if (entry.effect() == null) {
                     int y = list.y + row * ROW_HEIGHT;
                     graphics.fill(list.x, y, list.x + list.rowWidth(), y + ROW_HEIGHT - 2, 0xA0181818);
-                    graphics.drawString(font, entry.heading(), list.x + 8, y + 14, 0xD8B84A, false);
+                    graphics.text(font, entry.heading(), list.x + 8, y + 14, 0xFFD8B84A, false);
                 }
             }
             renderWidgets(graphics, mx, my, tick);
-            graphics.drawString(font, "PERMANENT EFFECTS", panelLeft() + 6, 53, 0xD8B84A, false);
+            graphics.text(font, "PERMANENT EFFECTS", panelLeft() + 6, 53, 0xFFD8B84A, false);
         }
     }
     private record AscensionPickerEntry(String heading, AscensionChoiceEffect effect) { }
@@ -2642,12 +2788,12 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             if (next != offset) { offset = next; rebuildWidgets(); return true; }
             return super.mouseScrolled(mx, my, dx, dy);
         }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick); header(graphics, "Select Rewards", "Ascension > Reward Choices");
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            header(graphics, "Select Rewards", "Ascension > Reward Choices");
             int panelBottom = height - 61;
             panel(graphics, panelLeft(), 52, panelWidth(), panelBottom - 52);
-            graphics.drawString(font, "ASCENSION REWARDS", panelLeft() + 6, 58, 0xD8B84A, false);
-            graphics.drawString(font, draft.rewardIds.size() + " rewards selected", panelLeft(), panelBottom + 7, 0xFFBEBEBE);
+            graphics.text(font, "ASCENSION REWARDS", panelLeft() + 6, 58, 0xFFD8B84A, false);
+            graphics.text(font, draft.rewardIds.size() + " rewards selected", panelLeft(), panelBottom + 7, 0xFFBEBEBE);
             renderWidgets(graphics, mx, my, tick);
         }
     }
@@ -3264,7 +3410,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     "Reset All",
                     () -> {
                         reopenTracks = true;
-                        PacketDistributor.sendToServer(new WorldAwakenedProfileOperationPayload(model.settingsRevision(),
+                        ClientPacketDistributor.sendToServer(new WorldAwakenedProfileOperationPayload(model.settingsRevision(),
                                 model.profileRevision(), "reset_defaults"));
                     }, () -> minecraft.setScreen(this)));
         }
@@ -3402,12 +3548,12 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             }
             reopenPoolId = draft.id;
             reopenEventPool = eventMode;
-            PacketDistributor.sendToServer(new WorldAwakenedApplyMutationPoolPayload(model.profileRevision(), draft.json().toString(), false));
+            ClientPacketDistributor.sendToServer(new WorldAwakenedApplyMutationPoolPayload(model.profileRevision(), draft.json().toString(), false));
         }
         private void revert() {
             reopenPoolId = draft.id;
             reopenEventPool = eventMode;
-            PacketDistributor.sendToServer(new WorldAwakenedApplyMutationPoolPayload(model.profileRevision(), draft.json().toString(), true));
+            ClientPacketDistributor.sendToServer(new WorldAwakenedApplyMutationPoolPayload(model.profileRevision(), draft.json().toString(), true));
         }
         private void back() {
             if (draft != null && draft.dirty) minecraft.setScreen(new LeaveDraftScreen(this,
@@ -3434,23 +3580,23 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             }
             return super.mouseScrolled(mx, my, dx, dy);
         }
-        @Override public boolean mouseClicked(double mx, double my, int button) {
-            if (button == 0 && beginScrollbarDrag(true, mx, my)) return true;
-            if (button == 0 && beginScrollbarDrag(false, mx, my)) return true;
-            if (button == 0 && beginCombinationScrollbarDrag(mx, my)) return true;
-            return super.mouseClicked(mx, my, button);
+        @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+            if (event.button() == 0 && beginScrollbarDrag(true, event.x(), event.y())) return true;
+            if (event.button() == 0 && beginScrollbarDrag(false, event.x(), event.y())) return true;
+            if (event.button() == 0 && beginCombinationScrollbarDrag(event.x(), event.y())) return true;
+            return super.mouseClicked(event, doubleClick);
         }
-        @Override public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
-            if (button == 0 && draggingPoolScrollbar) { updateScrollbarFromMouse(true, my); return true; }
-            if (button == 0 && draggingMutatorScrollbar) { updateScrollbarFromMouse(false, my); return true; }
-            if (button == 0 && draggingCombinationScrollbar) { updateCombinationScrollbarFromMouse(my); return true; }
-            return super.mouseDragged(mx, my, button, dx, dy);
+        @Override public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+            if (event.button() == 0 && draggingPoolScrollbar) { updateScrollbarFromMouse(true, event.y()); return true; }
+            if (event.button() == 0 && draggingMutatorScrollbar) { updateScrollbarFromMouse(false, event.y()); return true; }
+            if (event.button() == 0 && draggingCombinationScrollbar) { updateCombinationScrollbarFromMouse(event.y()); return true; }
+            return super.mouseDragged(event, dx, dy);
         }
-        @Override public boolean mouseReleased(double mx, double my, int button) {
+        @Override public boolean mouseReleased(MouseButtonEvent event) {
             draggingPoolScrollbar = false;
             draggingMutatorScrollbar = false;
             draggingCombinationScrollbar = false;
-            return super.mouseReleased(mx, my, button);
+            return super.mouseReleased(event);
         }
         private boolean beginScrollbarDrag(boolean pool, double mx, double my) {
             int total = pool ? poolTotalRows : mutatorTotalRows;
@@ -3508,8 +3654,8 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         private static boolean contains(int x, int y, int w, int h, double mx, double my) {
             return mx >= x && mx < x + w && my >= y && my < y + h;
         }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick); header(graphics, "Mob Mutations", "Profile Editor > Mob Mutations");
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            header(graphics, "Mob Mutations", "Profile Editor > Mob Mutations");
             boolean compact = width < 620;
             int left = panelLeft(); int w = panelWidth();
             int browserW = compact ? w : Math.min(290, Math.max(230, w * 36 / 100));
@@ -3519,8 +3665,8 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 int x = left + browserW + 10, dw = w - browserW - 10;
                 panel(graphics, x, CONTENT_TOP, dw, contentBottom - CONTENT_TOP);
                 String phase = selectedPhaseId == null ? "this phase" : stageName(model, selectedPhaseId);
-                graphics.drawCenteredString(font, "No mob mutations configured for " + phase, x + dw / 2, 82, 0xFFBEBEBE);
-                graphics.drawCenteredString(font, "Add settings or restore a removed built-in configuration.",
+                graphics.centeredText(font, "No mob mutations configured for " + phase, x + dw / 2, 82, 0xFFBEBEBE);
+                graphics.centeredText(font, "Add settings or restore a removed built-in configuration.",
                         x + dw / 2, 96, 0xFF888888);
             }
             if (draft != null && (!compact || compactDetail)) {
@@ -3530,14 +3676,14 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 String detailTitle = eventMode ? pressureEventName(draft.source) : stageName(model, selectedPhaseId);
                 drawScaledMarqueeLeft(graphics, font, Component.literal(
                                 detailTitle + (draft.dirty ? "  • Unsaved" : "")).withStyle(ChatFormatting.BOLD),
-                        innerX, CONTENT_TOP + 4, Math.max(30, innerW - 110), 0xFFFFFF, 1.15F);
+                        innerX, CONTENT_TOP + 4, Math.max(30, innerW - 110), 0xFFFFFFFF, 1.15F);
                 drawMarqueeLeft(graphics, font, Component.literal(draft.source.origin()
                         + (draft.source.overridden() && !draft.source.origin().contains("override")
                                 ? "  • World override" : "")),
-                        innerX, CONTENT_TOP + 18, Math.max(30, innerW - 110), 0xAAAAAA);
+                        innerX, CONTENT_TOP + 18, Math.max(30, innerW - 110), 0xFFAAAAAA);
                 if (configStatusX > 0) {
                     sectionPanel(graphics, configStatusX, configStatusY, configStatusWidth, 20);
-                    graphics.drawCenteredString(font, draft.enabled ? "On" : "Off",
+                    graphics.centeredText(font, draft.enabled ? "On" : "Off",
                             configStatusX + configStatusWidth / 2, configStatusY + 6,
                             draft.enabled ? 0xFF66FF66 : 0xFF999999);
                 }
@@ -3555,21 +3701,21 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 sectionPanel(graphics, sectionX, eligibilitySectionY, sectionW, ELIGIBILITY_SECTION_HEIGHT);
                 sectionPanel(graphics, sectionX, mutatorsContainerY, sectionW, mutatorsContainerHeight);
                 drawSectionLabel(graphics, "GENERAL", sectionInnerX, generalSectionY + 5, sectionInnerW);
-                graphics.drawString(font, "EXPECTED MUTATIONS", sectionInnerX, generalSectionY + 43, 0xD8B84A, false);
+                graphics.text(font, "EXPECTED MUTATIONS", sectionInnerX, generalSectionY + 43, 0xFFD8B84A, false);
                 var previewLines = font.split(Component.literal(compactDistributionSummary(
                         draft.chance, draft.additionalChance, draft.maximum)), sectionInnerW);
                 for (int line = 0; line < previewLines.size(); line++) {
-                    graphics.drawString(font, previewLines.get(line), sectionInnerX,
-                            generalSectionY + 55 + line * font.lineHeight, 0xC8C8C8, false);
+                    graphics.text(font, previewLines.get(line), sectionInnerX,
+                            generalSectionY + 55 + line * font.lineHeight, 0xFFC8C8C8, false);
                 }
                 drawMarqueeLeft(graphics, font, Component.literal(draft.enabled
                                 ? "Configured probabilities; active after eligibility and compatibility."
                                 : "This Mob Config is disabled. Its settings are preserved; gameplay chance is 0%."),
                         sectionInnerX, generalSectionY + 57 + previewLines.size() * font.lineHeight,
-                        sectionInnerW, draft.enabled ? 0x888888 : 0xD8B84A);
+                        sectionInnerW, draft.enabled ? 0xFF888888 : 0xFFD8B84A);
                 drawSectionLabel(graphics, "ELIGIBLE MOBS", sectionInnerX, eligibilitySectionY + 5, sectionInnerW);
                 drawMarqueeLeft(graphics, font, Component.literal(eligibleMobSummary()), sectionInnerX,
-                        eligibilitySectionY + 43, sectionInnerW, 0xAAAAAA);
+                        eligibilitySectionY + 43, sectionInnerW, 0xFFAAAAAA);
                 drawSectionLabel(graphics, "MUTATORS", sectionInnerX, mutatorsContainerY + 5, sectionInnerW);
                 if (generatedMutatorsTab) {
                     int generatedTop = tabY + 26;
@@ -3585,7 +3731,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     // longer preservation message here and paint underneath the button.
                     drawMarqueeLeft(graphics, font,
                             Component.literal("Higher entries have a larger relative selection share."),
-                            sectionInnerX + 6, effectsSectionY + 20, Math.max(40, sectionInnerW - 128), 0xAAAAAA);
+                            sectionInnerX + 6, effectsSectionY + 20, Math.max(40, sectionInnerW - 128), 0xFFAAAAAA);
                     renderGeneratedEffectRows(graphics);
                 } else {
                     int curatedTop = tabY + 26;
@@ -3599,18 +3745,18 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                             Math.max(40, sectionInnerW - 128));
                     drawMarqueeLeft(graphics, font,
                             Component.literal("Higher entries have a larger relative selection share."),
-                            sectionInnerX + 6, curatedTop + 20, Math.max(40, sectionInnerW - 128), 0xAAAAAA);
+                            sectionInnerX + 6, curatedTop + 20, Math.max(40, sectionInnerW - 128), 0xFFAAAAAA);
                     renderMutatorRows(graphics);
                     drawSectionLabel(graphics, "RARE COMBINATIONS", sectionInnerX + 6,
                             combinationSectionY + 5, Math.max(40, sectionInnerW - 160));
                     if (!draft.curated) {
                         drawMarqueeLeft(graphics, font,
                                 Component.literal("Additional mutation attempts choose any compatible weighted mutator from this pool."),
-                                sectionInnerX + 6, combinationSectionY + 43, sectionInnerW - 12, 0xAAAAAA);
+                                sectionInnerX + 6, combinationSectionY + 43, sectionInnerW - 12, 0xFFAAAAAA);
                     } else {
                         drawMarqueeLeft(graphics, font,
                                 Component.literal("Only listed combinations are used; shares vary with mob eligibility."),
-                                sectionInnerX + 6, combinationSectionY + 43, Math.max(30, sectionInnerW - 134), 0xAAAAAA);
+                                sectionInnerX + 6, combinationSectionY + 43, Math.max(30, sectionInnerW - 134), 0xFFAAAAAA);
                         renderCombinationRows(graphics);
                     }
                 }
@@ -3626,10 +3772,10 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     combinationViewportHeight, combinationTotalRows, combinationVisibleRows, combinationOffset);
             renderWidgets(graphics, mx, my, tick);
         }
-        private void drawSectionLabel(GuiGraphics graphics, String label, int x, int y, int width) {
-            drawMarqueeLeft(graphics, font, Component.literal(label).withStyle(ChatFormatting.GOLD), x, y, width, 0xFFFFFF);
+        private void drawSectionLabel(GuiGraphicsExtractor graphics, String label, int x, int y, int width) {
+            drawMarqueeLeft(graphics, font, Component.literal(label).withStyle(ChatFormatting.GOLD), x, y, width, 0xFFFFFFFF);
         }
-        private void renderMutatorRows(GuiGraphics graphics) {
+        private void renderMutatorRows(GuiGraphicsExtractor graphics) {
             List<WorldAwakenedMutatorWeightList.Entry> entries = WorldAwakenedMutatorWeightList.ordered(draft.weights);
             long totalWeight = WorldAwakenedMutatorWeightList.totalWeight(draft.weights);
             int visible = Math.min(mutatorVisibleRows, Math.max(0, entries.size() - mutatorOffset));
@@ -3650,10 +3796,10 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                         mutatorViewportX + mutatorRowWidth, rowY + rowHeight, 0xFF383838);
                 String summary = String.format(Locale.ROOT, "%d. %s   %.1f%%", entryIndex + 1, name, share);
                 drawMarqueeLeft(graphics, font, Component.literal(summary), mutatorViewportX + 7, rowY + 9,
-                        Math.max(20, mutatorLabelWidth - 12), 0xFFFFFF);
+                        Math.max(20, mutatorLabelWidth - 12), 0xFFFFFFFF);
             }
         }
-        private void renderGeneratedEffectRows(GuiGraphics graphics) {
+        private void renderGeneratedEffectRows(GuiGraphicsExtractor graphics) {
             List<WorldAwakenedMutatorWeightList.Entry> entries = WorldAwakenedMutatorWeightList.ordered(draft.generation.effects);
             long totalWeight = WorldAwakenedMutatorWeightList.totalWeight(draft.generation.effects);
             int visible = Math.min(mutatorVisibleRows, Math.max(0, entries.size() - mutatorOffset));
@@ -3671,13 +3817,13 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 String summary = String.format(Locale.ROOT, "%d. %s   %.1f%%", index + 1, name,
                         WorldAwakenedMutatorWeightList.relativeShare(entry.weight(), totalWeight));
                 drawMarqueeLeft(graphics, font, Component.literal(summary), mutatorViewportX + 7, rowY + 5,
-                        Math.max(20, mutatorLabelWidth - 12), 0xFFFFFF);
+                        Math.max(20, mutatorLabelWidth - 12), 0xFFFFFFFF);
                 String setting = effect == null ? "Missing configured effect" : configuredEffectPrimarySetting(effect.definition());
                 drawMarqueeLeft(graphics, font, Component.literal(setting), mutatorViewportX + 7, rowY + 19,
-                        Math.max(20, mutatorLabelWidth - 12), 0xAAAAAA);
+                        Math.max(20, mutatorLabelWidth - 12), 0xFFAAAAAA);
             }
         }
-        private void renderCombinationRows(GuiGraphics graphics) {
+        private void renderCombinationRows(GuiGraphicsExtractor graphics) {
             long totalWeight = draft.combinations.stream().mapToLong(combination -> combination.weight).sum();
             int visible = Math.min(combinationVisibleRows,
                     Math.max(0, draft.combinations.size() - combinationOffset));
@@ -3704,13 +3850,13 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 }).reduce((a, b) -> a + " + " + b).orElse("Empty combination");
                 int labelWidth = Math.max(20, rowWidth - 95);
                 drawMarqueeLeft(graphics, font, Component.literal(names), combinationViewportX + 7,
-                        rowY + 6, labelWidth, 0xFFFFFF);
+                        rowY + 6, labelWidth, 0xFFFFFFFF);
                 String mobCount = combination.entities.isEmpty() ? "Parent pool mobs"
                         : combination.entities.size() + (combination.entities.size() == 1 ? " eligible mob" : " eligible mobs");
                 String details = String.format(Locale.ROOT, "%.1f%% relative share  ·  %s  ·  Weight %d",
                         share, mobCount, combination.weight);
                 drawMarqueeLeft(graphics, font, Component.literal(details), combinationViewportX + 7,
-                        rowY + 19, labelWidth, 0xAAAAAA);
+                        rowY + 19, labelWidth, 0xFFAAAAAA);
             }
         }
 
@@ -3719,7 +3865,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     draft.chance, draft.additionalChance, draft.maximum)), Math.max(40, availableWidth)).size();
             return Math.max(GENERAL_SECTION_HEIGHT, 70 + lines * font.lineHeight);
         }
-        private void sectionPanel(GuiGraphics graphics, int x, int y, int width, int height) {
+        private void sectionPanel(GuiGraphicsExtractor graphics, int x, int y, int width, int height) {
             graphics.fill(x, y, x + width, y + height, 0x50101010);
             graphics.fill(x, y, x + width, y + 1, 0xFF666666);
             graphics.fill(x, y + height - 1, x + width, y + height, 0xFF333333);
@@ -3776,16 +3922,15 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             parent.saveConfigurationName(existing, value);
         }
 
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick);
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
             header(graphics, existing == null ? "New Mob Configuration" : "Rename Mob Configuration",
                     "Mob Mutations > " + stageName(model, stageId));
             panel(graphics, panelLeft(), 47, panelWidth(), height - 77);
-            graphics.drawString(font, "NAME", panelLeft() + 14, 72, 0xFFFFAA00);
-            graphics.drawWordWrap(font, Component.literal("Dimension: " + readableId(dimensionId)
+            graphics.text(font, "NAME", panelLeft() + 14, 72, 0xFFFFAA00);
+            graphics.textWithWordWrap(font, Component.literal("Dimension: " + readableId(dimensionId)
                     + ". Specialised configurations override Default Mobs only for their explicitly selected mobs."),
                     panelLeft() + 14, 122, panelWidth() - 28, 0xFFBEBEBE);
-            if (!error.isBlank()) graphics.drawString(font, error, panelLeft() + 14, height - 43, 0xFFFF6666);
+            if (!error.isBlank()) graphics.text(font, error, panelLeft() + 14, height - 43, 0xFFFF6666);
             renderWidgets(graphics, mx, my, tick);
         }
     }
@@ -3817,10 +3962,10 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             int next = listOffset(offset + (dy < 0 ? 1 : -1), totalRows, visibleRows);
             if (next != offset) { offset = next; rebuildWidgets(); return true; } return super.mouseScrolled(mx, my, dx, dy);
         }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick); header(graphics, "Select Dimension", "Mob Mutations");
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            header(graphics, "Select Dimension", "Mob Mutations");
             panel(graphics, panelLeft(), 47, panelWidth(), height - 77);
-            graphics.drawString(font, "DIMENSIONS", panelLeft() + 8, 53, 0xD8B84A, false);
+            graphics.text(font, "DIMENSIONS", panelLeft() + 8, 53, 0xFFD8B84A, false);
             if (totalRows > visibleRows) renderScrollbar(graphics, panelLeft() + panelWidth() - 6, 90,
                     Math.max(1, height - 129), totalRows, visibleRows, offset);
             renderWidgets(graphics, mx, my, tick);
@@ -3860,12 +4005,11 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             if (next != offset) { offset = next; rebuildWidgets(); return true; }
             return super.mouseScrolled(mx, my, dx, dy);
         }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick);
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
             header(graphics, "Add Mob Settings", "Mob Mutations > " + stageName(model, parent.selectedPhaseId));
             panel(graphics, panelLeft(), 47, panelWidth(), height - 77);
-            graphics.drawString(font, "DIMENSIONS", panelLeft() + 8, 53, 0xD8B84A, false);
-            if (totalRows == 0) graphics.drawCenteredString(font, "No unconfigured dimensions match.", width / 2, 104, 0xFFAAAAAA);
+            graphics.text(font, "DIMENSIONS", panelLeft() + 8, 53, 0xFFD8B84A, false);
+            if (totalRows == 0) graphics.centeredText(font, "No unconfigured dimensions match.", width / 2, 104, 0xFFAAAAAA);
             if (totalRows > visibleRows) renderScrollbar(graphics, panelLeft() + panelWidth() - 6, 90,
                     Math.max(1, height - 129), totalRows, visibleRows, offset);
             renderWidgets(graphics, mx, my, tick);
@@ -3970,11 +4114,11 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             int next = listOffset(offset + (dy < 0 ? 1 : -1), totalRows, visibleRows);
             if (next != offset) { offset = next; rebuildWidgets(); return true; } return super.mouseScrolled(mx, my, dx, dy);
         }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick); header(graphics, "Select Mob Config", "Mob Mutations");
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            header(graphics, "Select Mob Config", "Mob Mutations");
             panel(graphics, panelLeft(), 47, panelWidth(), height - 77);
-            graphics.drawString(font, "MOB CONFIGURATIONS", panelLeft() + 8, 53, 0xD8B84A, false);
-            if (pendingEnabled != null) graphics.drawString(font,
+            graphics.text(font, "MOB CONFIGURATIONS", panelLeft() + 8, 53, 0xFFD8B84A, false);
+            if (pendingEnabled != null) graphics.text(font,
                     "Pending: selected Mob Config will be " + (pendingEnabled ? "enabled" : "disabled") + " after Apply.",
                     panelLeft() + 8, configurations.stream().anyMatch(choice -> choice.configuration() != null)
                             ? height - 87 : height - 63, 0xFFFFCC66, false);
@@ -4002,8 +4146,8 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             super(x, y, width, height, Component.literal(primary)); this.primary = primary; this.secondary = secondary;
             this.state = state; this.selected = selected; this.dirty = dirty; this.onPress = onPress;
         }
-        @Override public void onPress() { onPress.onPress(null); }
-        @Override protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        @Override public void onPress(InputWithModifiers input) { onPress.onPress(null); }
+        @Override protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
             int background = selected ? 0xE0446688 : isHoveredOrFocused() ? 0xD04A4A4A : 0xB02A2A2A;
             int border = selected ? 0xFF77AAFF : isHoveredOrFocused() ? 0xFF888888 : 0xFF505050;
             graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), background);
@@ -4017,7 +4161,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             boolean localDirty = dirty.getAsBoolean();
             drawMarqueeLeft(graphics, font, Component.literal(primary + (localDirty ? "  • Unsaved" : "")),
                     getX() + 7, getY() + 5, Math.max(20, getWidth() - 14 - stateWidth), localDirty ? 0xFFFFDD66 : 0xFFFFFFFF);
-            if (!state.isBlank()) graphics.drawString(font, state, getX() + getWidth() - stateWidth + 2, getY() + 5,
+            if (!state.isBlank()) graphics.text(font, state, getX() + getWidth() - stateWidth + 2, getY() + 5,
                     state.contains("disabled") || state.equals("Off") ? 0xFF999999
                             : state.equals("Mixed") ? 0xFFFFCC66 : 0xFF66FF66, false);
             drawMarqueeLeft(graphics, font, Component.literal(secondary), getX() + 7, getY() + 18,
@@ -4040,7 +4184,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             setTooltip(Tooltip.create(Component.literal(primary + "\n" + secondary)));
         }
 
-        @Override public void onPress() { onPress.onPress(null); }
+        @Override public void onPress(InputWithModifiers input) { onPress.onPress(null); }
 
         @Override public boolean isMouseOver(double mouseX, double mouseY) {
             // The selected row is rendered before its compact ordering controls. Do not let the
@@ -4049,13 +4193,13 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     rightReserve, mouseX, mouseY);
         }
 
-        @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
             if (!WorldAwakenedPhaseOrdering.rowOwnsPoint(getX(), getY(), getWidth(), getHeight(),
-                    rightReserve, mouseX, mouseY)) return false;
-            return super.mouseClicked(mouseX, mouseY, button);
+                    rightReserve, event.x(), event.y())) return false;
+            return super.mouseClicked(event, doubleClick);
         }
 
-        @Override protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        @Override protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
             int background = selected ? 0xE0446688 : isHoveredOrFocused() ? 0xD04A4A4A : 0xB02A2A2A;
             int border = selected ? 0xFF77AAFF : isHoveredOrFocused() ? 0xFF888888 : 0xFF505050;
             graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), background);
@@ -4070,7 +4214,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             drawMarqueeLeft(graphics, font, Component.literal(primary + (dirty ? "  • Unsaved" : "")),
                     getX() + 9, getY() + 5, Math.max(20, getWidth() - stateWidth - 20),
                     dirty ? 0xFFFFDD66 : 0xFFFFFFFF);
-            graphics.drawString(font, state, getX() + getWidth() - stateWidth + 2, getY() + 5,
+            graphics.text(font, state, getX() + getWidth() - stateWidth + 2, getY() + 5,
                     enabled ? 0xFF66FF66 : 0xFF999999, false);
             drawMarqueeLeft(graphics, font, Component.literal(secondary), getX() + 9, getY() + 18,
                     Math.max(20, getWidth() - 18 - rightReserve), 0xFFAAAAAA);
@@ -4095,12 +4239,12 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         }
 
         @Override
-        public void onPress() {
+        public void onPress(InputWithModifiers input) {
             onPress.onPress(null);
         }
 
         @Override
-        protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
             int background = selected ? 0xE0446688 : isHoveredOrFocused() ? 0xD04A4A4A : 0xB02A2A2A;
             int border = selected ? 0xFF77AAFF : isHoveredOrFocused() ? 0xFF888888 : 0xFF505050;
             graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), background);
@@ -4114,13 +4258,13 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             String state = (dirty ? "Unsaved  " : "") + (enabled ? "On" : "Off");
             int stateWidth = Minecraft.getInstance().font.width(state) + 8;
             drawMarqueeLeft(graphics, Minecraft.getInstance().font, Component.literal(pool.name()),
-                    getX() + 7, getY() + 5, Math.max(20, getWidth() - stateWidth - 13), 0xFFFFFF);
-            graphics.drawString(Minecraft.getInstance().font, state,
+                    getX() + 7, getY() + 5, Math.max(20, getWidth() - stateWidth - 13), 0xFFFFFFFF);
+            graphics.text(Minecraft.getInstance().font, state,
                     getX() + getWidth() - stateWidth + 2, getY() + 5,
-                    dirty ? 0xFFDD66 : enabled ? 0x77DD77 : 0xDD7777, false);
+                    dirty ? 0xFFFFDD66 : enabled ? 0xFF77DD77 : 0xFFDD7777, false);
             drawMarqueeLeft(graphics, Minecraft.getInstance().font,
                     Component.literal(context(pool.definition()).replace(" | ", " · ")),
-                    getX() + 7, getY() + 18, getWidth() - 14, 0xAAAAAA);
+                    getX() + 7, getY() + 18, getWidth() - 14, 0xFFAAAAAA);
         }
 
         @Override
@@ -4139,7 +4283,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         return new ScrollbarMetrics(thumbY, thumbHeight);
     }
 
-    private static void renderScrollbar(GuiGraphics graphics, int x, int y, int height,
+    private static void renderScrollbar(GuiGraphicsExtractor graphics, int x, int y, int height,
             int total, int visible, int offset) {
         ScrollbarMetrics metrics = scrollbarMetrics(y, height, total, visible, offset);
         graphics.fill(x, y, x + 5, y + height, 0xA0202020);
@@ -4200,7 +4344,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             return true;
         }
         void release() { dragging = false; }
-        void render(GuiGraphics graphics) {
+        void render(GuiGraphicsExtractor graphics) {
             if (overflows()) renderScrollbar(graphics, x + width - 6, y, height, total, visible, offset);
         }
     }
@@ -4213,10 +4357,10 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         private final int trailingClickExclusion;
         private final Button.OnPress onPress;
         private String trailingStatus = "";
-        private int trailingStatusColor = 0xFFFFFF;
+        private int trailingStatusColor = 0xFFFFFFFF;
         private String primaryTag = "";
         private int primaryTagColor = 0xFFFFD34A;
-        private int primaryColor = 0xFFFFFF;
+        private int primaryColor = 0xFFFFFFFF;
         private Integer selectedBackgroundOverride;
         private Integer selectedBorderOverride;
         private Integer unselectedBackgroundOverride;
@@ -4250,7 +4394,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             setTooltip(Tooltip.create(Component.literal(primary + "\n" + secondary)));
         }
 
-        @Override public void onPress() { onPress.onPress(null); }
+        @Override public void onPress(InputWithModifiers input) { onPress.onPress(null); }
 
         SelectionRowButton withTrailingStatus(String status, int color) {
             trailingStatus = status;
@@ -4285,9 +4429,9 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             return this;
         }
 
-        @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
-            if (trailingClickExclusion > 0 && mouseX >= getX() + getWidth() - trailingClickExclusion) return false;
-            return super.mouseClicked(mouseX, mouseY, button);
+        @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+            if (trailingClickExclusion > 0 && event.x() >= getX() + getWidth() - trailingClickExclusion) return false;
+            return super.mouseClicked(event, doubleClick);
         }
 
         @Override public boolean isMouseOver(double mouseX, double mouseY) {
@@ -4295,7 +4439,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     && (trailingClickExclusion <= 0 || mouseX < getX() + getWidth() - trailingClickExclusion);
         }
 
-        @Override protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        @Override protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
             boolean unavailable = !active;
             int selectedBackground = selectedBackgroundOverride == null ? 0xD03B5268 : selectedBackgroundOverride;
             int selectedBorder = selectedBorderOverride == null ? 0xFF77AAFF : selectedBorderOverride;
@@ -4312,8 +4456,8 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             graphics.fill(getX() + getWidth() - 1, getY(), getX() + getWidth(), getY() + getHeight(), border);
             if (selected && !unavailable) graphics.fill(getX(), getY(), getX() + 3, getY() + getHeight(), selectedBorder);
             Font font = Minecraft.getInstance().font;
-            if (checkbox) graphics.drawString(font, selected ? "[x]" : "[ ]", getX() + 7, getY() + 6,
-                    unavailable ? 0x777777 : 0xFFFFFF, false);
+            if (checkbox) graphics.text(font, selected ? "[x]" : "[ ]", getX() + 7, getY() + 6,
+                    unavailable ? 0xFF777777 : 0xFFFFFFFF, false);
             int textX = getX() + (checkbox ? 34 : 9);
             int statusWidth = trailingStatus.isBlank() ? 0 : font.width(trailingStatus) + 8;
             int textWidth = Math.max(20, getWidth() - (checkbox ? 41 : 16) - trailingClickExclusion - statusWidth);
@@ -4324,18 +4468,18 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             int primaryWidth = font.width(displayedPrimary);
             int tagWidth = font.width(displayedTag);
             if (!displayedTag.isBlank() && primaryWidth + tagWidth <= textWidth) {
-                graphics.drawString(font, displayedPrimary, textX, getY() + 5, unavailable ? 0x777777 : displayedPrimaryColor, false);
-                graphics.drawString(font, displayedTag, textX + primaryWidth, getY() + 5,
-                        unavailable ? 0x777777 : primaryTagColor, false);
+                graphics.text(font, displayedPrimary, textX, getY() + 5, unavailable ? 0xFF777777 : displayedPrimaryColor, false);
+                graphics.text(font, displayedTag, textX + primaryWidth, getY() + 5,
+                        unavailable ? 0xFF777777 : primaryTagColor, false);
             } else {
                 drawMarqueeLeft(graphics, font, Component.literal(displayedPrimary), textX, getY() + 5, textWidth,
-                        unavailable ? 0x777777 : displayedPrimaryColor);
+                        unavailable ? 0xFF777777 : displayedPrimaryColor);
             }
             drawMarqueeLeft(graphics, font, Component.literal(secondary), textX, getY() + 18,
-                    textWidth, unavailable ? 0x696969 : 0xAAAAAA);
-            if (!trailingStatus.isBlank()) graphics.drawString(font, trailingStatus,
+                    textWidth, unavailable ? 0xFF696969 : 0xFFAAAAAA);
+            if (!trailingStatus.isBlank()) graphics.text(font, trailingStatus,
                     getX() + getWidth() - 8 - font.width(trailingStatus), getY() + 5,
-                    unavailable ? 0x777777 : trailingStatusColor, false);
+                    unavailable ? 0xFF777777 : trailingStatusColor, false);
         }
 
         @Override protected void updateWidgetNarration(NarrationElementOutput output) {
@@ -4595,24 +4739,24 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             if (list.contains(mx, my) && list.scroll(dy)) { rebuildWidgets(); return true; }
             return super.mouseScrolled(mx, my, dx, dy);
         }
-        @Override public boolean mouseClicked(double mx, double my, int button) {
-            if (button == 0 && list.beginDrag(mx, my)) { rebuildWidgets(); return true; }
-            return super.mouseClicked(mx, my, button);
+        @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+            if (event.button() == 0 && list.beginDrag(event.x(), event.y())) { rebuildWidgets(); return true; }
+            return super.mouseClicked(event, doubleClick);
         }
-        @Override public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
-            if (button == 0 && list.dragging) { if (list.drag(my)) rebuildWidgets(); return true; }
-            return super.mouseDragged(mx, my, button, dx, dy);
+        @Override public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+            if (event.button() == 0 && list.dragging) { if (list.drag(event.y())) rebuildWidgets(); return true; }
+            return super.mouseDragged(event, dx, dy);
         }
-        @Override public boolean mouseReleased(double mx, double my, int button) {
-            list.release(); return super.mouseReleased(mx, my, button);
+        @Override public boolean mouseReleased(MouseButtonEvent event) {
+            list.release(); return super.mouseReleased(event);
         }
         @Override public void onClose() { minecraft.setScreen(parent); }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick); header(graphics, "Select Mobs", "Mob Mutations > " + draft.name + " > Eligible Mobs");
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            header(graphics, "Select Mobs", "Mob Mutations > " + draft.name + " > Eligible Mobs");
             panel(graphics, panelLeft(), 39, panelWidth(), height - 84);
-            graphics.drawString(font, "MOBS", panelLeft() + 6, 45, 0xD8B84A, false);
-            graphics.drawString(font, selected.size() + (selected.size() == 1 ? " mob selected" : " mobs selected"),
-                    panelLeft(), height - 39, 0xBBBBBB, false);
+            graphics.text(font, "MOBS", panelLeft() + 6, 45, 0xFFD8B84A, false);
+            graphics.text(font, selected.size() + (selected.size() == 1 ? " mob selected" : " mobs selected"),
+                    panelLeft(), height - 39, 0xFFBBBBBB, false);
             list.render(graphics); renderWidgets(graphics, mx, my, tick);
         }
     }
@@ -4662,24 +4806,24 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             if (list.contains(mx, my) && list.scroll(dy)) { rebuildWidgets(); return true; }
             return super.mouseScrolled(mx, my, dx, dy);
         }
-        @Override public boolean mouseClicked(double mx, double my, int button) {
-            if (button == 0 && list.beginDrag(mx, my)) { rebuildWidgets(); return true; }
-            return super.mouseClicked(mx, my, button);
+        @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+            if (event.button() == 0 && list.beginDrag(event.x(), event.y())) { rebuildWidgets(); return true; }
+            return super.mouseClicked(event, doubleClick);
         }
-        @Override public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
-            if (button == 0 && list.dragging) { if (list.drag(my)) rebuildWidgets(); return true; }
-            return super.mouseDragged(mx, my, button, dx, dy);
+        @Override public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+            if (event.button() == 0 && list.dragging) { if (list.drag(event.y())) rebuildWidgets(); return true; }
+            return super.mouseDragged(event, dx, dy);
         }
-        @Override public boolean mouseReleased(double mx, double my, int button) {
-            list.release(); return super.mouseReleased(mx, my, button);
+        @Override public boolean mouseReleased(MouseButtonEvent event) {
+            list.release(); return super.mouseReleased(event);
         }
         @Override public void onClose() { minecraft.setScreen(parent); }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick); header(graphics, "Select Dimensions", "Mob Mutations > " + draft.name + " > Eligible Dimensions");
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            header(graphics, "Select Dimensions", "Mob Mutations > " + draft.name + " > Eligible Dimensions");
             panel(graphics, panelLeft(), 39, panelWidth(), height - 84);
-            graphics.drawString(font, "DIMENSIONS", panelLeft() + 6, 45, 0xD8B84A, false);
-            graphics.drawString(font, selected.size() + (selected.size() == 1 ? " dimension selected" : " dimensions selected"),
-                    panelLeft(), height - 39, 0xBBBBBB, false);
+            graphics.text(font, "DIMENSIONS", panelLeft() + 6, 45, 0xFFD8B84A, false);
+            graphics.text(font, selected.size() + (selected.size() == 1 ? " dimension selected" : " dimensions selected"),
+                    panelLeft(), height - 39, 0xFFBBBBBB, false);
             list.render(graphics); renderWidgets(graphics, mx, my, tick);
         }
     }
@@ -4742,24 +4886,24 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             if (list.contains(mx, my) && list.scroll(dy)) { rebuildWidgets(); return true; }
             return super.mouseScrolled(mx, my, dx, dy);
         }
-        @Override public boolean mouseClicked(double mx, double my, int button) {
-            if (button == 0 && list.beginDrag(mx, my)) { rebuildWidgets(); return true; }
-            return super.mouseClicked(mx, my, button);
+        @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+            if (event.button() == 0 && list.beginDrag(event.x(), event.y())) { rebuildWidgets(); return true; }
+            return super.mouseClicked(event, doubleClick);
         }
-        @Override public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
-            if (button == 0 && list.dragging) { if (list.drag(my)) rebuildWidgets(); return true; }
-            return super.mouseDragged(mx, my, button, dx, dy);
+        @Override public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+            if (event.button() == 0 && list.dragging) { if (list.drag(event.y())) rebuildWidgets(); return true; }
+            return super.mouseDragged(event, dx, dy);
         }
-        @Override public boolean mouseReleased(double mx, double my, int button) {
-            list.release(); return super.mouseReleased(mx, my, button);
+        @Override public boolean mouseReleased(MouseButtonEvent event) {
+            list.release(); return super.mouseReleased(event);
         }
         @Override public void onClose() { minecraft.setScreen(parent); }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick); header(graphics, "Select Mutators", "Mob Mutations > " + draft.name + " > Available Mutators");
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            header(graphics, "Select Mutators", "Mob Mutations > " + draft.name + " > Available Mutators");
             panel(graphics, panelLeft(), 39, panelWidth(), height - 84);
-            graphics.drawString(font, "MUTATORS", panelLeft() + 6, 45, 0xD8B84A, false);
-            graphics.drawString(font, selected.size() + (selected.size() == 1 ? " mutator selected" : " mutators selected"),
-                    panelLeft(), height - 39, 0xBBBBBB, false);
+            graphics.text(font, "MUTATORS", panelLeft() + 6, 45, 0xFFD8B84A, false);
+            graphics.text(font, selected.size() + (selected.size() == 1 ? " mutator selected" : " mutators selected"),
+                    panelLeft(), height - 39, 0xFFBBBBBB, false);
             list.render(graphics); renderWidgets(graphics, mx, my, tick);
         }
     }
@@ -4819,17 +4963,17 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             pool.deletedMutatorIds.remove(definition.get("id").getAsString()); pool.dirty = true;
             minecraft.setScreen(new MutatorSelectorScreen(model, parent, pool));
         }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick); header(graphics, title.getString(), "Mob Mutations > " + pool.name + " > Mutator");
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            header(graphics, title.getString(), "Mob Mutations > " + pool.name + " > Mutator");
             panel(graphics, panelLeft(), 39, panelWidth(), height - 84);
             sectionOutline(graphics, panelLeft() + 6, 49, panelWidth() - 12, 68);
-            graphics.drawString(font, "GENERAL", panelLeft() + 12, 55, 0xD8B84A, false);
-            graphics.drawString(font, "Name", panelLeft() + 12, 70, 0xBBBBBB, false);
+            graphics.text(font, "GENERAL", panelLeft() + 12, 55, 0xFFD8B84A, false);
+            graphics.text(font, "Name", panelLeft() + 12, 70, 0xFFBBBBBB, false);
             int effectsY = 124, effectsHeight = Math.max(84, effects.size() * 25 + 63);
             sectionOutline(graphics, panelLeft() + 6, effectsY, panelWidth() - 12, effectsHeight);
-            graphics.drawString(font, "EFFECTS", panelLeft() + 12, effectsY + 6, 0xD8B84A, false);
-            graphics.drawString(font, "Choose up to six runtime-supported effects. Configure each effect's values and power contribution.", panelLeft() + 12, effectsY + effectsHeight - 15, 0xBBBBBB, false);
-            if (!error.isBlank()) graphics.drawString(font, error, panelLeft() + 12, effectsY + effectsHeight + 8, 0xFF7777, false);
+            graphics.text(font, "EFFECTS", panelLeft() + 12, effectsY + 6, 0xFFD8B84A, false);
+            graphics.text(font, "Choose up to six runtime-supported effects. Configure each effect's values and power contribution.", panelLeft() + 12, effectsY + effectsHeight - 15, 0xFFBBBBBB, false);
+            if (!error.isBlank()) graphics.text(font, error, panelLeft() + 12, effectsY + effectsHeight + 8, 0xFFFF7777, false);
             renderWidgets(graphics, mx, my, tick);
         }
     }
@@ -4868,17 +5012,17 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             button(width / 2 - 50, height - 25, 100, "Cancel", ignored -> minecraft.setScreen(parent), "Keep the current effect.");
         }
         @Override public boolean mouseScrolled(double mx, double my, double dx, double dy) { if (list.contains(mx, my) && list.scroll(dy)) { rebuildWidgets(); return true; } return super.mouseScrolled(mx, my, dx, dy); }
-        @Override public boolean mouseClicked(double mx, double my, int button) { if (button == 0 && list.beginDrag(mx, my)) { rebuildWidgets(); return true; } return super.mouseClicked(mx, my, button); }
-        @Override public boolean mouseDragged(double mx, double my, int button, double dx, double dy) { if (button == 0 && list.dragging) { if (list.drag(my)) rebuildWidgets(); return true; } return super.mouseDragged(mx, my, button, dx, dy); }
-        @Override public boolean mouseReleased(double mx, double my, int button) { list.release(); return super.mouseReleased(mx, my, button); }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick); header(graphics, "Select Effect", "Mob Mutations > Mutator > Effects"); panel(graphics, panelLeft(), 39, panelWidth(), height - 84); graphics.drawString(font, "EFFECTS", panelLeft() + 6, 51, 0xD8B84A, false); list.render(graphics);
+        @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) { if (event.button() == 0 && list.beginDrag(event.x(), event.y())) { rebuildWidgets(); return true; } return super.mouseClicked(event, doubleClick); }
+        @Override public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) { if (event.button() == 0 && list.dragging) { if (list.drag(event.y())) rebuildWidgets(); return true; } return super.mouseDragged(event, dx, dy); }
+        @Override public boolean mouseReleased(MouseButtonEvent event) { list.release(); return super.mouseReleased(event); }
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            header(graphics, "Select Effect", "Mob Mutations > Mutator > Effects"); panel(graphics, panelLeft(), 39, panelWidth(), height - 84); graphics.text(font, "EFFECTS", panelLeft() + 6, 51, 0xFFD8B84A, false); list.render(graphics);
             for (int row = 0; row < Math.min(list.visible, Math.max(0, entries.size() - list.offset)); row++) {
                 MutatorPickerEntry entry = entries.get(list.offset + row);
                 if (entry.type() == null) {
                     int y = list.y + row * ROW_HEIGHT;
                     graphics.fill(list.x, y, list.x + list.rowWidth(), y + ROW_HEIGHT - 2, 0xA0181818);
-                    graphics.drawString(font, entry.heading(), list.x + 8, y + 14, 0xD8B84A, false);
+                    graphics.text(font, entry.heading(), list.x + 8, y + 14, 0xFFD8B84A, false);
                 }
             }
             renderWidgets(graphics, mx, my, tick);
@@ -4991,6 +5135,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     }
                 } catch (IllegalArgumentException exception) { error = parameter.label() + " is not valid."; return; }
             }
+            if (parameters.has("entity_tag")) parameters.remove("entity");
             try {
                 int contribution = Integer.parseInt(powerContribution.getValue());
                 if (contribution < 0) throw new NumberFormatException();
@@ -5002,21 +5147,20 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             minecraft.setScreen(parent);
         }
 
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick);
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
             header(graphics, title.getString(), "Mob Mutations > Mutator > Component settings");
             panel(graphics, panelLeft(), 39, panelWidth(), height - 84);
-            graphics.drawString(font, "COMPONENT SETTINGS", panelLeft() + 8, 51, 0xD8B84A, false);
+            graphics.text(font, "COMPONENT SETTINGS", panelLeft() + 8, 51, 0xFFD8B84A, false);
             int y = 78;
             for (MutatorParameter parameter : values.keySet()) {
-                graphics.drawString(font, parameter.label(), panelLeft() + 8, y + 6, 0xFFFFFF, false);
+                graphics.text(font, parameter.label(), panelLeft() + 8, y + 6, 0xFFFFFFFF, false);
                 y += 28;
             }
             int dataY = y + 8;
             sectionOutline(graphics, panelLeft() + 6, dataY, panelWidth() - 12, 51);
-            graphics.drawString(font, "DATA", panelLeft() + 12, dataY + 6, 0xD8B84A, false);
-            graphics.drawString(font, "Power Contribution", panelLeft() + 12, dataY + 29, 0xFFFFFF, false);
-            if (!error.isBlank()) graphics.drawString(font, error, panelLeft() + 8, height - 47, 0xFF7777, false);
+            graphics.text(font, "DATA", panelLeft() + 12, dataY + 6, 0xFFD8B84A, false);
+            graphics.text(font, "Power Contribution", panelLeft() + 12, dataY + 29, 0xFFFFFFFF, false);
+            if (!error.isBlank()) graphics.text(font, error, panelLeft() + 8, height - 47, 0xFFFF7777, false);
             renderWidgets(graphics, mx, my, tick);
         }
     }
@@ -5064,12 +5208,12 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             button(width / 2 - 50, height - 25, 100, "Cancel", ignored -> minecraft.setScreen(parent), "Keep the current ID.");
         }
         @Override public boolean mouseScrolled(double mx, double my, double dx, double dy) { if (list.contains(mx, my) && list.scroll(dy)) { rebuildWidgets(); return true; } return super.mouseScrolled(mx, my, dx, dy); }
-        @Override public boolean mouseClicked(double mx, double my, int button) { if (button == 0 && list.beginDrag(mx, my)) { rebuildWidgets(); return true; } return super.mouseClicked(mx, my, button); }
-        @Override public boolean mouseDragged(double mx, double my, int button, double dx, double dy) { if (button == 0 && list.dragging) { if (list.drag(my)) rebuildWidgets(); return true; } return super.mouseDragged(mx, my, button, dx, dy); }
-        @Override public boolean mouseReleased(double mx, double my, int button) { list.release(); return super.mouseReleased(mx, my, button); }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick); header(graphics, "Select " + parameter.kind().displayName(), "Mob Mutations > Mutator > Component settings");
-            panel(graphics, panelLeft(), 39, panelWidth(), height - 84); graphics.drawString(font, parameter.kind().displayName().toUpperCase(Locale.ROOT), panelLeft() + 6, 51, 0xD8B84A, false);
+        @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) { if (event.button() == 0 && list.beginDrag(event.x(), event.y())) { rebuildWidgets(); return true; } return super.mouseClicked(event, doubleClick); }
+        @Override public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) { if (event.button() == 0 && list.dragging) { if (list.drag(event.y())) rebuildWidgets(); return true; } return super.mouseDragged(event, dx, dy); }
+        @Override public boolean mouseReleased(MouseButtonEvent event) { list.release(); return super.mouseReleased(event); }
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            header(graphics, "Select " + parameter.kind().displayName(), "Mob Mutations > Mutator > Component settings");
+            panel(graphics, panelLeft(), 39, panelWidth(), height - 84); graphics.text(font, parameter.kind().displayName().toUpperCase(Locale.ROOT), panelLeft() + 6, 51, 0xFFD8B84A, false);
             list.render(graphics); renderWidgets(graphics, mx, my, tick);
         }
     }
@@ -5229,38 +5373,37 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             return super.mouseScrolled(mx, my, dx, dy);
         }
 
-        @Override public boolean mouseClicked(double mx, double my, int button) {
-            if (button == 0 && mutatorSectionHeight > 0 && mutatorList.beginDrag(mx, my)) {
+        @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+            if (event.button() == 0 && mutatorSectionHeight > 0 && mutatorList.beginDrag(event.x(), event.y())) {
                 rebuildWidgets(); return true;
             }
-            if (button == 0 && entitySectionHeight > 0 && entityList.beginDrag(mx, my)) {
+            if (event.button() == 0 && entitySectionHeight > 0 && entityList.beginDrag(event.x(), event.y())) {
                 rebuildWidgets(); return true;
             }
-            return super.mouseClicked(mx, my, button);
+            return super.mouseClicked(event, doubleClick);
         }
 
-        @Override public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
-            if (button == 0 && mutatorList.dragging) { if (mutatorList.drag(my)) rebuildWidgets(); return true; }
-            if (button == 0 && entityList.dragging) { if (entityList.drag(my)) rebuildWidgets(); return true; }
-            return super.mouseDragged(mx, my, button, dx, dy);
+        @Override public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+            if (event.button() == 0 && mutatorList.dragging) { if (mutatorList.drag(event.y())) rebuildWidgets(); return true; }
+            if (event.button() == 0 && entityList.dragging) { if (entityList.drag(event.y())) rebuildWidgets(); return true; }
+            return super.mouseDragged(event, dx, dy);
         }
 
-        @Override public boolean mouseReleased(double mx, double my, int button) {
-            mutatorList.release(); entityList.release(); return super.mouseReleased(mx, my, button);
+        @Override public boolean mouseReleased(MouseButtonEvent event) {
+            mutatorList.release(); entityList.release(); return super.mouseReleased(event);
         }
 
         @Override public void onClose() { minecraft.setScreen(parent); }
 
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick);
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
             header(graphics, title.getString(), "Mob Mutations > " + pool.name + " > Rare Combinations");
             panel(graphics, panelLeft(), generalY, panelWidth(), generalHeight);
-            graphics.drawString(font, "GENERAL", panelLeft() + 6, generalY + 6, 0xD8B84A, false);
-            graphics.drawString(font, "Relative weight", panelLeft() + panelWidth() - 202,
-                    generalY + 24, 0xFFFFFF, false);
+            graphics.text(font, "GENERAL", panelLeft() + 6, generalY + 6, 0xFFD8B84A, false);
+            graphics.text(font, "Relative weight", panelLeft() + panelWidth() - 202,
+                    generalY + 24, 0xFFFFFFFF, false);
             drawMarqueeLeft(graphics, font,
                     Component.literal("Higher weights make this combination more likely than other eligible combinations."),
-                    panelLeft() + 6, generalY + 43, Math.max(40, panelWidth() - 12), 0xAAAAAA);
+                    panelLeft() + 6, generalY + 43, Math.max(40, panelWidth() - 12), 0xFFAAAAAA);
             if (mutatorSectionHeight > 0) renderChoiceSection(graphics, mutatorSectionY, mutatorSectionHeight,
                     "MUTATORS", "Choose at least two mutations to combine.", mutatorList);
             if (entitySectionHeight > 0) renderChoiceSection(graphics, entitySectionY, entitySectionHeight,
@@ -5271,16 +5414,16 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                                     + (draft.entities.size() == 1 ? " eligible mob" : " eligible mobs"))
                     : error;
             drawMarqueeLeft(graphics, font, Component.literal(status), panelLeft(), height - 39,
-                    panelWidth(), error.isBlank() ? 0xBBBBBB : 0xFF7777);
+                    panelWidth(), error.isBlank() ? 0xFFBBBBBB : 0xFFFF7777);
             renderWidgets(graphics, mx, my, tick);
         }
 
-        private void renderChoiceSection(GuiGraphics graphics, int y, int sectionHeight,
+        private void renderChoiceSection(GuiGraphicsExtractor graphics, int y, int sectionHeight,
                 String heading, String help, ScrollableRows list) {
             panel(graphics, panelLeft(), y, panelWidth(), sectionHeight);
-            graphics.drawString(font, heading, panelLeft() + 6, y + 6, 0xD8B84A, false);
+            graphics.text(font, heading, panelLeft() + 6, y + 6, 0xFFD8B84A, false);
             drawMarqueeLeft(graphics, font, Component.literal(help), panelLeft() + 6, y + 18,
-                    panelWidth() - 12, 0xAAAAAA);
+                    panelWidth() - 12, 0xFFAAAAAA);
             list.render(graphics);
         }
 
@@ -5348,16 +5491,15 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         }
 
         @Override
-        public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick);
+        public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
             int centerX = width / 2;
             int top = Math.max(54, height / 2 - 48);
             MutatorModel mutator = model.mutator(mutatorId);
             String name = mutator == null ? readableId(mutatorId) : mutator.name();
-            graphics.drawCenteredString(font, "Edit " + name + " weight", centerX, top, 0xFFFFFF);
-            graphics.drawCenteredString(font, "Relative selection weight (positive whole number)",
-                    centerX, top + 14, 0xAAAAAA);
-            if (!error.isBlank()) graphics.drawCenteredString(font, error, centerX, top + 88, 0xFF7777);
+            graphics.centeredText(font, "Edit " + name + " weight", centerX, top, 0xFFFFFFFF);
+            graphics.centeredText(font, "Relative selection weight (positive whole number)",
+                    centerX, top + 14, 0xFFAAAAAA);
+            if (!error.isBlank()) graphics.centeredText(font, error, centerX, top + 88, 0xFFFF7777);
             renderWidgets(graphics, mx, my, tick);
         }
     }
@@ -5393,13 +5535,13 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 entry.active = live;
                 entry.setTooltip(Tooltip.create(Component.literal(live
                         ? "Reusable configured effect: " + effect.id()
-                        : "Not available yet: this component has no safe live runtime handler.")));
+                        : "Use this component in a named mutation. It cannot be generated independently.")));
                 addRenderableWidget(entry);
                 int editX = list.x + list.rowWidth() - 112;
                 button(editX, list.y + row * 36 + 7, 72, "Edit", ignored ->
                         minecraft.setScreen(new GeneratedEffectEditorScreen(model, this, draft, effect)),
                         "Edit this reusable generated effect.");
-                Button remove = button(editX + 78, list.y + row * 36 + 7, 28, "Ã—", ignored -> {
+                Button remove = button(editX + 78, list.y + row * 36 + 7, 28, "×", ignored -> {
                     draft.deleteConfiguredEffect(effect.id()); selected.remove(effect.id()); rebuildWidgets();
                 }, "Delete this world-authored configured effect. Bundled effects can be removed from this pool by clearing their checkbox.");
                 // Set the intended ASCII control label explicitly. The old literal was
@@ -5427,11 +5569,11 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                         || effect.name().toLowerCase(Locale.ROOT).contains(needle)
                         || readableId(effect.effectType()).toLowerCase(Locale.ROOT).contains(needle)).toList(); }
         @Override public boolean mouseScrolled(double mx, double my, double dx, double dy) { if (list.contains(mx, my) && list.scroll(dy)) { rebuildWidgets(); return true; } return super.mouseScrolled(mx, my, dx, dy); }
-        @Override public boolean mouseClicked(double mx, double my, int button) { if (button == 0 && list.beginDrag(mx, my)) { rebuildWidgets(); return true; } return super.mouseClicked(mx, my, button); }
-        @Override public boolean mouseDragged(double mx, double my, int button, double dx, double dy) { if (button == 0 && list.dragging) { if (list.drag(my)) rebuildWidgets(); return true; } return super.mouseDragged(mx, my, button, dx, dy); }
-        @Override public boolean mouseReleased(double mx, double my, int button) { list.release(); return super.mouseReleased(mx, my, button); }
+        @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) { if (event.button() == 0 && list.beginDrag(event.x(), event.y())) { rebuildWidgets(); return true; } return super.mouseClicked(event, doubleClick); }
+        @Override public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) { if (event.button() == 0 && list.dragging) { if (list.drag(event.y())) rebuildWidgets(); return true; } return super.mouseDragged(event, dx, dy); }
+        @Override public boolean mouseReleased(MouseButtonEvent event) { list.release(); return super.mouseReleased(event); }
         @Override public void onClose() { minecraft.setScreen(parent); }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) { renderBackground(graphics, mx, my, tick); header(graphics, "Select Generated Effects", "Mob Mutations > " + draft.name + " > Generated Effects"); panel(graphics, panelLeft(), 39, panelWidth(), height - 84); graphics.drawString(font, "GENERATED EFFECTS", panelLeft() + 6, 45, 0xD8B84A, false); list.render(graphics); renderWidgets(graphics, mx, my, tick); }
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) { header(graphics, "Select Generated Effects", "Mob Mutations > " + draft.name + " > Generated Effects"); panel(graphics, panelLeft(), 39, panelWidth(), height - 84); graphics.text(font, "GENERATED EFFECTS", panelLeft() + 6, 45, 0xFFD8B84A, false); list.render(graphics); renderWidgets(graphics, mx, my, tick); }
     }
 
     /** Reuses the same categorised live-component catalogue as authored Mutators. */
@@ -5463,25 +5605,27 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 SelectionRowButton option = new SelectionRowButton(list.x, list.y + row * ROW_HEIGHT, list.rowWidth(), ROW_HEIGHT - 2,
                         readableId(entry.type()), effectDescription(entry.type()), false,
                         ignored -> parent.createEffect(entry.type()), false);
-                boolean live = isLiveMutatorComponent(entry.type()); option.active = live;
+                boolean live = net.sprocketgames.worldawakened.mutator.component.WorldAwakenedMutationComponentRegistry
+                        .hasGeneratedRuntimeHandler(Identifier.fromNamespaceAndPath("worldawakened", entry.type()));
+                option.active = live;
                 option.setTooltip(Tooltip.create(Component.literal(live ? effectDescription(entry.type())
-                        : "Not available yet: this component has no safe live runtime handler.")));
+                        : "Use this component in a named mutation. It cannot be generated independently.")));
                 addRenderableWidget(option);
             }
             button(width / 2 - 50, height - 25, 100, "Cancel", ignored -> minecraft.setScreen(parent), "Return without creating an effect.");
         }
         @Override public boolean mouseScrolled(double mx, double my, double dx, double dy) { if (list.contains(mx, my) && list.scroll(dy)) { rebuildWidgets(); return true; } return super.mouseScrolled(mx, my, dx, dy); }
-        @Override public boolean mouseClicked(double mx, double my, int button) { if (button == 0 && list.beginDrag(mx, my)) { rebuildWidgets(); return true; } return super.mouseClicked(mx, my, button); }
-        @Override public boolean mouseDragged(double mx, double my, int button, double dx, double dy) { if (button == 0 && list.dragging) { if (list.drag(my)) rebuildWidgets(); return true; } return super.mouseDragged(mx, my, button, dx, dy); }
-        @Override public boolean mouseReleased(double mx, double my, int button) { list.release(); return super.mouseReleased(mx, my, button); }
+        @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) { if (event.button() == 0 && list.beginDrag(event.x(), event.y())) { rebuildWidgets(); return true; } return super.mouseClicked(event, doubleClick); }
+        @Override public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) { if (event.button() == 0 && list.dragging) { if (list.drag(event.y())) rebuildWidgets(); return true; } return super.mouseDragged(event, dx, dy); }
+        @Override public boolean mouseReleased(MouseButtonEvent event) { list.release(); return super.mouseReleased(event); }
         @Override public void onClose() { minecraft.setScreen(parent); }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick); header(graphics, "Select Effect", "Mob Mutations > Generated Effects > Effect Type");
-            panel(graphics, panelLeft(), 39, panelWidth(), height - 84); graphics.drawString(font, "EFFECTS", panelLeft() + 6, 51, 0xD8B84A, false); list.render(graphics);
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            header(graphics, "Select Effect", "Mob Mutations > Generated Effects > Effect Type");
+            panel(graphics, panelLeft(), 39, panelWidth(), height - 84); graphics.text(font, "EFFECTS", panelLeft() + 6, 51, 0xFFD8B84A, false); list.render(graphics);
             for (int row = 0; row < Math.min(list.visible, Math.max(0, entries.size() - list.offset)); row++) {
                 MutatorPickerEntry entry = entries.get(list.offset + row); if (entry.type() != null) continue;
                 int y = list.y + row * ROW_HEIGHT; graphics.fill(list.x, y, list.x + list.rowWidth(), y + ROW_HEIGHT - 2, 0xA0181818);
-                graphics.drawString(font, entry.heading(), list.x + 8, y + 14, 0xD8B84A, false);
+                graphics.text(font, entry.heading(), list.x + 8, y + 14, 0xFFD8B84A, false);
             }
             renderWidgets(graphics, mx, my, tick);
         }
@@ -5579,6 +5723,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     }
                 } catch (IllegalArgumentException exception) { error = parameter.label() + " is not valid."; return; }
             }
+            if (parameters.has("entity_tag")) parameters.remove("entity");
             int parsedPower, parsedWeight;
             try {
                 parsedPower = Integer.parseInt(power.getValue()); parsedWeight = Integer.parseInt(selectionWeight.getValue());
@@ -5599,22 +5744,22 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             minecraft.setScreen(parent);
         }
         @Override public void onClose() { minecraft.setScreen(parent); }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick); header(graphics, title.getString(), "Mob Mutations > Generated Effects > Configure Effect");
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            header(graphics, title.getString(), "Mob Mutations > Generated Effects > Configure Effect");
             panel(graphics, panelLeft(), 39, panelWidth(), height - 84);
-            graphics.drawString(font, "COMPONENT SETTINGS", panelLeft() + 8, 51, 0xD8B84A, false);
-            graphics.drawString(font, readableId(effectType), panelLeft() + 8, 63, 0xBBBBBB, false);
-            int y = 76; for (MutatorParameter parameter : values.keySet()) { graphics.drawString(font, parameter.label(), panelLeft() + 8, y + 6, 0xFFFFFF, false); y += 28; }
+            graphics.text(font, "COMPONENT SETTINGS", panelLeft() + 8, 51, 0xFFD8B84A, false);
+            graphics.text(font, readableId(effectType), panelLeft() + 8, 63, 0xFFBBBBBB, false);
+            int y = 76; for (MutatorParameter parameter : values.keySet()) { graphics.text(font, parameter.label(), panelLeft() + 8, y + 6, 0xFFFFFFFF, false); y += 28; }
             int dataY = y + 8;
             // Keep the component controls visually grouped just like DATA. The height is
             // derived from the active parameter rows so every component type fits cleanly.
             sectionOutline(graphics, panelLeft() + 6, 45, panelWidth() - 12, Math.max(63, dataY - 53));
             sectionOutline(graphics, panelLeft() + 6, dataY, panelWidth() - 12, 111);
-            graphics.drawString(font, "DATA", panelLeft() + 12, dataY + 6, 0xD8B84A, false);
-            graphics.drawString(font, "Power Contribution", panelLeft() + 12, dataY + 29, 0xFFFFFF, false);
-            graphics.drawString(font, "Selection Weight", panelLeft() + 12, dataY + 57, 0xFFFFFF, false);
-            graphics.drawString(font, "Name Descriptor", panelLeft() + 12, dataY + 85, 0xFFFFFF, false);
-            if (!error.isBlank()) graphics.drawString(font, error, panelLeft() + 8, height - 47, 0xFF7777, false);
+            graphics.text(font, "DATA", panelLeft() + 12, dataY + 6, 0xFFD8B84A, false);
+            graphics.text(font, "Power Contribution", panelLeft() + 12, dataY + 29, 0xFFFFFFFF, false);
+            graphics.text(font, "Selection Weight", panelLeft() + 12, dataY + 57, 0xFFFFFFFF, false);
+            graphics.text(font, "Name Descriptor", panelLeft() + 12, dataY + 85, 0xFFFFFFFF, false);
+            if (!error.isBlank()) graphics.text(font, error, panelLeft() + 8, height - 47, 0xFFFF7777, false);
             renderWidgets(graphics, mx, my, tick);
         }
     }
@@ -5625,7 +5770,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         @Override protected void init() { clearWidgets(); int center = width / 2, top = Math.max(54, height / 2 - 48); input = new EditBox(font, center - 80, top + 34, 160, 20, Component.literal("Effect weight")); input.setMaxLength(10); input.setFilter(value -> value.isEmpty() || value.chars().allMatch(Character::isDigit)); input.setValue(Integer.toString(draft.generation.effects.getOrDefault(effectId, 1))); input.setResponder(ignored -> error = ""); addRenderableWidget(input); input.setFocused(true); button(center - 104, top + 62, 100, "Confirm", ignored -> confirm(), "Apply this relative selection weight to the local draft."); button(center + 4, top + 62, 100, "Cancel", ignored -> minecraft.setScreen(parent), null); }
         private void confirm() { try { int weight = Integer.parseInt(input.getValue()); if (weight < 1) { error = "Weight must be at least 1."; return; } draft.setConfiguredEffectWeight(model, effectId, weight); minecraft.setScreen(parent); } catch (NumberFormatException exception) { error = "Enter a whole number from 1 to 2,147,483,647."; } }
         @Override public void onClose() { minecraft.setScreen(parent); }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) { renderBackground(graphics, mx, my, tick); header(graphics, "Edit Effect Weight", "Mob Mutations > Generated Effects"); int x = width / 2 - 110, y = Math.max(54, height / 2 - 48); panel(graphics, x, y, 220, 96); graphics.drawCenteredString(font, "Relative generated-effect selection weight", width / 2, y + 10, 0xFFFFFF); if (!error.isBlank()) graphics.drawCenteredString(font, error, width / 2, y + 84, 0xFF7777); renderWidgets(graphics, mx, my, tick); }
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) { header(graphics, "Edit Effect Weight", "Mob Mutations > Generated Effects"); int x = width / 2 - 110, y = Math.max(54, height / 2 - 48); panel(graphics, x, y, 220, 96); graphics.centeredText(font, "Relative generated-effect selection weight", width / 2, y + 10, 0xFFFFFFFF); if (!error.isBlank()) graphics.centeredText(font, error, width / 2, y + 84, 0xFFFF7777); renderWidgets(graphics, mx, my, tick); }
     }
 
     private static final class LootItemWeightScreen extends EditorScreen {
@@ -5667,12 +5812,11 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         }
 
         @Override public void onClose() { minecraft.setScreen(parent); }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick);
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
             int centerX = width / 2, top = Math.max(54, height / 2 - 48);
-            graphics.drawCenteredString(font, "Edit " + readableId(entry.item) + " weight", centerX, top, 0xFFFFFF);
-            graphics.drawCenteredString(font, "Relative selection weight (positive whole number)", centerX, top + 14, 0xAAAAAA);
-            if (!error.isBlank()) graphics.drawCenteredString(font, error, centerX, top + 88, 0xFF7777);
+            graphics.centeredText(font, "Edit " + readableId(entry.item) + " weight", centerX, top, 0xFFFFFFFF);
+            graphics.centeredText(font, "Relative selection weight (positive whole number)", centerX, top + 14, 0xFFAAAAAA);
+            if (!error.isBlank()) graphics.centeredText(font, error, centerX, top + 88, 0xFFFF7777);
             renderWidgets(graphics, mx, my, tick);
         }
     }
@@ -5699,13 +5843,12 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 if (returnTo instanceof MutationPoolsScreen pools) pools.apply(); else minecraft.setScreen(returnTo);
             }, "Validate and save this draft before leaving.");
         }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick); graphics.drawCenteredString(font, "Unsaved mutation-pool changes", width / 2, height / 2 - 18, 0xFFFFFF);
-            graphics.drawCenteredString(font, "Apply, discard, or continue editing.", width / 2, height / 2 - 4, 0xBBBBBB); renderWidgets(graphics, mx, my, tick);
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {graphics.centeredText(font, "Unsaved mutation-pool changes", width / 2, height / 2 - 18, 0xFFFFFFFF);
+            graphics.centeredText(font, "Apply, discard, or continue editing.", width / 2, height / 2 - 4, 0xFFBBBBBB); renderWidgets(graphics, mx, my, tick);
         }
     }
 
-    private static final class LootProfilesScreen extends EditorScreen {
+    private static final class LootProfilesScreen extends DetailScreen {
         private static final int ROW = 40;
         private static final int CONTENT_TOP = 52;
         private EditBox search, name, description, itemChance, xpMinimum, xpMaximum, xpChance, xpMultiplier;
@@ -5728,11 +5871,13 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     || value.type.toLowerCase(Locale.ROOT).contains(q)).toList();
         }
         private void select(String id) {
+            detailOffset = 0;
             selectedId = id;
             draft = drafts.stream().filter(value -> value.id.equals(id)).findFirst().orElse(null);
         }
         @Override protected void init() {
             clearWidgets();
+            clearDetails();
             int left = panelLeft(), panelW = panelWidth(), browserW = Math.max(205, panelW * 34 / 100);
             int detailX = left + browserW + 10, detailW = panelW - browserW - 10;
             search = new EditBox(font, left + 6, CONTENT_TOP + 5, browserW - 12 - 82, 20, Component.literal("Search loot profiles"));
@@ -5756,12 +5901,13 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 addRenderableWidget(button);
             }
             if (draft != null) buildDetails(detailX, detailW);
+            Footer layout = new Footer(detailX, detailW);
             button(left, height - 25, 80, "Back", ignored -> minecraft.setScreen(new DashboardScreen(model)), null);
-            button(detailX, height - 25, 126, "Reset All Defaults", ignored -> minecraft.setScreen(new ConfirmActionScreen(model,
+            button(detailX, height - 25, layout.resetWidth(), "Reset All Defaults", ignored -> minecraft.setScreen(new ConfirmActionScreen(model,
                     "Reset all Loot profiles?", "This removes every world-authored Loot profile change and cannot be undone.",
                     "Reset Defaults", this::resetAllLootProfiles,
                     () -> minecraft.setScreen(this))), "Restore bundled profile content.");
-            Button apply = button(detailX + detailW - 322, height - 25, 100, "Apply", ignored -> apply(),
+            Button apply = button(layout.applyX(), height - 25, layout.applyWidth(), "Apply", ignored -> apply(),
                     "Validate and apply all Loot profile changes to the server.");
             apply.active = model.editable() && drafts.stream().anyMatch(value -> value.dirty);
             boolean sourceOverride = draft != null && containsId(model.authoredLootProfiles(), draft.id);
@@ -5769,17 +5915,18 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             String restoreLabel = sourceOverride && !worldAuthored ? "Restore Source"
                     : worldAuthored ? "Delete Profile"
                     : draft != null && draft.id.startsWith("worldawakened:defaults/") ? "Using Built-in" : "Using Source";
-            Button restore = button(detailX + detailW - 214, height - 25, 100, restoreLabel,
+            Button restore = button(layout.restoreX(), height - 25, layout.restoreWidth(), restoreLabel,
                     ignored -> restoreSelectedProfile(), sourceOverride && !worldAuthored
                             ? "Discard this profile's world override and restore its bundled or datapack source."
                             : worldAuthored ? "Delete this world-authored Loot profile."
                             : "This profile already matches its bundled or datapack source.");
             restore.active = model.editable() && (sourceOverride || worldAuthored);
-            Button discard = button(detailX + detailW - 106, height - 25, 106, "Discard Changes", ignored -> discard(),
+            Button discard = button(layout.discardX(), height - 25, layout.discardWidth(), "Discard Changes", ignored -> discard(),
                     "Discard local un-applied Loot edits.");
             discard.active = drafts.stream().anyMatch(value -> value.dirty);
         }
         private void buildDetails(int x, int w) {
+            int firstDetailWidget = renderables.size();
             int innerX = x + 10, innerW = w - 20;
             name = new EditBox(font, innerX, CONTENT_TOP + 67, (innerW - 6) / 2, 20, Component.literal("Profile Name"));
             name.setValue(draft.name); name.setMaxLength(PHASE_NAME_MAX_LENGTH); name.setResponder(value -> { draft.name = value; draft.dirty = true; });
@@ -5811,6 +5958,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             if ("mob".equals(draft.type)) buildXp(xpY, innerX, innerW);
             int rulesY = xpY + ("mob".equals(draft.type) ? 98 : 0);
             buildRules(innerX, innerW, rulesY);
+            configureDetails(firstDetailWidget, x, CONTENT_TOP, w, rulesY + 52);
         }
         private void updateLootDescriptionTooltip() {
             String detail = draft.description == null || draft.description.isBlank()
@@ -5890,7 +6038,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             JsonObject root = authoringRoot(model);
             root.add("loot_profiles", new JsonArray());
             reopenLoot = true;
-            PacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(), root.toString()));
+            ClientPacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(), root.toString()));
         }
         private void confirmProfileTypeSwitch() {
             if (draft == null) return;
@@ -5936,7 +6084,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 JsonObject root = authoringRoot(model);
                 root.add("loot_profiles", profiles);
                 reopenLoot = true;
-                PacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(), root.toString()));
+                ClientPacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(), root.toString()));
             }, () -> minecraft.setScreen(this)));
         }
         private void buildRules(int x, int w, int y) {
@@ -5976,15 +6124,21 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             JsonObject root = authoringRoot(model);
             JsonArray values = new JsonArray(); drafts.forEach(value -> values.add(value.toJson())); root.add("loot_profiles", values);
             reopenLoot = true;
-            PacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(), root.toString()));
+            ClientPacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(), root.toString()));
         }
         private String phaseLabel(String id) { return id.isBlank() ? "Any phase" : stageName(model, id); }
         private static String selectionSummary(int count) { return count == 0 ? "Any" : count + " selected"; }
         private String cycleStage(String current) { List<String> ids = new ArrayList<>(); ids.add(""); model.stages().forEach(stage -> ids.add(stage.id())); return ids.get((ids.indexOf(current) + 1 + ids.size()) % ids.size()); }
         private String cycleDimension(String current) { List<String> ids = new ArrayList<>(); ids.add(""); ids.addAll(model.dimensions()); return ids.get((ids.indexOf(current) + 1 + ids.size()) % ids.size()); }
-        @Override public boolean mouseScrolled(double mx, double my, double dx, double dy) { List<LootDraft> shown = filtered(); int available = Math.max(1, (height - 36 - (CONTENT_TOP + 29)) / ROW); int before = offset; offset = listOffset(offset + (dy < 0 ? 1 : -1), shown.size(), available); if (before != offset) { rebuildWidgets(); return true; } return super.mouseScrolled(mx, my, dx, dy); }
-        @Override public void render(GuiGraphics graphics, int mx, int my, float tick) {
-            renderBackground(graphics, mx, my, tick); header(graphics, "Loot", "Profile Editor > Loot");
+        @Override public boolean mouseScrolled(double mx, double my, double dx, double dy) {
+            if (scrollDetailsAt(mx, my, dy)) return true;
+            int available = Math.max(1, (height - 36 - (CONTENT_TOP + 29)) / ROW);
+            int next = listOffset(offset + (dy < 0 ? 1 : -1), filtered().size(), available);
+            if (next != offset) { offset = next; rebuildWidgets(); return true; }
+            return super.mouseScrolled(mx, my, dx, dy);
+        }
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            header(graphics, "Loot", "Profile Editor > Loot");
             int left = panelLeft(), w = panelWidth(), browserW = Math.max(205, w * 34 / 100); panel(graphics, left, CONTENT_TOP, browserW, height - CONTENT_TOP - 31); panel(graphics, left + browserW + 10, CONTENT_TOP, w - browserW - 10, height - CONTENT_TOP - 31);
             List<LootDraft> shown = filtered();
             int listY = CONTENT_TOP + 29;
@@ -5992,37 +6146,39 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             if (shown.size() > available) renderScrollbar(graphics, left + browserW - 8, listY,
                     available * ROW - 2, shown.size(), available, offset);
             if (draft != null) {
+                beginDetails(graphics);
                 int x = left + browserW + 20, detailW = w - browserW - 30;
-                graphics.drawString(font, Component.literal(draft.name).withStyle(ChatFormatting.BOLD), x, CONTENT_TOP + 4, 0xFFFFFF, false);
-                graphics.drawString(font, draft.profileSubtitle(), x, CONTENT_TOP + 18, 0xAAAAAA, false);
+                graphics.text(font, Component.literal(draft.name).withStyle(ChatFormatting.BOLD), x, CONTENT_TOP + 4, 0xFFFFFFFF, false);
+                graphics.text(font, draft.profileSubtitle(), x, CONTENT_TOP + 18, 0xFFAAAAAA, false);
                 sectionOutline(graphics, x - 4, CONTENT_TOP + 33, detailW + 8, "mob".equals(draft.type) ? 203 : 174);
-                graphics.drawString(font, "GENERAL", x, CONTENT_TOP + 37, 0xFFFFAA00, false);
-                graphics.drawString(font, "Profile Name", x, CONTENT_TOP + 55, 0xAAAAAA, false);
-                graphics.drawString(font, "Description", x, CONTENT_TOP + 81, 0xAAAAAA, false);
+                graphics.text(font, "GENERAL", x, CONTENT_TOP + 37, 0xFFFFAA00, false);
+                graphics.text(font, "Profile Name", x, CONTENT_TOP + 55, 0xFFAAAAAA, false);
+                graphics.text(font, "Description", x, CONTENT_TOP + 81, 0xFFAAAAAA, false);
                 int generalY = CONTENT_TOP + 149;
-                graphics.drawString(font, "Bonus Item Chance (%)", x + detailW / 2 + 3, generalY + 12, 0xAAAAAA, false);
+                graphics.text(font, "Bonus Item Chance (%)", x + detailW / 2 + 3, generalY + 12, 0xFFAAAAAA, false);
                 int rewardY = generalY + ("mob".equals(draft.type) ? 91 : 62) + 8;
                 int rewardHeight = rewardSectionHeight();
                 sectionOutline(graphics, x - 4, rewardY, detailW + 8, rewardHeight);
-                graphics.drawString(font, "ITEM REWARDS", x, rewardY + 5, 0xFFFFAA00, false);
+                graphics.text(font, "ITEM REWARDS", x, rewardY + 5, 0xFFFFAA00, false);
                 drawMarqueeLeft(graphics, font, Component.literal("Higher entries have a larger relative selection share."),
-                        x, rewardY + 18, Math.max(30, detailW - 146), 0xAAAAAA);
+                        x, rewardY + 18, Math.max(30, detailW - 146), 0xFFAAAAAA);
                 renderRewardRows(graphics, x, detailW, rewardY + 36);
                 int xpY = rewardY + rewardHeight + 12;
                 if ("mob".equals(draft.type)) {
                     sectionOutline(graphics, x - 4, xpY, detailW + 8, 90);
-                    graphics.drawString(font, "BONUS XP", x, xpY + 5, 0xFFFFAA00, false);
+                    graphics.text(font, "BONUS XP", x, xpY + 5, 0xFFFFAA00, false);
                     if (draft.xpEnabled) {
-                        graphics.drawString(font, "Minimum Bonus XP", x, xpY + 50, 0xAAAAAA, false);
-                        graphics.drawString(font, "Maximum Bonus XP", x + detailW / 3 + 3, xpY + 50, 0xAAAAAA, false);
-                        graphics.drawString(font, "Bonus XP Chance (%)", x + 2 * detailW / 3 + 6, xpY + 50, 0xAAAAAA, false);
+                        graphics.text(font, "Minimum Bonus XP", x, xpY + 50, 0xFFAAAAAA, false);
+                        graphics.text(font, "Maximum Bonus XP", x + detailW / 3 + 3, xpY + 50, 0xFFAAAAAA, false);
+                        graphics.text(font, "Bonus XP Chance (%)", x + 2 * detailW / 3 + 6, xpY + 50, 0xFFAAAAAA, false);
                     }
                 }
-                int rulesY = xpY + ("mob".equals(draft.type) ? 98 : 0); sectionOutline(graphics, x - 4, rulesY, detailW + 8, 52); graphics.drawString(font, "AVAILABILITY", x, rulesY + 5, 0xFFFFAA00, false);
+                int rulesY = xpY + ("mob".equals(draft.type) ? 98 : 0); sectionOutline(graphics, x - 4, rulesY, detailW + 8, 52); graphics.text(font, "AVAILABILITY", x, rulesY + 5, 0xFFFFAA00, false);
+                endDetails(graphics);
             }
             renderWidgets(graphics, mx, my, tick);
         }
-        private void renderRewardRows(GuiGraphics graphics, int x, int width, int startY) {
+        private void renderRewardRows(GuiGraphicsExtractor graphics, int x, int width, int startY) {
             List<LootEntry> entries = orderedRewardEntries();
             long totalWeight = totalRewardWeight();
             int rowWidth = width;
@@ -6040,7 +6196,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                         + String.format(Locale.ROOT, "%.1f%%", rewardShare(entry.weight, totalWeight))
                         + "   " + entry.minimum + "–" + entry.maximum;
                 drawMarqueeLeft(graphics, font, Component.literal(summary), x + 7, rowY + 9,
-                        Math.max(30, labelWidth - 10), 0xFFFFFF);
+                        Math.max(30, labelWidth - 10), 0xFFFFFFFF);
             }
         }
         private static String itemPreview(LootDraft value) {
@@ -6064,7 +6220,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             button(x,height/2+2,w,"Chest Loot", ignored->{parent.createProfile("chest");minecraft.setScreen(parent);}, "Adds items when an eligible chest loot table is generated.");
             button(width/2-50,height-25,100,"Cancel",ignored->minecraft.setScreen(parent),null);
         }
-        @Override public void render(GuiGraphics graphics,int mx,int my,float tick){renderBackground(graphics,mx,my,tick);header(graphics,"Create Loot Profile","Loot > Choose Profile Type");panel(graphics,(width-Math.min(420,width-24))/2,height/2-54,Math.min(420,width-24),90);graphics.drawCenteredString(font,"Choose the runtime target for this profile.",width/2,height/2-44,0xBBBBBB);renderWidgets(graphics,mx,my,tick);}
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics,int mx,int my,float tick){ header(graphics,"Create Loot Profile","Loot > Choose Profile Type");panel(graphics,(width-Math.min(420,width-24))/2,height/2-54,Math.min(420,width-24),90);graphics.centeredText(font,"Choose the runtime target for this profile.",width/2,height/2-44,0xFFBBBBBB);renderWidgets(graphics,mx,my,tick);}
     }
 
     private enum LootSelectorKind { TARGET, ITEM, PHASE, DIMENSION }
@@ -6093,11 +6249,11 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         private List<String> ids(){if(kind==LootSelectorKind.ITEM)return itemValues().stream().map(ItemModel::id).toList();if(kind==LootSelectorKind.PHASE)return model.stages().stream().map(StageModel::id).toList();if(kind==LootSelectorKind.DIMENSION)return model.dimensions();if("mob".equals(draft.type))return mobValues().stream().map(EntityModel::id).toList();return chestValues();}
         private String display(String id){if(kind==LootSelectorKind.ITEM)return itemValues().stream().filter(v->v.id().equals(id)).map(ItemModel::name).findFirst().orElse(readableId(id));if(kind==LootSelectorKind.PHASE)return stageName(model,id);if(kind==LootSelectorKind.DIMENSION)return readableId(id);if("mob".equals(draft.type))return mobValues().stream().filter(v->v.id().equals(id)).map(EntityModel::name).findFirst().orElse(readableId(id));return readableId(id);}
         @Override public boolean mouseScrolled(double mx,double my,double dx,double dy){if(list.contains(mx,my)&&list.scroll(dy)){rebuildWidgets();return true;}return super.mouseScrolled(mx,my,dx,dy);}
-        @Override public boolean mouseClicked(double mx,double my,int button){if(button==0&&list.beginDrag(mx,my)){rebuildWidgets();return true;}return super.mouseClicked(mx,my,button);}
-        @Override public boolean mouseDragged(double mx,double my,int button,double dx,double dy){if(button==0&&list.dragging){if(list.drag(my))rebuildWidgets();return true;}return super.mouseDragged(mx,my,button,dx,dy);}
-        @Override public boolean mouseReleased(double mx,double my,int button){list.release();return super.mouseReleased(mx,my,button);}
+        @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {if(event.button()==0&&list.beginDrag(event.x(),event.y())){rebuildWidgets();return true;}return super.mouseClicked(event, doubleClick);}
+        @Override public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {if(event.button()==0&&list.dragging){if(list.drag(event.y()))rebuildWidgets();return true;}return super.mouseDragged(event, dx, dy);}
+        @Override public boolean mouseReleased(MouseButtonEvent event) {list.release();return super.mouseReleased(event);}
         @Override public void onClose(){minecraft.setScreen(parent);}
-        @Override public void render(GuiGraphics graphics,int mx,int my,float tick){renderBackground(graphics,mx,my,tick);String title=kind==LootSelectorKind.ITEM?"Select Loot Items":kind==LootSelectorKind.PHASE?"Select World Phases":kind==LootSelectorKind.DIMENSION?"Select Dimensions":"Select Loot Targets";header(graphics,title,"Loot > "+draft.name);panel(graphics,panelLeft(),39,panelWidth(),height-84);graphics.drawString(font,kind==LootSelectorKind.ITEM?"ITEMS":kind==LootSelectorKind.PHASE?"WORLD PHASES":kind==LootSelectorKind.DIMENSION?"DIMENSIONS":"TARGETS",panelLeft()+6,45,0xD8B84A,false);graphics.drawString(font,selected.size()+" selected",panelLeft(),height-39,0xBBBBBB,false);list.render(graphics);renderWidgets(graphics,mx,my,tick);}
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics,int mx,int my,float tick){ String title=kind==LootSelectorKind.ITEM?"Select Loot Items":kind==LootSelectorKind.PHASE?"Select World Phases":kind==LootSelectorKind.DIMENSION?"Select Dimensions":"Select Loot Targets";header(graphics,title,"Loot > "+draft.name);panel(graphics,panelLeft(),39,panelWidth(),height-84);graphics.text(font,kind==LootSelectorKind.ITEM?"ITEMS":kind==LootSelectorKind.PHASE?"WORLD PHASES":kind==LootSelectorKind.DIMENSION?"DIMENSIONS":"TARGETS",panelLeft()+6,45,0xFFD8B84A,false);graphics.text(font,selected.size()+" selected",panelLeft(),height-39,0xFFBBBBBB,false);list.render(graphics);renderWidgets(graphics,mx,my,tick);}
     }
 
     private static JsonObject authoringRoot(ClientModel model) {
@@ -6216,10 +6372,382 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         JsonObject toJson(){JsonObject value=source.deepCopy();value.remove("target_loot_tables");value.addProperty("schema_version",1);value.addProperty("id",id);value.addProperty("enabled",enabled);value.addProperty("profile_type",type);value.addProperty("replace_mode","inject");JsonObject authoring=new JsonObject();authoring.addProperty("display_name",name);authoring.addProperty("description",description);authoring.addProperty("item_chance",itemChance);JsonArray targetArray=new JsonArray();targets.forEach(targetArray::add);if("mob".equals(type))authoring.add("target_entities",targetArray);else value.add("target_loot_tables",targetArray);JsonArray dimensionArray=new JsonArray();dimensions.forEach(dimensionArray::add);authoring.add("eligible_dimensions",dimensionArray);if("mob".equals(type)&&xpEnabled){JsonObject xp=new JsonObject();xp.addProperty("enabled",true);xp.addProperty("mode","extra");xp.addProperty("min",xpMinimum);xp.addProperty("max",xpMaximum);xp.addProperty("multiplier",1D);xp.addProperty("chance",xpChance);authoring.add("bonus_xp",xp);}value.add("authoring",authoring);JsonArray itemEntries=new JsonArray();entries.forEach(entry->{JsonObject e=new JsonObject();e.addProperty("type","item");e.addProperty("item",entry.item);e.addProperty("weight",entry.weight);e.addProperty("min",entry.minimum);e.addProperty("max",entry.maximum);itemEntries.add(e);});value.add("entries",itemEntries);if(stagesEdited){if(selectedStages.isEmpty())value.remove("stage_filters");else{JsonObject filters=new JsonObject();JsonArray any=new JsonArray();selectedStages.forEach(any::add);filters.add("required_any",any);value.add("stage_filters",filters);}}return value;}
     }
 
+    private static final class NotesList extends EditorScreen {
+        int page;
+        NotesList(ClientModel model) {super("Journal",model);}
+        @Override protected void init() {
+            int x=panelLeft(),w=panelWidth(),limit=Math.max(1,(height-102)/24);
+            button(x,42,w/2-2,"New recap",b->minecraft.setScreen(new NotesEdit(this,null,false)),null).active=model.editable();
+            button(x+w/2,42,w/2,"New bestiary page",b->minecraft.setScreen(new NotesEdit(this,null,true)),null).active=model.editable();
+            for (int i=0;i<limit && page*limit+i<model.entries().size();i++) {
+                var entry=model.entries().get(page*limit+i).getAsJsonObject();
+                button(x,68+i*24,w,read(entry,"kind","")+"   /   "+read(entry,"id",""),
+                        b->minecraft.setScreen(new NotesEdit(this,entry,"bestiary".equals(read(entry,"kind","")))),null);
+            }
+            button(x,height-26,66,"Previous",b->{page--;rebuildWidgets();},null).active=page>0;
+            button(x+w-66,height-26,66,"Next",b->{page++;rebuildWidgets();},null).active=(page+1)*limit<model.entries().size();
+            button(width/2-45,height-26,90,"Back",b->onClose(),null);
+        }
+        @Override public void onClose() {minecraft.setScreen(new DashboardScreen(model));}
+        @Override public void extractRenderState(GuiGraphicsExtractor g,int x,int y,float t) {
+            header(g,"Journal","Profile Editor > Journal");renderWidgets(g,x,y,t);
+        }
+    }
+
+    private static final class NotesEdit extends EditorScreen {
+        final NotesList parent;
+        final JsonObject draft;
+        final boolean beast,creating;
+        final Map<Integer,String> labels=new LinkedHashMap<>();
+        int x,w,gate,part,paragraph;
+        boolean eligibility,writing;
+        final String[] kinds={"stage_unlocked","ascension_reward_owned","narrative_viewed","narrative_completed","player_flag"};
+        final String[] params={"stage","reward","narrative","narrative","flag"};
+        NotesEdit(NotesList parent,JsonObject entry,boolean beast) {
+            super("Journal entry",parent.model);this.parent=parent;this.beast=beast;creating=entry==null;
+            draft=creating?new JsonObject():entry.deepCopy();
+            draft.addProperty("kind",beast?"bestiary":"recap");
+        }
+        EditBox input(int y,String name,JsonObject target,String key) {
+            labels.put(y,name);
+            var box=addRenderableWidget(new EditBox(font,x+95,y,w-95,18,Component.literal(name)));
+            box.setMaxLength(48000);
+            var value=target.get(key);
+            box.setValue(value==null?"":value.isJsonPrimitive()?value.getAsString():value.toString());
+            box.setResponder(v->{
+                if (v.isBlank()) {target.remove(key);return;}
+                if (key.equals("order")) {
+                    try {target.addProperty(key,Integer.parseInt(v));return;} catch (NumberFormatException ignored) {}
+                }
+                if (v.startsWith("{")) {
+                    try {target.add(key,JsonParser.parseString(v).getAsJsonObject());return;} catch (RuntimeException ignored) {}
+                }
+                target.addProperty(key,v);
+            });
+            return box;
+        }
+        void writingPanel() {
+            var chapters=draft.has("chapters") ? draft.getAsJsonArray("chapters") : new JsonArray();
+            int q=w/4;
+            button(x,60,31,"<",b->{part--;paragraph=0;rebuildWidgets();},null).active=part>0;
+            button(x+34,60,31,">",b->{part++;paragraph=0;rebuildWidgets();},null).active=part<chapters.size();
+            button(x+68,60,w-q-71,"Add chapter",b->{
+                var chapter=new JsonObject();
+                chapter.addProperty("title","Chapter "+(chapters.size()+1));
+                chapters.add(chapter);draft.add("chapters",chapters);
+                part=chapters.size();paragraph=0;rebuildWidgets();
+            },null).active=chapters.size()<15;
+            button(x+w-q,60,q,"Remove",b->{
+                chapters.remove(part-1);
+                if (chapters.isEmpty()) draft.remove("chapters");
+                part--;paragraph=0;rebuildWidgets();
+            },"Remove the current chapter from this draft.").active=part>0;
+            var target=part==0 ? draft : chapters.get(part-1).getAsJsonObject();
+            input(83,part==0?"Recap title":"Chapter "+part,target,part==0?"display_name":"title");
+            input(105,"Image PNG",target,"image");
+            var body=target.get("body");
+            var lines=body!=null && body.isJsonArray() ? body.getAsJsonArray() : new JsonArray();
+            if (body==null) lines.add("");
+            else if (!body.isJsonArray()) lines.add(body);
+            target.add("body",lines);
+            button(x,128,31,"<",b->{paragraph--;rebuildWidgets();},null).active=paragraph>0;
+            button(x+34,128,31,">",b->{paragraph++;rebuildWidgets();},null).active=paragraph+1<lines.size();
+            button(x+68,128,w-q-71,"Add paragraph",b->{lines.add("");paragraph=lines.size()-1;rebuildWidgets();},null).active=lines.size()<64;
+            button(x+w-q,128,q,"Remove",b->{lines.remove(paragraph);paragraph=Math.max(0,paragraph-1);rebuildWidgets();},
+                    "Remove this paragraph from the draft.").active=lines.size()>1;
+            var current=lines.get(paragraph);
+            var text=addRenderableWidget(new EditBox(font,x,168,w,20,Component.literal("Paragraph")));
+            labels.put(151,"Paragraph "+(paragraph+1)+" of "+lines.size());
+            text.setMaxLength(48000);
+            text.setValue(current.isJsonPrimitive()?current.getAsString():current.toString());
+            text.setResponder(v->{
+                if (v.startsWith("{")) {
+                    try {lines.set(paragraph,JsonParser.parseString(v).getAsJsonObject());return;}
+                    catch (RuntimeException ignored) {}
+                }
+                lines.set(paragraph,new com.google.gson.JsonPrimitive(v));
+            });
+        }
+        void setGate(JsonObject node,int index) {
+            node.addProperty("type","worldawakened:"+kinds[index]);
+            node.add("parameters",new JsonObject());
+        }
+        @Override protected void init() {
+            w=Math.min(width-20,520);x=(width-w)/2;labels.clear();
+            int half=w/2-2;
+            if (!beast) {
+                button(x,37,half/2-2,eligibility?"Back":"Gates",b->{writing=false;eligibility=!eligibility;rebuildWidgets();},null);
+                button(x+half/2,37,half/2,writing?"Back":"Story",b->{eligibility=false;writing=!writing;rebuildWidgets();},null);
+            }
+            button(x+w/2,37,half,"Theme / "+read(draft,"theme","Global"),b->
+                    minecraft.setScreen(new AscensionThemePicker(this,read(draft,"theme",""),model.settings().ascensionTheme(),
+                            model.rarities(),v->{if(v.isBlank())draft.remove("theme");else draft.addProperty("theme",v);},null)),null);
+            if (writing) writingPanel();
+            else if (!eligibility) {
+                input(62,beast?"Mutator ID":"Entry ID",draft,"id").setEditable(creating);
+                input(83,"Title",draft,"display_name");
+                if (beast) {
+                    input(104,"Tell",draft,"tell");input(125,"Observation",draft,"observation");input(146,"Response",draft,"response");
+                } else {
+                    if (draft.has("body") && draft.get("body").isJsonArray())
+                        button(x,104,w,"Edit recap paragraphs",b->{writing=true;part=paragraph=0;rebuildWidgets();},null);
+                    else input(104,"Recap",draft,"body");
+                    input(125,"Order",draft,"order");
+                    boolean branch=draft.has("branch") && draft.get("branch").getAsBoolean();
+                    button(x,146,w,branch?"Parallel variation":"Main milestone",b->{draft.addProperty("branch",!branch);rebuildWidgets();},
+                            "A variation can only replace a qualifying main recap of the same order.");
+                }
+                input(168,"Image PNG",draft,"image");
+                boolean enabled=!draft.has("enabled") || draft.get("enabled").getAsBoolean();
+                button(x,189,w,enabled?"Enabled":"Disabled",b->{draft.addProperty("enabled",!enabled);rebuildWidgets();},null);
+            } else {
+                var gates=draft.has("conditions") ? draft.getAsJsonArray("conditions") : new JsonArray();
+                button(x,62,half,"Add condition",b->{
+                    var node=new JsonObject();setGate(node,0);gates.add(node);draft.add("conditions",gates);
+                    gate=gates.size()-1;rebuildWidgets();
+                },null).active=gates.size()<32;
+                button(x+w/2,62,half,"Remove",b->{gates.remove(gate);gate=Math.max(0,gate-1);rebuildWidgets();},null).active=!gates.isEmpty();
+                if (!gates.isEmpty()) {
+                    button(x,86,half,"Previous",b->{gate--;rebuildWidgets();},null).active=gate>0;
+                    button(x+w/2,86,half,"Next",b->{gate++;rebuildWidgets();},null).active=gate+1<gates.size();
+                    var node=gates.get(gate).getAsJsonObject();
+                    int index=java.util.Arrays.asList(kinds).indexOf(read(node,"type","").replace("worldawakened:",""));
+                    button(x,110,w,(gate+1)+" of "+gates.size()+"   /   "+kinds[index],
+                            b->{setGate(node,(index+1)%kinds.length);rebuildWidgets();},"All conditions must pass.");
+                    input(136,params[index]+" ID",node.getAsJsonObject("parameters"),params[index]);
+                }
+            }
+            button(x,height-25,w/3-2,"Preview",b->apply(false),null);
+            button(x+w/3,height-25,w/3-2,"Apply",b->apply(true),null).active=model.editable();
+            button(x+2*w/3,height-25,w/3,"Cancel",b->onClose(),null);
+        }
+        void apply(boolean save) {
+            try {
+                var entry=net.sprocketgames.worldawakened.progression.JournalDefinition.parse(draft);
+                if (!save) {
+                    net.sprocketgames.worldawakened.client.ascension.NarrativeScreen.previewEntry(this,entry.page(),model.settings().ascensionTheme());
+                    return;
+                }
+                if (creating) for (var e:model.entries()) if (entry.id().toString().equals(read(e.getAsJsonObject(),"id","")))
+                    throw new IllegalArgumentException("That journal entry already exists.");
+                var root=authoringRoot(model);
+                root.add("journal_entries",replaceById(model.authoredEntries(),draft));
+                ClientPacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(),root.toString()));
+            } catch (RuntimeException ex) {showLocalError(String.valueOf(ex.getMessage()));}
+        }
+        @Override public void onClose() {minecraft.setScreen(parent);}
+        @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float tick) {
+            header(g,beast?"Bestiary":"The Story So Far","Profile Editor > Journal");
+            labels.forEach((y,name)->g.text(font,name,x,y+5,0xffcccccc));
+            renderWidgets(g,mx,my,tick);
+        }
+    }
+
+    private static final class StoryList extends EditorScreen {
+        int page;
+        StoryList(ClientModel model) {super("Narratives",model);}
+        @Override protected void init() {
+            int x=panelLeft(),w=panelWidth(),limit=Math.max(1,(height-102)/24);
+            button(x,42,w,"New narrative",b->minecraft.setScreen(new StoryEdit(this,null)),null).active=model.editable();
+            for (int i=0;i<limit && page*limit+i<model.stories().size();i++) {
+                var story=model.stories().get(page*limit+i).getAsJsonObject();
+                String id=read(story,"id","");
+                button(x,68+i*24,w,jsonText(story.get("display_name"),id)+"   /   "+id,
+                        b->minecraft.setScreen(new StoryEdit(this,story)),null);
+            }
+            button(x,height-26,66,"Previous",b->{page--;rebuildWidgets();},null).active=page>0;
+            button(x+w-66,height-26,66,"Next",b->{page++;rebuildWidgets();},null).active=(page+1)*limit<model.stories().size();
+            button(width/2-45,height-26,90,"Back",b->onClose(),null);
+        }
+        @Override public void onClose() {minecraft.setScreen(new DashboardScreen(model));}
+        @Override public void extractRenderState(GuiGraphicsExtractor g,int x,int y,float t) {
+            header(g,"Narratives","Profile Editor > Narratives");renderWidgets(g,x,y,t);
+        }
+    }
+
+    private static final class StoryEdit extends EditorScreen {
+        final StoryList parent;
+        final JsonObject draft;
+        final boolean creating;
+        final Map<Integer,String> labels=new LinkedHashMap<>();
+        final Map<String,String> numbers=new LinkedHashMap<>();
+        int tab,page,line;
+        String advancement="";
+        int x,w;
+        StoryEdit(StoryList parent,JsonObject source) {
+            super("Edit narrative",parent.model);
+            this.parent=parent;
+            creating=source==null;
+            draft=creating ? new JsonObject() : source.deepCopy();
+            if (creating) { draft.add("pages",new JsonArray());addPage(); }
+            for (var raw:model.authoredTriggers()) {
+                var trigger=raw.getAsJsonObject();
+                if (read(trigger,"id","").equals(triggerId()) && managedTrigger(trigger))
+                    advancement=read(trigger.getAsJsonArray("conditions").get(0).getAsJsonObject().getAsJsonObject("parameters"),"advancement","");
+            }
+        }
+        boolean managedTrigger(JsonObject trigger) {
+            return "worldawakened:advancement_completed".equals(read(trigger,"trigger_type",""))
+                    && trigger.has("conditions") && trigger.getAsJsonArray("conditions").size()==1
+                    && trigger.has("actions") && trigger.getAsJsonArray("actions").equals(nodes("grant_narrative","narrative",read(draft,"id","")));
+        }
+        String triggerId() {return "worldawakened:narratives/"+read(draft,"id","").replace(':','/');}
+        JsonArray pages() {return draft.getAsJsonArray("pages");}
+        JsonObject current() {return pages().get(page).getAsJsonObject();}
+        void addPage() {
+            var obj=new JsonObject();obj.addProperty("title","New chapter");
+            var lines=new JsonArray();lines.add("Your message");obj.add("lines",lines);
+            pages().add(obj);page=pages().size()-1;line=0;
+        }
+        void update(JsonObject obj,String key,String value) {
+            if (value.isBlank()) obj.remove(key); else obj.addProperty(key,value);
+        }
+        EditBox input(int y,String name,String value,java.util.function.Consumer<String> set) {
+            labels.put(y,name);
+            var box=addRenderableWidget(new EditBox(font,x+95,y,w-95,18,Component.literal(name)));
+            box.setMaxLength(48000);box.setValue(value);box.setResponder(set);return box;
+        }
+        void field(int y,String label,JsonObject obj,String key) {
+            var raw=obj.get(key);
+            input(y,label,raw==null?"":raw.isJsonPrimitive()?raw.getAsString():raw.toString(),v->{
+                if (v.startsWith("{")) {
+                    try {obj.add(key,JsonParser.parseString(v).getAsJsonObject());return;} catch (RuntimeException ignored) {}
+                }
+                update(obj,key,v);
+            });
+        }
+        void number(int y,String label,JsonObject obj,String key,int fallback) {
+            String id=tab+"/"+page+"/"+line+"/"+key;
+            input(y,label,numbers.getOrDefault(id,read(obj,key,String.valueOf(fallback))),v->{
+                numbers.put(id,v);
+                try {obj.addProperty(key,Integer.parseInt(v));} catch (NumberFormatException ex) {obj.addProperty(key,v);}
+            });
+        }
+        void toggle(int y,int col,String title,JsonObject obj,String key,boolean fallback) {
+            boolean enabled=obj.has(key)?obj.get(key).getAsBoolean():fallback;
+            button(x+col*(w/2),y,w/2-2,title+(enabled?" On":" Off"),b->{obj.addProperty(key,!enabled);rebuildWidgets();},null);
+        }
+        void cycle(int y,String label,JsonObject obj,String key,String... values) {
+            String value=read(obj,key,values[0]);
+            button(x,y,w,label+"   /   "+value,b->{
+                obj.addProperty(key,values[(java.util.Arrays.asList(values).indexOf(value)+1)%values.length]);
+                rebuildWidgets();
+            },null);
+        }
+        @Override protected void init() {
+            x=(width-Math.min(520,width-20))/2;w=width-2*x;labels.clear();
+            String[] tabs={"Sequence","Page","Text","Delivery"};
+            for (int i=0;i<4;i++) {
+                int n=i;button(x+i*w/4,36,w/4-2,tabs[i],b->{tab=n;rebuildWidgets();},null).active=i!=tab;
+            }
+            var p=current();
+            if (tab==0) {
+                input(62,"ID",read(draft,"id",""),v->draft.addProperty("id",v)).setEditable(creating);
+                field(84,"Archive name",draft,"display_name");
+                field(106,"Dismiss label",draft,"dismiss");
+                button(x,128,w,"Theme   /   "+read(draft,"theme","Global"),b->
+                        minecraft.setScreen(new AscensionThemePicker(this,read(draft,"theme",""),model.settings().ascensionTheme(),
+                                model.rarities(),v->update(draft,"theme",v),null)),null);
+                toggle(152,0,"Archive",draft,"archive",true);toggle(152,1,"Replay",draft,"replay",true);
+                cycle(176,"Repeat",draft,"repeat_policy","once_per_player","repeatable");
+            } else if (tab==1) {
+                button(x,61,35,"<",b->{page--;line=0;rebuildWidgets();},null).active=page>0;
+                button(x+38,61,35,">",b->{page++;line=0;rebuildWidgets();},null).active=page+1<pages().size();
+                button(x+76,61,w/2-38,"Add page",b->{addPage();rebuildWidgets();},null).active=pages().size()<16;
+                button(x+w/2+41,61,w/2-42,"Remove",b->{pages().remove(page);page=Math.max(0,page-1);line=0;rebuildWidgets();},null).active=pages().size()>1;
+                field(85,"Title",p,"title");field(106,"Subtitle",p,"subtitle");field(127,"Speaker",p,"speaker");
+                number(148,"Fade ms",p,"fade_ms",450);number(169,"Auto next ms",p,"advance_ms",0);
+                toggle(190,0,"Panel",p,"panel",true);toggle(190,1,"Particles",p,"particles",true);
+            } else if (tab==2) {
+                var lines=p.has("lines") ? p.getAsJsonArray("lines") : new JsonArray();
+                button(x,61,35,"<",b->{line--;rebuildWidgets();},null).active=line>0;
+                button(x+38,61,35,">",b->{line++;rebuildWidgets();},null).active=line+1<lines.size();
+                button(x+76,61,w/2-38,"Add line",b->{lines.add("New line");p.add("lines",lines);line=lines.size()-1;rebuildWidgets();},null).active=lines.size()<64;
+                button(x+w/2+41,61,w/2-42,"Remove",b->{lines.remove(line);if(lines.isEmpty())p.remove("lines");line=Math.max(0,line-1);rebuildWidgets();},null).active=!lines.isEmpty();
+                if (!lines.isEmpty()) {
+                    var raw=lines.get(line);
+                    var part=raw.isJsonObject() && raw.getAsJsonObject().has("content") ? raw.getAsJsonObject() : new JsonObject();
+                    if (part!=raw) {part.add("content",raw);lines.set(line,part);}
+                    field(85,"Line "+(line+1)+"/"+lines.size(),part,"content");
+                    cycle(106,"Reveal",part,"reveal","fade","typewriter","instant");
+                    number(130,"Delay ms",part,"delay_ms",200);number(151,"Speed ms",part,"speed_ms",36);
+                    toggle(173,0,"Emphasis",part,"emphasis",false);
+                }
+            } else {
+                cycle(61,"Opening",draft,"presentation","automatic","manual");
+                cycle(84,"Audience",draft,"audience","player","progression_group","server");
+                number(107,"Delay ms",draft,"delay_ms",1000);number(128,"Priority",draft,"priority",0);
+                field(149,"On stage",draft,"on_stage");
+                input(170,"Advancement",advancement,v->advancement=v);
+                toggle(191,0,"Enabled",draft,"enabled",true);
+            }
+            button(x,height-25,w/3-2,"Preview",b->apply(false),null);
+            button(x+w/3,height-25,w/3-2,"Apply",b->apply(true),null).active=model.editable();
+            button(x+2*w/3,height-25,w/3,"Cancel",b->onClose(),null);
+        }
+        void apply(boolean save) {
+            try {
+                var story=net.sprocketgames.worldawakened.narrative.NarrativeDefinition.parse(draft);
+                if (!save) {
+                    net.sprocketgames.worldawakened.client.ascension.NarrativeScreen.preview(this,story,model.settings().ascensionTheme());
+                    return;
+                }
+                if (creating) for (var existing:model.stories()) if (story.id().toString().equals(read(existing.getAsJsonObject(),"id","")))
+                    throw new IllegalArgumentException("That narrative already exists.");
+                var root=authoringRoot(model);
+                root.add("narratives",replaceById(model.authoredStories(),draft));
+                var triggers=root.getAsJsonArray("trigger_rules");
+                for(int i=triggers.size()-1;i>=0;i--) if (triggerId().equals(read(triggers.get(i).getAsJsonObject(),"id",""))) {
+                    if (!managedTrigger(triggers.get(i).getAsJsonObject()))
+                        throw new IllegalArgumentException("An unrelated trigger already uses " + triggerId());
+                    triggers.remove(i);
+                }
+                if (!advancement.isBlank()) {
+                    if (!advancement.contains(":") || net.minecraft.resources.Identifier.tryParse(advancement)==null)
+                        throw new IllegalArgumentException("Use a namespaced advancement ID.");
+                    var trigger=new JsonObject();
+                    trigger.addProperty("id",triggerId());trigger.addProperty("source_scope","player");
+                    trigger.addProperty("trigger_type","worldawakened:advancement_completed");
+                    trigger.add("conditions",nodes("advancement_completed","advancement",advancement));
+                    trigger.add("actions",nodes("grant_narrative","narrative",story.id().toString()));
+                    triggers.add(trigger);
+                }
+                ClientPacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(),root.toString()));
+            } catch (RuntimeException e) {showLocalError(String.valueOf(e.getMessage()));}
+        }
+        JsonArray nodes(String type,String key,String value) {
+            var node=new JsonObject();node.addProperty("type","worldawakened:"+type);
+            var params=new JsonObject();params.addProperty(key,value);node.add("parameters",params);
+            var array=new JsonArray();array.add(node);return array;
+        }
+        @Override public void onClose() {minecraft.setScreen(parent);}
+        @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float tick) {
+            header(g,"Narrative   /   "+(page+1)+" of "+pages().size(),"Profile Editor > Narratives");
+            labels.forEach((y,name)->g.text(font,name,x,y+5,0xffcccccc));
+            renderWidgets(g,mx,my,tick);
+        }
+    }
+
     private static final class GlobalSettingsScreen extends EditorScreen {
+        private String theme, journalTitle;
         private boolean defaults, mutations, multiple, events, ascension; private double difficulty, mutationFrequency, eventFrequency; private int maximum, maximumGeneratedNameDescriptors, maximumGeneratedAscensionNameDescriptors; private net.sprocketgames.worldawakened.progression.WorldAwakenedProgressionMode progressionMode;
         GlobalSettingsScreen(ClientModel model) { super("Global Settings", model); load(model.settings()); }
-        private void load(WorldAwakenedEditorSettings s) { defaults=s.defaultGameplayEnabled(); difficulty=s.difficultyIntensity(); mutations=s.mutationsEnabled(); mutationFrequency=s.mutationFrequencyMultiplier(); multiple=s.allowMultipleMutations(); maximum=s.maximumMutationsPerMob(); events=s.pressureEventsEnabled(); eventFrequency=s.eventFrequencyMultiplier(); ascension=s.ascensionEnabled(); progressionMode=s.progressionMode(); maximumGeneratedNameDescriptors=s.maximumGeneratedNameDescriptors(); maximumGeneratedAscensionNameDescriptors=s.maximumGeneratedAscensionNameDescriptors(); }
+        private void load(WorldAwakenedEditorSettings s) {
+            defaults = s.defaultGameplayEnabled();
+            difficulty = s.difficultyIntensity();
+            mutations = s.mutationsEnabled();
+            mutationFrequency = s.mutationFrequencyMultiplier();
+            multiple = s.allowMultipleMutations();
+            maximum = s.maximumMutationsPerMob();
+            events = s.pressureEventsEnabled();
+            eventFrequency = s.eventFrequencyMultiplier();
+            ascension = s.ascensionEnabled();
+            theme = s.ascensionTheme();
+            journalTitle = s.journalTitle();
+            progressionMode = s.progressionMode();
+            maximumGeneratedNameDescriptors = s.maximumGeneratedNameDescriptors();
+            maximumGeneratedAscensionNameDescriptors = s.maximumGeneratedAscensionNameDescriptors();
+        }
         @Override protected void init() {
             clearWidgets(); int w = Math.min(520, width - 20); int left=(width-w)/2; int col=(w-8)/2; int right=left+col+8;
             button(left, 42, col, toggle("Default gameplay", defaults), b->{defaults=!defaults; rebuildWidgets();}, "Enables bundled Standard definitions; external datapacks remain active.");
@@ -6229,18 +6757,37 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             addRenderableWidget(new ValueSlider(right,66,col,"Mutation frequency",mutationFrequency,model.mutationFrequencyMin(),model.mutationFrequencyMax(),.05,v->mutationFrequency=v,true));
             button(right,90,col,toggle("Multiple mutations",multiple),b->{multiple=!multiple; rebuildWidgets();},"Caps all pools at one mutation when disabled.");
             addRenderableWidget(new ValueSlider(right,114,col,"Maximum per mob",maximum,model.maximumMutationsMin(),model.maximumMutationsMax(),1,v->maximum=(int)Math.round(v),false));
-            Button eventToggle=button(left,146,col,toggle("Pressure events",events),b->{events=!events; rebuildWidgets();},"Stops the active event when disabled."); eventToggle.active=model.editable()&&model.eventsAvailable();
-            ValueSlider frequency=addRenderableWidget(new ValueSlider(left,170,col,"Event frequency",eventFrequency,model.eventFrequencyMin(),model.eventFrequencyMax(),.05,v->eventFrequency=v,true)); frequency.active=model.editable()&&model.eventsAvailable();
-            button(right,146,col,toggle("Ascension offers",ascension),b->{ascension=!ascension; rebuildWidgets();},"Existing choices and rewards are preserved.");
-            button(right,170,col,"Rarity Appearances",b->minecraft.setScreen(new RarityAppearancesScreen(model)),
+            button(left, 114, col, AscensionThemePicker.label("global", theme), ignored ->
+                    minecraft.setScreen(new AscensionThemePicker(this, theme, AscensionThemeId.DEFAULT,
+                            model.rarities(), value -> theme = value, null)), AscensionThemePicker.label("global_hint"));
+            Button eventToggle=button(left,138,col,toggle("Pressure events",events),b->{events=!events; rebuildWidgets();},"Stops the active event when disabled."); eventToggle.active=model.editable()&&model.eventsAvailable();
+            ValueSlider frequency=addRenderableWidget(new ValueSlider(left,162,col,"Event frequency",eventFrequency,model.eventFrequencyMin(),model.eventFrequencyMax(),.05,v->eventFrequency=v,true)); frequency.active=model.editable()&&model.eventsAvailable();
+            button(right,138,col,toggle("Ascension offers",ascension),b->{ascension=!ascension; rebuildWidgets();},"Existing choices and rewards are preserved.");
+            button(right,162,col,"Rarity Appearances",b->minecraft.setScreen(new RarityAppearancesScreen(model)),
                     "Configure how generated mutations look at each resolved rarity.");
+            EditBox titleInput = addRenderableWidget(new EditBox(font, left + 84, 186, w - 84, 20, Component.literal("Journal title")));
+            titleInput.setMaxLength(WorldAwakenedEditorSettings.MAX_JOURNAL_TITLE);
+            titleInput.setHint(Component.translatable("worldawakened.journal.title").withStyle(ChatFormatting.GRAY));
+            titleInput.setValue(journalTitle);
+            titleInput.setResponder(value -> journalTitle = value);
+            titleInput.setTooltip(Tooltip.create(Component.literal("Shown to everyone at the top of the journal. Clear to restore the default.")));
+            titleInput.active = model.editable();
             Button apply=button(width/2-154,height-25,98,"Apply",b->apply(),null); apply.active=model.editable();
             button(width/2-50,height-25,100,"Reset Defaults",b->{load(WorldAwakenedEditorSettings.builtInDefaults()); rebuildWidgets();},"Changes the local draft; press Apply to save.");
             button(width/2+56,height-25,98,"Cancel",b->minecraft.setScreen(new DashboardScreen(model)),null);
         }
-        private void apply() { PacketDistributor.sendToServer(new WorldAwakenedApplyConfigPayload(model.settingsRevision(), new WorldAwakenedEditorSettings(defaults,difficulty,mutations,mutationFrequency,multiple,maximum,events,eventFrequency,ascension,progressionMode,maximumGeneratedNameDescriptors,maximumGeneratedAscensionNameDescriptors).toJson().toString())); }
+        private void apply() {
+            var settings = new WorldAwakenedEditorSettings(defaults, difficulty, mutations, mutationFrequency,
+                    multiple, maximum, events, eventFrequency, ascension, progressionMode,
+                    maximumGeneratedNameDescriptors, maximumGeneratedAscensionNameDescriptors, theme, journalTitle);
+            ClientPacketDistributor.sendToServer(new WorldAwakenedApplyConfigPayload(
+                    model.settingsRevision(), settings.toJson().toString()));
+        }
         @Override public void onClose() { minecraft.setScreen(new DashboardScreen(model)); }
-        @Override public void render(GuiGraphics graphics,int mx,int my,float tick) { renderBackground(graphics,mx,my,tick); header(graphics,"Global Settings","Profile Editor > Global Settings"); drawMarqueeLeft(graphics,font,Component.literal("Runtime controls"),panelLeft(),30,panelWidth(),0xAAAAAA); renderWidgets(graphics,mx,my,tick); }
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics,int mx,int my,float tick) { header(graphics,"Global Settings","Profile Editor > Global Settings"); drawMarqueeLeft(graphics,font,Component.literal("Runtime controls"),panelLeft(),30,panelWidth(),0xFFAAAAAA);
+            graphics.text(font, "Journal title", (width - Math.min(520, width - 20)) / 2, 192, 0xFFFFFFFF);
+            renderWidgets(graphics,mx,my,tick);
+        }
     }
 
     /** Global, datapack-shaped authoring view for generated-mutation rarity appearances. */
@@ -6261,12 +6808,12 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                         "Edit this rarity's generated-mob name, label, glow, and particle appearance.");
                 y+=24;
             }
-            button(left,height-25,150,"Reset to Defaults", ignored->{JsonObject root=authoringRoot(model);root.add("rarities",new JsonArray());PacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(),root.toString()));},
+            button(left,height-25,150,"Reset to Defaults", ignored->{JsonObject root=authoringRoot(model);root.add("rarities",new JsonArray());ClientPacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(),root.toString()));},
                     "Remove all world-authored rarity appearance overrides.");
             button(width-150,height-25,100,"Cancel",ignored->minecraft.setScreen(new GlobalSettingsScreen(model)),null);
         }
         @Override public void onClose(){minecraft.setScreen(new GlobalSettingsScreen(model));}
-        @Override public void render(GuiGraphics graphics,int mx,int my,float tick){renderBackground(graphics,mx,my,tick);header(graphics,"Rarity Appearances","Global Settings > Rarity Appearances");graphics.drawString(font,"RARITY TIERS",(width-Math.min(700,width-40))/2,38,0xFFFFCC00);renderWidgets(graphics,mx,my,tick);}
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics,int mx,int my,float tick){ header(graphics,"Rarity Appearances","Global Settings > Rarity Appearances");graphics.text(font,"RARITY TIERS",(width-Math.min(700,width-40))/2,38,0xFFFFCC00);renderWidgets(graphics,mx,my,tick);}
     }
 
     private static final class RarityAppearanceEditScreen extends EditorScreen {
@@ -6299,7 +6846,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             value=label.getValue().trim();if(value.isBlank())appearance.remove("label");else appearance.addProperty("label",value);
             writeGlow(appearance);writeEffectParticles(appearance);writeAmbientParticles(appearance);
             if(appearance.isEmpty())rarity.remove("appearance");else rarity.add("appearance",appearance);
-            JsonArray authored=model.authoredRarities().deepCopy();authored=replaceById(authored,rarity);JsonObject root=authoringRoot(model);root.add("rarities",authored);PacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(),root.toString()));
+            JsonArray authored=model.authoredRarities().deepCopy();authored=replaceById(authored,rarity);JsonObject root=authoringRoot(model);root.add("rarities",authored);ClientPacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(),root.toString()));
         }
         private void writeGlow(JsonObject appearance){if(!glow){appearance.remove("glow_style");return;}JsonObject value=new JsonObject();value.addProperty("color",glowColour.getValue().trim());number(value,"brightness",glowBrightness);appearance.add("glow_style",value);}
         private void writeEffectParticles(JsonObject appearance){if(!effectParticles){appearance.remove("effect_particles");return;}JsonObject value=new JsonObject();value.addProperty("effect_type",effectType.getValue().trim());integer(value,"count",effectCount);integer(value,"interval_ticks",effectInterval);appearance.add("effect_particles",value);}
@@ -6308,7 +6855,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         private static void integer(JsonObject value,String key,EditBox input){try{value.addProperty(key,Integer.parseInt(input.getValue().trim()));}catch(NumberFormatException ignored){value.addProperty(key,input.getValue().trim());}}
         private static JsonObject object(JsonObject parent,String key){return parent.has(key)&&parent.get(key).isJsonObject()?parent.getAsJsonObject(key):new JsonObject();}
         @Override public void onClose(){minecraft.setScreen(new RarityAppearancesScreen(model));}
-        @Override public void render(GuiGraphics graphics,int mx,int my,float tick){renderBackground(graphics,mx,my,tick);header(graphics,"Edit Rarity Appearance","Global Settings > Rarity Appearances");graphics.drawString(font,"APPEARANCE",(width-Math.min(680,width-40))/2,48,0xFFFFCC00);graphics.drawString(font,"Name colour (#RRGGBB)",(width-Math.min(680,width-40))/2,58,0xFFE0E0E0);graphics.drawString(font,"Optional rarity label",(width-Math.min(680,width-40))/2,84,0xFFE0E0E0);renderWidgets(graphics,mx,my,tick);}
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics,int mx,int my,float tick){ header(graphics,"Edit Rarity Appearance","Global Settings > Rarity Appearances");graphics.text(font,"APPEARANCE",(width-Math.min(680,width-40))/2,48,0xFFFFCC00);graphics.text(font,"Name colour (#RRGGBB)",(width-Math.min(680,width-40))/2,58,0xFFE0E0E0);graphics.text(font,"Optional rarity label",(width-Math.min(680,width-40))/2,84,0xFFE0E0E0);renderWidgets(graphics,mx,my,tick);}
     }
 
     private static final class ValueSlider extends AbstractSliderButton {
@@ -6318,10 +6865,10 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         }
         @Override protected void updateMessage() { double current=current(); String value=step>=1?Integer.toString((int)Math.round(current)):multiplier?String.format(Locale.ROOT,"%.2fx",current):String.format(Locale.ROOT,"%.0f%%",current*100); setMessage(Component.literal(label+": "+value)); }
         @Override protected void applyValue() { consumer.accept(step>=1?Math.round(current()):current()); }
-        @Override public void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        @Override public void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
             Component message = getMessage();
             setMessage(Component.empty());
-            super.renderWidget(graphics, mouseX, mouseY, partialTick);
+            super.extractWidgetRenderState(graphics, mouseX, mouseY, partialTick);
             setMessage(message);
             drawMarquee(graphics, Minecraft.getInstance().font, message, getX() + 4,
                     getY() + (getHeight() - 8) / 2, getWidth() - 8, getFGColor());
@@ -6337,7 +6884,10 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         }
 
         @Override
-        public void renderString(GuiGraphics graphics, Font font, int color) {
+        protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+            extractDefaultSprite(graphics);
+            Font font = Minecraft.getInstance().font;
+            int color = getFGColor();
             drawMarquee(graphics, font, getMessage(), getX() + 4, getY() + (getHeight() - 8) / 2,
                     getWidth() - 8, color);
         }
@@ -6353,7 +6903,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             this.total = Math.max(1, total); this.visible = Math.max(1, visible);
             this.offset = listOffset(offset, total, visible); this.consumer = consumer;
         }
-        @Override protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        @Override protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
             graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), 0x70000000);
             int thumbH = Math.max(12, getHeight() * visible / total);
             int travel = Math.max(1, getHeight() - thumbH);
@@ -6362,20 +6912,23 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             graphics.fill(getX() + 1, thumbY, getX() + getWidth() - 1, thumbY + thumbH,
                     isHoveredOrFocused() ? 0xFFD0D0D0 : 0xFF9A9A9A);
         }
-        @Override public void onClick(double mouseX, double mouseY) { update(mouseY); }
-        @Override protected void onDrag(double mouseX, double mouseY, double dragX, double dragY) { update(mouseY); }
+        @Override public void onClick(MouseButtonEvent event, boolean doubleClick) { update(event.y()); }
+        @Override protected void onDrag(MouseButtonEvent event, double dragX, double dragY) { update(event.y()); }
         private void update(double mouseY) {
             int thumbH = Math.max(12, getHeight() * visible / total);
             double fraction = Math.max(0.0D, Math.min(1.0D,
                     (mouseY - getY() - thumbH / 2.0D) / Math.max(1.0D, getHeight() - thumbH)));
-            int next = (int)Math.round(fraction * Math.max(0, total - visible));
+            setOffset((int)Math.round(fraction * Math.max(0, total - visible)));
+        }
+        private void setOffset(int requested) {
+            int next = listOffset(requested, total, visible);
             if (next != offset) { offset = next; consumer.accept(next); }
         }
         @Override protected void updateWidgetNarration(NarrationElementOutput output) { defaultButtonNarrationText(output); }
     }
 
     private static void drawMarquee(
-            GuiGraphics graphics,
+            GuiGraphicsExtractor graphics,
             Font font,
             Component text,
             int x,
@@ -6386,7 +6939,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
     }
 
     private static void drawMarqueeLeft(
-            GuiGraphics graphics,
+            GuiGraphicsExtractor graphics,
             Font font,
             Component text,
             int x,
@@ -6397,7 +6950,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
     }
 
     private static void drawScaledMarqueeLeft(
-            GuiGraphics graphics,
+            GuiGraphicsExtractor graphics,
             Font font,
             Component text,
             int x,
@@ -6421,15 +6974,15 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             graphics.enableScissor(x, y - 1, x + availableWidth,
                     y + Math.round(font.lineHeight * scale) + 1);
         }
-        graphics.pose().pushPose();
-        graphics.pose().scale(scale, scale, 1.0F);
-        graphics.drawString(font, text, (int)Math.round((x - offset) / scale), Math.round(y / scale), color, true);
-        graphics.pose().popPose();
+        graphics.pose().pushMatrix();
+        graphics.pose().scale(scale, scale);
+        graphics.text(font, text, (int)Math.round((x - offset) / scale), Math.round(y / scale), color, true);
+        graphics.pose().popMatrix();
         if (overflow > 0) graphics.disableScissor();
     }
 
     private static void drawMarquee(
-            GuiGraphics graphics,
+            GuiGraphicsExtractor graphics,
             Font font,
             Component text,
             int x,
@@ -6440,7 +6993,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         int textWidth = font.width(text);
         if (textWidth <= availableWidth) {
             int drawX = centerWhenFits ? x + Math.max(0, (availableWidth - textWidth) / 2) : x;
-            graphics.drawString(font, text, drawX, y, color, true);
+            graphics.text(font, text, drawX, y, color, true);
             return;
         }
         int overflow = textWidth - availableWidth;
@@ -6461,7 +7014,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             offset = overflow;
         }
         graphics.enableScissor(x, y - 1, x + availableWidth, y + font.lineHeight + 1);
-        graphics.drawString(font, text, (int) Math.round(x - offset), y, color, true);
+        graphics.text(font, text, (int) Math.round(x - offset), y, color, true);
         graphics.disableScissor();
     }
 
@@ -6666,7 +7219,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         root.add("mob_mutators", model.authoredMutators().deepCopy());
         root.add("loot_profiles", model.authoredLootProfiles().deepCopy());
         reopenAscension = true;
-        PacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(), root.toString()));
+        ClientPacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(), root.toString()));
     }
     private static String readableMode(String value){return "per_player".equals(value) ? "Per Player" : "Per Server";}
     private static void sendAuthoring(ClientModel model, JsonArray stages, JsonArray triggers,
@@ -6679,7 +7232,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         root.add("mob_mutators", model.authoredMutators().deepCopy());
         root.add("loot_profiles", model.authoredLootProfiles().deepCopy());
         reopenProgression = true;
-        PacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(), root.toString()));
+        ClientPacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(), root.toString()));
     }
 
     private static WorldAwakenedPhaseMutationIndex.Index phaseIndex(ClientModel model) {
@@ -6705,7 +7258,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         root.add("mob_mutators", model.authoredMutators().deepCopy());
         root.add("loot_profiles", model.authoredLootProfiles().deepCopy());
         if (reopenPool != null) reopenPoolAfterAuthoring = reopenPool; else reopenTracks = true;
-        PacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(), root.toString()));
+        ClientPacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(), root.toString()));
     }
 
     private static List<JsonObject> trackObjects(ClientModel model) {
@@ -6855,7 +7408,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         root.add("mob_mutators", mutators.deepCopy());
         root.add("loot_profiles", model.authoredLootProfiles().deepCopy());
         reopenPoolAfterAuthoring = reopenPool;
-        PacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(), root.toString()));
+        ClientPacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(), root.toString()));
     }
 
     private static void sendPoolAndMutatorAuthoring(ClientModel model, JsonArray pools, JsonArray mutators, String reopenPool) {
@@ -6865,7 +7418,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         root.add("ascension_rewards", model.authoredRewards().deepCopy()); root.add("mob_mutators", mutators.deepCopy());
         root.add("loot_profiles", model.authoredLootProfiles().deepCopy());
         reopenPoolAfterAuthoring = reopenPool;
-        PacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(), root.toString()));
+        ClientPacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(), root.toString()));
     }
 
     private static void sendPoolGenerationAuthoring(ClientModel model, JsonArray pools, JsonArray mutators,
@@ -6875,7 +7428,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         root.add("configured_effects", configuredEffects.deepCopy());
         root.add("effect_generation_pools", effectGenerationPools.deepCopy());
         reopenPoolAfterAuthoring = reopenPool;
-        PacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(), root.toString()));
+        ClientPacketDistributor.sendToServer(new WorldAwakenedApplyAuthoringPayload(model.profileRevision(), root.toString()));
     }
 
     private static MutatorModel mutatorModel(JsonObject definition, boolean authored) {
@@ -6967,17 +7520,9 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         default -> "VISUALS";
     }; }
 
-    /** Components may have a valid datapack schema before they have a safe runtime handler. */
     private static boolean isLiveMutatorComponent(String type) {
-        return switch (type) {
-            case "max_health_bonus", "max_health_multiplier", "attack_damage_bonus", "attack_damage_multiplier",
-                    "armor_bonus", "armor_multiplier", "armor_toughness_bonus", "movement_speed_bonus",
-                    "movement_speed_multiplier", "follow_range_bonus", "target_range_bonus",
-                    "knockback_resistance_bonus", "pursuit_speed_boost", "temporary_shield", "equip_item",
-                    "on_hit_effect", "life_steal", "death_explosion", "glow_style", "effect_particles",
-                    "ambient_particles" -> true;
-            default -> false;
-        };
+        return net.sprocketgames.worldawakened.mutator.component.WorldAwakenedMutationComponentRegistry
+                .hasLiveRuntimeHandler(Identifier.fromNamespaceAndPath("worldawakened", type));
     }
 
     private static String directParameter(String type) {
@@ -7003,11 +7548,11 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             case "knockback_resistance_bonus" -> "Adds raw knockback resistance. 1.0 means complete resistance.";
             case "pursuit_speed_boost" -> "Adds raw movement-speed attribute units; this is not a percentage. 0.018 means a zombie with 0.23 base speed becomes about 0.248 (roughly 8% faster).";
             case "temporary_shield" -> "Adds this many absorption-health points. 2 points = one absorption heart.";
-            case "debuff_resistance" -> "Numeric debuff-resistance value. This component is not available in live gameplay yet.";
-            case "projectile_resistance" -> "Numeric projectile-resistance value. This component is not available in live gameplay yet.";
-            case "burst_movement" -> "Numeric burst-movement value. This component is not available in live gameplay yet.";
-            case "damage_aura" -> "Raw damage dealt by the aura. This component is not available in live gameplay yet.";
-            case "retaliation_thorns" -> "Raw damage returned to an attacker. This component is not available in live gameplay yet.";
+            case "debuff_resistance" -> "Chance to reject a harmful effect, up to 1.";
+            case "projectile_resistance" -> "Fraction of projectile damage prevented, up to 1.";
+            case "burst_movement" -> "Horizontal impulse toward a visible target, up to 2.";
+            case "damage_aura" -> "Damage to nearby visible players every two seconds, up to 20.";
+            case "retaliation_thorns" -> "Damage returned after a melee hit, up to 20.";
             case "life_steal" -> "Fraction of post-mitigation damage healed. 0.25 heals 25% of damage dealt. Valid range: greater than 0 to 1.";
             case "death_explosion" -> "Explosion power, not a percentage. Valid range: greater than 0 to 8; block damage remains disabled.";
             case "max_health_multiplier", "attack_damage_multiplier", "armor_multiplier", "movement_speed_multiplier" -> "Multiplier of the original attribute. 1.0 is unchanged; 1.08 means 8% more. Must be greater than 0.";
@@ -7027,16 +7572,16 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             return "Chance that this equipped item drops when the mob dies. 0 = never, 0.5 = 50%, 1 = always.";
         }
         return switch (parameter.key()) {
-            case "damage_type" -> "Enter a damage-type ID, for example minecraft:generic. This component is not available in live gameplay yet.";
+            case "damage_type" -> "Damage ID or tag, for example minecraft:cactus or #minecraft:is_fire.";
             case "entity_tag" -> "Optional entity tag ID, for example minecraft:undead. Leave blank to use the chosen entity instead.";
             case "effect", "effect_type" -> "Choose the status effect. Effect particles use its colour only; they do not apply the effect.";
             case "particle" -> "Choose the particle to emit. Only particle types supported by the live visual emitter are listed.";
-            case "entity" -> "Choose the entity type to summon or spawn. This component is not available in live gameplay yet.";
+            case "entity" -> "Choose a summonable mob. A tag can supply alternatives.";
             case "duration_ticks" -> "Duration in game ticks. 20 ticks = one second. Valid range: 1 to 12,000.";
             case "amplifier" -> "Potion amplifier: 0 is level I, 1 is level II. Valid range: 0 to 255.";
             case "chance" -> "Chance per eligible hit. 0 = never, 0.5 = 50%, 1 = always.";
-            case "seconds" -> "Seconds between summon attempts. Must be greater than 0. This component is not available in live gameplay yet.";
-            case "max" -> "Maximum simultaneous summoned reinforcements. Enter a whole number of at least 1. This component is not available in live gameplay yet.";
+            case "seconds" -> "Seconds between summon attempts, from 1 to 3600.";
+            case "max" -> "Lifetime number of reinforcements from this mob, from 1 to 16.";
             case "color" -> type.equals("effect_particles")
                     ? "Optional #RRGGBB particle-colour override. Leave blank to use the selected effect's normal colour."
                     : type.equals("ambient_particles")
@@ -7093,7 +7638,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     .filter(entry -> (entry.label() + " " + entry.id()).toLowerCase(Locale.ROOT).contains(needle))
                     .toList();
         }
-        List<ResourceLocation> ids = switch (kind) {
+        List<Identifier> ids = switch (kind) {
             case MOB_EFFECT -> new ArrayList<>(BuiltInRegistries.MOB_EFFECT.keySet());
             case ITEM -> BuiltInRegistries.ITEM.keySet().stream()
                     .filter(id -> itemFitsEquipmentSlot(id, equipmentSlot))
@@ -7102,13 +7647,13 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             case PARTICLE -> BuiltInRegistries.PARTICLE_TYPE.keySet().stream()
                     .filter(id -> {
                         ParticleType<?> type = BuiltInRegistries.PARTICLE_TYPE.getOptional(id).orElse(null);
-                        return type instanceof SimpleParticleType || id.equals(ResourceLocation.withDefaultNamespace("dust"));
+                        return type instanceof SimpleParticleType || id.equals(Identifier.withDefaultNamespace("dust"));
                     }).collect(java.util.stream.Collectors.toCollection(ArrayList::new));
             default -> List.of();
         };
         String needle = query == null ? "" : query.toLowerCase(Locale.ROOT);
-        return ids.stream().sorted(Comparator.comparing(ResourceLocation::toString))
-                .map(ResourceLocation::toString)
+        return ids.stream().sorted(Comparator.comparing(Identifier::toString))
+                .map(Identifier::toString)
                 .filter(id -> (readableId(id) + " " + id).toLowerCase(Locale.ROOT).contains(needle))
                 .map(id -> new RegistryPickerEntry(readableId(id), id)).toList();
     }
@@ -7116,9 +7661,9 @@ public final class WorldAwakenedClientConfigPayloadHandler {
     /**
      * Mirrors the equipment component used by the runtime's automatic-slot resolver.  A held item
      * may be anything, while armour/body selections are restricted to items whose vanilla
-     * {@link Equipable} data declares that exact slot.
+     * {@link Equippable} data declares that exact slot.
      */
-    private static boolean itemFitsEquipmentSlot(ResourceLocation id, String requestedSlot) {
+    private static boolean itemFitsEquipmentSlot(Identifier id, String requestedSlot) {
         String slot = requestedSlot == null ? "auto" : requestedSlot.toLowerCase(Locale.ROOT);
         if (slot.equals("auto") || slot.equals("mainhand") || slot.equals("main_hand")
                 || slot.equals("offhand") || slot.equals("off_hand")) {
@@ -7126,14 +7671,14 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         }
         Item item = BuiltInRegistries.ITEM.getOptional(id).orElse(null);
         if (item == null) return false;
-        Equipable equipable = Equipable.get(new ItemStack(item));
-        if (equipable == null) return false;
+        Equippable equippable = item.components().get(DataComponents.EQUIPPABLE);
+        if (equippable == null) return false;
         return switch (slot) {
-            case "head", "helmet" -> equipable.getEquipmentSlot() == EquipmentSlot.HEAD;
-            case "chest", "chestplate" -> equipable.getEquipmentSlot() == EquipmentSlot.CHEST;
-            case "legs", "leggings" -> equipable.getEquipmentSlot() == EquipmentSlot.LEGS;
-            case "feet", "boots" -> equipable.getEquipmentSlot() == EquipmentSlot.FEET;
-            case "body" -> equipable.getEquipmentSlot() == EquipmentSlot.BODY;
+            case "head", "helmet" -> equippable.slot() == EquipmentSlot.HEAD;
+            case "chest", "chestplate" -> equippable.slot() == EquipmentSlot.CHEST;
+            case "legs", "leggings" -> equippable.slot() == EquipmentSlot.LEGS;
+            case "feet", "boots" -> equippable.slot() == EquipmentSlot.FEET;
+            case "body" -> equippable.slot() == EquipmentSlot.BODY;
             default -> false;
         };
     }
@@ -7148,7 +7693,8 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     ParameterKind.NUMBER));
         }
         return switch (type) {
-            case "damage_type_resistance" -> List.of(new MutatorParameter("Damage type", "damage_type", "minecraft:generic", ParameterKind.TEXT));
+            case "projectile_modifier" -> List.of(new MutatorParameter("Damage bonus", "amount", "0.25", ParameterKind.NUMBER));
+            case "damage_type_resistance" -> List.of(new MutatorParameter("Damage type", "damage_type", "minecraft:generic", ParameterKind.TEXT), new MutatorParameter("Resistance", "amount", "0.25", ParameterKind.NUMBER));
             case "equip_item" -> List.of(new MutatorParameter("Item", "item", "minecraft:iron_sword", ParameterKind.ITEM), new MutatorParameter("Slot", "slot", "auto", ParameterKind.EQUIPMENT_SLOT), new MutatorParameter("Drop chance", "drop_chance", "0", ParameterKind.NUMBER));
             case "on_hit_effect" -> List.of(new MutatorParameter("Effect", "effect", "minecraft:poison", ParameterKind.MOB_EFFECT), new MutatorParameter("Duration (ticks)", "duration_ticks", "100", ParameterKind.NUMBER), new MutatorParameter("Amplifier", "amplifier", "0", ParameterKind.NUMBER), new MutatorParameter("Chance (0–1)", "chance", "1", ParameterKind.NUMBER));
             case "reinforcement_summon", "death_spawn" -> List.of(new MutatorParameter("Entity", "entity", "minecraft:zombie", ParameterKind.ENTITY), new MutatorParameter("Entity tag (optional)", "entity_tag", "", ParameterKind.TEXT));
@@ -7183,7 +7729,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         case "summon_cooldown", "summon_cap" -> "Limits how often or how many reinforcements can be summoned.";
         case "death_spawn" -> "Spawns a chosen entity when this mob dies.";
         case "projectile_resistance" -> "Reduces projectile damage.";
-        case "projectile_modifier" -> "Modifies projectile behaviour.";
+        case "projectile_modifier" -> "Adds a fraction of projectile damage, up to +200%.";
         case "fire_package", "frost_package", "lightning_package", "poison_package" -> "Applies an elemental combat package.";
         case "burst_movement" -> "Gives the mob sudden movement bursts.";
         case "damage_aura" -> "Damages nearby targets.";
@@ -7222,7 +7768,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         return 1.0D;
     }
 
-    private static void sectionOutline(GuiGraphics graphics, int x, int y, int width, int height) {
+    private static void sectionOutline(GuiGraphicsExtractor graphics, int x, int y, int width, int height) {
         graphics.fill(x, y, x + width, y + 1, 0xFF666666);
         graphics.fill(x, y + height - 1, x + width, y + height, 0xFF383838);
         graphics.fill(x, y, x + 1, y + height, 0xFF666666);

@@ -1,11 +1,11 @@
 package net.sprocketgames.worldawakened.data.definition;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 public interface WorldAwakenedDataDefinition {
     int schemaVersion();
 
-    ResourceLocation id();
+    Identifier id();
 
     boolean enabled();
 }

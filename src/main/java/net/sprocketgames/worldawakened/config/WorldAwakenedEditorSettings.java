@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.google.gson.JsonObject;
+import net.sprocketgames.worldawakened.ascension.AscensionThemeId;
 import net.sprocketgames.worldawakened.progression.WorldAwakenedProgressionMode;
 
 public record WorldAwakenedEditorSettings(
@@ -18,7 +19,16 @@ public record WorldAwakenedEditorSettings(
         boolean ascensionEnabled,
         WorldAwakenedProgressionMode progressionMode,
         int maximumGeneratedNameDescriptors,
-        int maximumGeneratedAscensionNameDescriptors) {
+        int maximumGeneratedAscensionNameDescriptors,
+        String ascensionTheme,
+        String journalTitle) {
+    public static final int MAX_JOURNAL_TITLE = 64;
+
+    public static boolean validJournalTitle(String title) {
+        return title.length() <= MAX_JOURNAL_TITLE && title.codePoints().noneMatch(c ->
+                Character.isISOControl(c) || c == '\u00a7' || c == '\u2028' || c == '\u2029');
+    }
+
     public static final double MIN_DIFFICULTY_INTENSITY = 0.01D;
     public static final double MAX_DIFFICULTY_INTENSITY = 10.0D;
     public static final double MIN_MUTATION_FREQUENCY = 0.0D;
@@ -33,6 +43,7 @@ public record WorldAwakenedEditorSettings(
     public static final double MAX_EVENT_FREQUENCY = 4.0D;
 
     public WorldAwakenedEditorSettings {
+        journalTitle = journalTitle.strip();
         progressionMode = progressionMode == null ? WorldAwakenedProgressionMode.PER_PLAYER : progressionMode;
     }
 
@@ -80,6 +91,17 @@ public record WorldAwakenedEditorSettings(
                 ascensionEnabled, progressionMode, maximumGeneratedNameDescriptors, 3);
     }
 
+    public WorldAwakenedEditorSettings(boolean defaultGameplayEnabled, double difficultyIntensity, boolean mutationsEnabled,
+            double mutationFrequencyMultiplier, boolean allowMultipleMutations, int maximumMutationsPerMob,
+            boolean pressureEventsEnabled, double eventFrequencyMultiplier, boolean ascensionEnabled,
+            WorldAwakenedProgressionMode progressionMode, int maximumGeneratedNameDescriptors,
+            int maximumGeneratedAscensionNameDescriptors) {
+        this(defaultGameplayEnabled, difficultyIntensity, mutationsEnabled, mutationFrequencyMultiplier,
+                allowMultipleMutations, maximumMutationsPerMob, pressureEventsEnabled, eventFrequencyMultiplier,
+                ascensionEnabled, progressionMode, maximumGeneratedNameDescriptors, maximumGeneratedAscensionNameDescriptors,
+                AscensionThemeId.DEFAULT, "");
+    }
+
     public static WorldAwakenedEditorSettings fromCommonConfig(double persistedDifficultyIntensity) {
         return new WorldAwakenedEditorSettings(
                 WorldAwakenedCommonConfig.ENABLE_BUILT_IN_GAMEPLAY.get(),
@@ -94,11 +116,19 @@ public record WorldAwakenedEditorSettings(
                 WorldAwakenedProgressionMode.parse(WorldAwakenedCommonConfig.PROGRESSION_MODE.get())
                         .orElse(WorldAwakenedProgressionMode.PER_PLAYER),
                 3,
-                3);
+                3,
+                WorldAwakenedCommonConfig.ASCENSION_THEME.get(),
+                WorldAwakenedCommonConfig.JOURNAL_TITLE.get());
     }
 
     public List<String> validationErrors(double difficultyMinimum, double difficultyMaximum) {
         List<String> errors = new ArrayList<>();
+        if (!validJournalTitle(journalTitle)) {
+            errors.add("Journal title must be one line of plain text up to " + MAX_JOURNAL_TITLE + " characters.");
+        }
+        if (!AscensionThemeId.valid(ascensionTheme)) {
+            errors.add("Use a namespaced Ascension theme ID such as " + AscensionThemeId.DEFAULT + ".");
+        }
         if (!Double.isFinite(difficultyIntensity)
                 || difficultyIntensity < MIN_DIFFICULTY_INTENSITY
                 || difficultyIntensity > MAX_DIFFICULTY_INTENSITY
@@ -146,6 +176,8 @@ public record WorldAwakenedEditorSettings(
         root.addProperty("pressure_events_enabled", pressureEventsEnabled);
         root.addProperty("event_frequency_multiplier", eventFrequencyMultiplier);
         root.addProperty("ascension_enabled", ascensionEnabled);
+        root.addProperty("ascension_theme", ascensionTheme);
+        root.addProperty("journal_title", journalTitle);
         root.addProperty("progression_mode", progressionMode.serializedName());
         root.addProperty("maximum_generated_name_descriptors", maximumGeneratedNameDescriptors);
         root.addProperty("maximum_generated_ascension_name_descriptors", maximumGeneratedAscensionNameDescriptors);
@@ -170,6 +202,8 @@ public record WorldAwakenedEditorSettings(
                 root.has("maximum_generated_name_descriptors")
                         ? root.get("maximum_generated_name_descriptors").getAsInt() : 3,
                 root.has("maximum_generated_ascension_name_descriptors")
-                        ? root.get("maximum_generated_ascension_name_descriptors").getAsInt() : 3);
+                        ? root.get("maximum_generated_ascension_name_descriptors").getAsInt() : 3,
+                root.has("ascension_theme") ? root.get("ascension_theme").getAsString() : AscensionThemeId.DEFAULT,
+                root.has("journal_title") ? root.get("journal_title").getAsString() : "");
     }
 }

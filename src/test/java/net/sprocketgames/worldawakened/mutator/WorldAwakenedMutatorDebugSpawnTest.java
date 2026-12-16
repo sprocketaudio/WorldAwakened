@@ -11,7 +11,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.DifficultyInstance;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.EntitySpawnReason;
 
 class WorldAwakenedMutatorDebugSpawnTest {
     @Test
@@ -27,6 +27,6 @@ class WorldAwakenedMutatorDebugSpawnTest {
 
         WorldAwakenedMutatorService.finalizeDebugSpawn(level, mob);
 
-        verify(mob).finalizeSpawn(level, difficulty, MobSpawnType.COMMAND, null);
+        verify(mob).finalizeSpawn(level, difficulty, EntitySpawnReason.COMMAND, null);
     }
 }

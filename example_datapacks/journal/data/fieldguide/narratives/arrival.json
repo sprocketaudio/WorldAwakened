@@ -1,0 +1,12 @@
+{
+  "id": "fieldguide:arrival",
+  "display_name": "The crossing",
+  "pages": [
+    {
+      "title": "The crossing",
+      "lines": [
+        "The last ferry left at dusk."
+      ]
+    }
+  ]
+}

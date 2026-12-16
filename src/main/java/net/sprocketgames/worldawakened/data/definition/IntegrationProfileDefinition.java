@@ -7,21 +7,21 @@ import com.google.gson.JsonElement;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.codec.WorldAwakenedJsonCodecs;
 
 public record IntegrationProfileDefinition(
         int schemaVersion,
-        Optional<ResourceLocation> configuredId,
+        Optional<Identifier> configuredId,
         String modId,
         Optional<String> displayName,
         boolean enabledByDefault,
         String configKey,
         List<JsonElement> stageHooks,
-        List<ResourceLocation> triggerHooks,
+        List<Identifier> triggerHooks,
         List<String> entityTags,
         List<String> bossTags,
-        List<ResourceLocation> lootTargets,
+        List<Identifier> lootTargets,
         List<JsonElement> specialConditions,
         Optional<String> notes) implements WorldAwakenedDataDefinition {
     public static final Codec<IntegrationProfileDefinition> CODEC = RecordCodecBuilder.create(instance -> instance.group(
@@ -44,12 +44,12 @@ public record IntegrationProfileDefinition(
             .apply(instance, IntegrationProfileDefinition::new));
 
     @Override
-    public ResourceLocation id() {
+    public Identifier id() {
         if (configuredId.isPresent()) {
             return configuredId.get();
         }
         String sanitized = modId.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9_\\-.]", "_");
-        return ResourceLocation.fromNamespaceAndPath("worldawakened", "integration/" + sanitized);
+        return Identifier.fromNamespaceAndPath("worldawakened", "integration/" + sanitized);
     }
 
     @Override

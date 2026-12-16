@@ -8,7 +8,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
+import net.sprocketgames.worldawakened.ascension.WorldAwakenedAscensionRewardEffects;
 import net.sprocketgames.worldawakened.data.definition.AscensionComponentDefinition;
 import net.sprocketgames.worldawakened.data.definition.AscensionComponentSuppressionPolicy;
 
@@ -23,8 +24,8 @@ public final class WorldAwakenedAscensionComponentValidation {
             return new Result(List.copyOf(issues), List.of());
         }
 
-        LinkedHashSet<ResourceLocation> activeTypeIds = new LinkedHashSet<>();
-        Map<ResourceLocation, Integer> activeCounts = new LinkedHashMap<>();
+        LinkedHashSet<Identifier> activeTypeIds = new LinkedHashSet<>();
+        Map<Identifier, Integer> activeCounts = new LinkedHashMap<>();
         Map<Integer, WorldAwakenedAscensionComponentType> activeTypesByIndex = new LinkedHashMap<>();
         Map<String, AscensionComponentSuppressionPolicy> suppressionPolicyByGroup = new LinkedHashMap<>();
         Map<String, Integer> firstGroupIndex = new LinkedHashMap<>();
@@ -52,6 +53,11 @@ public final class WorldAwakenedAscensionComponentValidation {
                 continue;
             }
 
+            if (!WorldAwakenedAscensionRewardEffects.hasLiveRuntimeHandler(component.type())) {
+                issues.add(new Issue(IssueKind.NO_RUNTIME_RESULT,
+                        "components[" + index + "] no live handler for " + component.type()));
+                continue;
+            }
             int componentIndex = index;
             Optional<String> parameterError = resolvedType.parameterValidator().validate(component.parameters());
             parameterError.ifPresent(error -> issues.add(new Issue(
@@ -67,7 +73,7 @@ public final class WorldAwakenedAscensionComponentValidation {
             issues.add(new Issue(IssueKind.NO_RUNTIME_RESULT, "all components are disabled or invalid"));
         }
 
-        for (Map.Entry<ResourceLocation, Integer> entry : activeCounts.entrySet()) {
+        for (Map.Entry<Identifier, Integer> entry : activeCounts.entrySet()) {
             if (entry.getValue() < 2) {
                 continue;
             }
@@ -86,8 +92,8 @@ public final class WorldAwakenedAscensionComponentValidation {
                 }
                 AscensionComponentDefinition leftComponent = components.get(left.getKey());
                 AscensionComponentDefinition rightComponent = components.get(right.getKey());
-                ResourceLocation leftType = left.getValue().id();
-                ResourceLocation rightType = right.getValue().id();
+                Identifier leftType = left.getValue().id();
+                Identifier rightType = right.getValue().id();
 
                 if (left.getValue().incompatibleWith().contains(rightType) || right.getValue().incompatibleWith().contains(leftType)) {
                     issues.add(new Issue(
@@ -192,6 +198,6 @@ public final class WorldAwakenedAscensionComponentValidation {
     public record Issue(IssueKind kind, String detail) {
     }
 
-    public record Result(List<Issue> issues, List<ResourceLocation> activeComponentTypes) {
+    public record Result(List<Issue> issues, List<Identifier> activeComponentTypes) {
     }
 }

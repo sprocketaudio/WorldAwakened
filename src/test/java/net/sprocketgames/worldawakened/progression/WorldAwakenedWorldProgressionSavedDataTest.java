@@ -1,15 +1,21 @@
 package net.sprocketgames.worldawakened.progression;
 
+import static net.sprocketgames.worldawakened.SavedDataTestSupport.roundTrip;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.util.Set;
+
 import org.junit.jupiter.api.Test;
 
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.nbt.IntTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 
 class WorldAwakenedWorldProgressionSavedDataTest {
@@ -26,10 +32,22 @@ class WorldAwakenedWorldProgressionSavedDataTest {
     }
 
     @Test
+    void ignoresNonStringAndEmptyStageIdsInMixedNbtLists() {
+        ListTag entries = new ListTag();
+        entries.add(StringTag.valueOf("testpack:baseline"));
+        entries.add(IntTag.valueOf(1));
+        entries.add(StringTag.valueOf(""));
+        CompoundTag tag = new CompoundTag();
+        tag.put("ids", entries);
+
+        assertEquals(Set.of(id("testpack:baseline")), WorldAwakenedProgressionNbt.readIdentifierSet(tag, "ids"));
+    }
+
+    @Test
     void roundTripsWorldProgressionState() {
         WorldAwakenedWorldProgressionSavedData data = new WorldAwakenedWorldProgressionSavedData();
-        ResourceLocation baseline = id("testpack:baseline");
-        ResourceLocation legacy = id("testpack:legacy_removed");
+        Identifier baseline = id("testpack:baseline");
+        Identifier legacy = id("testpack:legacy_removed");
 
         data.unlockedStages().add(baseline);
         data.unlockedStages().add(legacy);
@@ -43,6 +61,7 @@ class WorldAwakenedWorldProgressionSavedDataTest {
         data.consumedRules().add("testpack:night_pressure");
         data.invasionCooldownTrackers().put("raid_alpha", 9000L);
         data.setActiveInvasionProfileId("testpack:raid_alpha");
+        data.setActiveInvasionDimension("minecraft:the_nether");
         data.setActiveInvasionDisplayName("Raid Alpha");
         data.activeInvasionTags().add("night");
         data.activeInvasionTags().add("nether");
@@ -74,8 +93,7 @@ class WorldAwakenedWorldProgressionSavedDataTest {
         data.challengeWorldVoteYes().add("00000000-0000-0000-0000-000000000001");
         data.challengeWorldVoteNo().add("00000000-0000-0000-0000-000000000002");
 
-        CompoundTag encoded = data.toTag();
-        WorldAwakenedWorldProgressionSavedData decoded = WorldAwakenedWorldProgressionSavedData.fromTag(encoded);
+        WorldAwakenedWorldProgressionSavedData decoded = roundTrip(WorldAwakenedWorldProgressionSavedData.TYPE, data);
 
         assertTrue(decoded.unlockedStages().contains(baseline));
         assertTrue(decoded.unlockedStages().contains(legacy));
@@ -90,6 +108,7 @@ class WorldAwakenedWorldProgressionSavedDataTest {
         assertEquals(9000L, decoded.invasionCooldownTrackers().get("raid_alpha"));
         assertTrue(decoded.invasionActive());
         assertEquals("testpack:raid_alpha", decoded.activeInvasionProfileId());
+        assertEquals("minecraft:the_nether", decoded.activeInvasionDimension());
         assertEquals("Raid Alpha", decoded.activeInvasionDisplayName());
         assertTrue(decoded.activeInvasionTags().contains("night"));
         assertTrue(decoded.activeInvasionTags().contains("nether"));
@@ -122,9 +141,9 @@ class WorldAwakenedWorldProgressionSavedDataTest {
         assertTrue(decoded.challengeWorldVoteNo().contains("00000000-0000-0000-0000-000000000002"));
     }
 
-    private static ResourceLocation id(String id) {
+    private static Identifier id(String id) {
         String[] parts = id.split(":", 2);
-        return ResourceLocation.fromNamespaceAndPath(parts[0], parts[1]);
+        return Identifier.fromNamespaceAndPath(parts[0], parts[1]);
     }
 }
 

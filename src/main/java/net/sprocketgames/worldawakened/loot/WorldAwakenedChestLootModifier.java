@@ -16,8 +16,8 @@ public final class WorldAwakenedChestLootModifier extends LootModifier {
             codecStart(instance).apply(instance, WorldAwakenedChestLootModifier::new));
     private static final ThreadLocal<Boolean> APPLYING = ThreadLocal.withInitial(() -> false);
 
-    private WorldAwakenedChestLootModifier(LootItemCondition[] conditions) {
-        super(conditions);
+    private WorldAwakenedChestLootModifier(LootItemCondition[] conditions, int priority) {
+        super(conditions, priority);
     }
 
     @Override

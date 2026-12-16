@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 
 import com.google.gson.JsonParser;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 class WorldAwakenedRarityResolverTest {
     @Test
@@ -17,7 +17,7 @@ class WorldAwakenedRarityResolverTest {
         RarityDefinition common = tier("test:common", 0);
         RarityDefinition rare = tier("test:rare", 5);
         RarityDefinition epic = tier("test:epic", 8);
-        Map<ResourceLocation, RarityDefinition> tiers = Map.of(common.id(), common, rare.id(), rare, epic.id(), epic);
+        Map<Identifier, RarityDefinition> tiers = Map.of(common.id(), common, rare.id(), rare, epic.id(), epic);
 
         assertEquals(Optional.of(common.id()), WorldAwakenedRarityResolver.resolve(0, tiers));
         assertEquals(Optional.of(rare.id()), WorldAwakenedRarityResolver.resolve(5, tiers));
@@ -26,7 +26,7 @@ class WorldAwakenedRarityResolverTest {
     }
 
     private static RarityDefinition tier(String id, int threshold) {
-        return new RarityDefinition(1, ResourceLocation.parse(id), true,
+        return new RarityDefinition(1, Identifier.parse(id), true,
                 JsonParser.parseString("\"" + id + "\""), threshold);
     }
 }

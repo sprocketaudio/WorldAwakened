@@ -1,6 +1,8 @@
 package net.sprocketgames.worldawakened.data.codec;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -22,6 +24,11 @@ import com.google.gson.JsonParser;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.JsonOps;
 
+import net.minecraft.SharedConstants;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.metadata.pack.PackMetadataSection;
+import net.neoforged.neoforge.common.loot.IGlobalLootModifier;
+import net.sprocketgames.worldawakened.loot.WorldAwakenedChestLootModifier;
 import net.sprocketgames.worldawakened.data.definition.MobMutatorDefinition;
 import net.sprocketgames.worldawakened.data.definition.MutationPoolDefinition;
 import net.sprocketgames.worldawakened.data.definition.AscensionOfferDefinition;
@@ -94,6 +101,28 @@ class WorldAwakenedExampleDatapackShapeTest {
             "increment_counter",
             "send_warning_message",
             "grant_ascension_offer");
+
+    @Test
+    void externalPacksDeclareSupportForTheRunningGame() throws IOException {
+        var version = SharedConstants.getCurrentVersion().packVersion(PackType.SERVER_DATA);
+        for (String dir : List.of("dev_datapacks", "example_datapacks")) {
+            try (Stream<Path> packs = Files.list(PROJECT_ROOT.resolve(dir))) {
+                for (Path pack : packs.filter(Files::isDirectory).toList()) {
+                    var metadata = PackMetadataSection.SERVER_TYPE.codec()
+                            .parse(JsonOps.INSTANCE, parseRoot(pack.resolve("pack.mcmeta")).get("pack")).getOrThrow();
+                    assertTrue(metadata.supportedFormats().isValueInRange(version), pack::toString);
+                }
+            }
+        }
+    }
+
+    @Test
+    void chestLootModifierLoadsDirectlyWithoutTheRetiredIndex() throws IOException {
+        assertFalse(Files.exists(EMBEDDED_ROOT.resolveSibling("neoforge").resolve("loot_modifiers/global_loot_modifiers.json")));
+        JsonObject modifier = parseRoot(EMBEDDED_ROOT.resolve("loot_modifiers/profile_loot.json"));
+        assertInstanceOf(WorldAwakenedChestLootModifier.class,
+                IGlobalLootModifier.DIRECT_CODEC.parse(JsonOps.INSTANCE, modifier).getOrThrow());
+    }
 
     @Test
     void modJarEmbedsAConservativeStandardGameplayProfile() throws IOException {

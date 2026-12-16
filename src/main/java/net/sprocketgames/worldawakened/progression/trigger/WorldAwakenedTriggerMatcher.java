@@ -3,7 +3,7 @@ package net.sprocketgames.worldawakened.progression.trigger;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -12,7 +12,7 @@ import java.util.Set;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.definition.SourceScope;
 import net.sprocketgames.worldawakened.data.definition.TriggerRuleDefinition;
 import net.sprocketgames.worldawakened.progression.WorldAwakenedStageRegistry;
@@ -30,41 +30,102 @@ public final class WorldAwakenedTriggerMatcher {
             Collection<TriggerRuleDefinition> rules,
             WorldAwakenedStageRegistry stageRegistry,
             WorldAwakenedTriggerMatchContext context) {
-        List<TriggerRuleDefinition> candidates = rules.stream()
-                .filter(TriggerRuleDefinition::enabled)
-                .filter(rule -> context.targetedRuleId().map(id -> id.equals(rule.id())).orElse(true))
-                .filter(rule -> triggerTypeMatches(rule, context))
-                .sorted(PRIORITY_ORDER)
-                .toList();
+        return compile(rules).match(stageRegistry, context);
+    }
 
-        List<WorldAwakenedTriggerMatchResult.MatchedRule> matched = new ArrayList<>();
-        for (TriggerRuleDefinition candidate : candidates) {
-            SourceScope scope = normalizeScope(candidate.sourceScope());
-            if (scope == SourceScope.PLAYER && !context.hasPlayerContext()) {
-                continue;
-            }
-
-            Set<ResourceLocation> stageSnapshot = scope == SourceScope.PLAYER
-                    ? context.playerStageSnapshot()
-                    : context.worldStageSnapshot();
-            if (!conditionsMatch(candidate.conditions(), context, stageSnapshot, stageRegistry)) {
-                continue;
-            }
-
-            WorldAwakenedTriggerStateSnapshot triggerSnapshot = scope == SourceScope.PLAYER
-                    ? context.playerTriggerStateSnapshot()
-                    : context.worldTriggerStateSnapshot();
-            if (isCooldownActive(candidate, context.nowMillis(), triggerSnapshot)) {
-                continue;
-            }
-            if (candidate.oneShot() && triggerSnapshot.consumedOneShotRules().contains(candidate.id().toString())) {
-                continue;
-            }
-
-            matched.add(new WorldAwakenedTriggerMatchResult.MatchedRule(candidate, scope));
+    private record Filter(String kind, Identifier id, long day) {
+        boolean matches(WorldAwakenedTriggerMatchContext context, Set<Identifier> stages, WorldAwakenedStageRegistry registry) {
+            return switch (kind) {
+                case "world_day_gte" -> context.worldDay() >= day;
+                case "boss_killed" -> context.bossFlagMapMatch();
+                case "stage_unlocked" -> id != null && containsStage(stages, registry, id);
+                case "stage_locked" -> id != null && !containsStage(stages, registry, id);
+                case "current_dimension" -> id != null && id.equals(context.dimensionId());
+                case "advancement_completed" -> id != null && context.advancementId().filter(id::equals).isPresent();
+                case "entity_type" -> id != null && context.entityId().filter(id::equals).isPresent();
+                case "entity_tag" -> id != null && context.entityTags().contains(id);
+                case "manual_trigger" -> id != null && context.manualTriggerId().filter(id::equals).isPresent();
+                case "item_crafted", "block_placed", "block_broken" -> id != null && context.triggerType().getPath().equals(kind)
+                        && context.targetId().filter(id::equals).isPresent();
+                default -> false;
+            };
         }
+    }
 
-        return new WorldAwakenedTriggerMatchResult(candidates.size(), List.copyOf(matched));
+    private static Filter compileFilter(JsonElement condition) {
+        if (!condition.isJsonObject()) return new Filter("invalid", null, 0);
+        JsonObject node = condition.getAsJsonObject();
+        if (!isNodeEnabled(node)) return null;
+        JsonObject parameters = readParametersObject(node);
+        String kind = readType(node).map(id -> id.getPath().toLowerCase(Locale.ROOT)).orElse("invalid");
+        if ("world_day_gte".equals(kind)) {
+            return readLong(parameters, "value").map(value -> new Filter(kind, null, value))
+                    .orElseGet(() -> new Filter("invalid", null, 0));
+        }
+        Identifier id = switch (kind) {
+            case "stage_unlocked", "stage_locked" -> readIdentifier(parameters, "stage").orElse(null);
+            case "current_dimension" -> readIdentifier(parameters, "dimension").orElse(null);
+            case "advancement_completed" -> readIdentifier(parameters, "advancement").orElse(null);
+            case "entity_type" -> readIdentifier(parameters, "entity").orElse(null);
+            case "entity_tag" -> readTagSelector(parameters, "tag").orElse(null);
+            case "manual_trigger" -> readIdentifier(parameters, "trigger_id").orElse(null);
+            case "item_crafted" -> readIdentifier(parameters, "item").orElse(null);
+            case "block_placed", "block_broken" -> readIdentifier(parameters, "block").orElse(null);
+            default -> null;
+        };
+        return new Filter(kind, id, 0);
+    }
+
+    private record Candidate(TriggerRuleDefinition rule, SourceScope scope, List<Filter> filters, long cooldown) {
+        boolean matchesTarget(WorldAwakenedTriggerMatchContext context) {
+            if (context.targetedRuleId().isPresent() && !context.targetedRuleId().get().equals(rule.id())) return false;
+            if (!WorldAwakenedTriggerTypes.BOSS_KILLED.equals(rule.triggerType())) return true;
+            boolean explicit = false;
+            for (Filter filter : filters) {
+                if (filter.kind().equals("entity_type") || filter.kind().equals("entity_tag")) {
+                    explicit = true;
+                    if (filter.matches(context, Set.of(), null)) return true;
+                }
+            }
+            return !explicit && context.bossFlagMapMatch();
+        }
+    }
+
+    static Index compile(Collection<TriggerRuleDefinition> definitions) {
+        Map<Identifier, List<Candidate>> types = new java.util.HashMap<>();
+        definitions.stream().filter(TriggerRuleDefinition::enabled).sorted(PRIORITY_ORDER).forEach(rule -> {
+            List<Filter> filters = rule.conditions().stream().map(WorldAwakenedTriggerMatcher::compileFilter)
+                    .filter(java.util.Objects::nonNull).toList();
+            types.computeIfAbsent(rule.triggerType(), ignored -> new ArrayList<>()).add(
+                    new Candidate(rule, normalizeScope(rule.sourceScope()), filters, cooldownDurationMillis(rule)));
+        });
+        types.replaceAll((id, rules) -> List.copyOf(rules));
+        return new Index(Map.copyOf(types));
+    }
+
+    record Index(Map<Identifier, List<Candidate>> byType) {
+        boolean accepts(Identifier type) { return byType.containsKey(type); }
+
+        WorldAwakenedTriggerMatchResult match(WorldAwakenedStageRegistry stageRegistry, WorldAwakenedTriggerMatchContext context) {
+            List<WorldAwakenedTriggerMatchResult.MatchedRule> matched = new ArrayList<>();
+            int evaluated = 0;
+            candidateLoop: for (Candidate candidate : byType.getOrDefault(context.triggerType(), List.of())) {
+                if (!candidate.matchesTarget(context)) continue;
+                evaluated++;
+                boolean player = candidate.scope() == SourceScope.PLAYER;
+                if (player && !context.hasPlayerContext()) continue;
+                Set<Identifier> stages = player ? context.playerStageSnapshot() : context.worldStageSnapshot();
+                var state = player ? context.playerTriggerStateSnapshot() : context.worldTriggerStateSnapshot();
+                String key = candidate.rule().id().toString();
+                if (candidate.cooldown() > 0 && state.cooldowns().getOrDefault(key, 0L) > context.nowMillis()) continue;
+                if (candidate.rule().oneShot() && state.consumedOneShotRules().contains(key)) continue;
+                for (Filter filter : candidate.filters()) {
+                    if (!filter.matches(context, stages, stageRegistry)) continue candidateLoop;
+                }
+                matched.add(new WorldAwakenedTriggerMatchResult.MatchedRule(candidate.rule(), candidate.scope()));
+            }
+            return new WorldAwakenedTriggerMatchResult(evaluated, List.copyOf(matched));
+        }
     }
 
     public static long cooldownDurationMillis(TriggerRuleDefinition rule) {
@@ -104,157 +165,19 @@ public final class WorldAwakenedTriggerMatcher {
         return scope == SourceScope.PLAYER ? SourceScope.PLAYER : SourceScope.WORLD;
     }
 
-    private static boolean triggerTypeMatches(TriggerRuleDefinition rule, WorldAwakenedTriggerMatchContext context) {
-        if (!rule.triggerType().equals(context.triggerType())) {
-            return false;
-        }
-        if (!WorldAwakenedTriggerTypes.BOSS_KILLED.equals(rule.triggerType())) {
-            return true;
-        }
-
-        Set<ResourceLocation> explicitEntities = readEntitySelectors(rule.conditions());
-        if (!explicitEntities.isEmpty()) {
-            return context.entityId().map(explicitEntities::contains).orElse(false);
-        }
-
-        Set<ResourceLocation> explicitTags = readEntityTagSelectors(rule.conditions());
-        if (!explicitTags.isEmpty()) {
-            for (ResourceLocation tag : context.entityTags()) {
-                if (explicitTags.contains(tag)) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        return context.bossFlagMapMatch();
-    }
-
-    private static boolean conditionsMatch(
-            List<JsonElement> conditions,
-            WorldAwakenedTriggerMatchContext context,
-            Set<ResourceLocation> activeStages,
-            WorldAwakenedStageRegistry stageRegistry) {
-        for (JsonElement condition : conditions) {
-            if (!condition.isJsonObject()) {
-                return false;
-            }
-            JsonObject node = condition.getAsJsonObject();
-            if (!isNodeEnabled(node)) {
-                continue;
-            }
-            Optional<ResourceLocation> typeOpt = readType(node);
-            if (typeOpt.isEmpty()) {
-                return false;
-            }
-            JsonObject parameters = readParametersObject(node);
-
-            String path = typeOpt.get().getPath().toLowerCase(Locale.ROOT);
-            boolean matched = switch (path) {
-                case "stage_unlocked" -> readResourceLocation(parameters, "stage")
-                        .map(stageId -> containsStage(activeStages, stageRegistry, stageId))
-                        .orElse(false);
-                case "stage_locked" -> readResourceLocation(parameters, "stage")
-                        .map(stageId -> !containsStage(activeStages, stageRegistry, stageId))
-                        .orElse(false);
-                case "current_dimension" -> readResourceLocation(parameters, "dimension")
-                        .map(context.dimensionId()::equals)
-                        .orElse(false);
-                case "world_day_gte" -> readLong(parameters, "value")
-                        .map(value -> context.worldDay() >= value)
-                        .orElse(false);
-                case "advancement_completed" -> readResourceLocation(parameters, "advancement")
-                        .map(id -> context.advancementId().map(id::equals).orElse(false))
-                        .orElse(false);
-                case "entity_type" -> readResourceLocation(parameters, "entity")
-                        .map(id -> context.entityId().map(id::equals).orElse(false))
-                        .orElse(false);
-                case "entity_tag" -> readTagSelector(parameters, "tag")
-                        .map(tag -> context.entityTags().contains(tag))
-                        .orElse(false);
-                case "manual_trigger" -> readResourceLocation(parameters, "trigger_id")
-                        .map(id -> context.manualTriggerId().map(id::equals).orElse(false))
-                        .orElse(false);
-                case "boss_killed" -> context.bossFlagMapMatch();
-                default -> false;
-            };
-
-            if (!matched) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     private static boolean containsStage(
-            Set<ResourceLocation> activeStages,
+            Set<Identifier> activeStages,
             WorldAwakenedStageRegistry stageRegistry,
-            ResourceLocation requestedId) {
-        Optional<ResourceLocation> canonical = stageRegistry.resolveCanonicalId(requestedId);
+            Identifier requestedId) {
+        Optional<Identifier> canonical = stageRegistry.resolveCanonicalId(requestedId);
         if (canonical.isPresent()) {
             return activeStages.contains(canonical.get());
         }
         return activeStages.contains(requestedId);
     }
 
-    private static boolean isCooldownActive(
-            TriggerRuleDefinition rule,
-            long nowMillis,
-            WorldAwakenedTriggerStateSnapshot snapshot) {
-        if (cooldownDurationMillis(rule) <= 0L) {
-            return false;
-        }
-        long cooldownUntil = snapshot.cooldowns().getOrDefault(rule.id().toString(), 0L);
-        return cooldownUntil > nowMillis;
-    }
-
-    private static Set<ResourceLocation> readEntitySelectors(List<JsonElement> conditions) {
-        Set<ResourceLocation> ids = new LinkedHashSet<>();
-        for (JsonElement condition : conditions) {
-            if (!condition.isJsonObject()) {
-                continue;
-            }
-            JsonObject object = condition.getAsJsonObject();
-            if (!isNodeEnabled(object)) {
-                continue;
-            }
-            Optional<ResourceLocation> typeOpt = readType(object);
-            if (typeOpt.isEmpty()) {
-                continue;
-            }
-            String path = typeOpt.get().getPath().toLowerCase(Locale.ROOT);
-            if (!"entity_type".equals(path)) {
-                continue;
-            }
-            readResourceLocation(readParametersObject(object), "entity").ifPresent(ids::add);
-        }
-        return ids;
-    }
-
-    private static Set<ResourceLocation> readEntityTagSelectors(List<JsonElement> conditions) {
-        Set<ResourceLocation> tags = new LinkedHashSet<>();
-        for (JsonElement condition : conditions) {
-            if (!condition.isJsonObject()) {
-                continue;
-            }
-            JsonObject object = condition.getAsJsonObject();
-            if (!isNodeEnabled(object)) {
-                continue;
-            }
-            Optional<ResourceLocation> typeOpt = readType(object);
-            if (typeOpt.isEmpty()) {
-                continue;
-            }
-            if (!"entity_tag".equals(typeOpt.get().getPath().toLowerCase(Locale.ROOT))) {
-                continue;
-            }
-            readTagSelector(readParametersObject(object), "tag").ifPresent(tags::add);
-        }
-        return tags;
-    }
-
-    private static Optional<ResourceLocation> readType(JsonObject object) {
-        return readResourceLocation(object, "type");
+    private static Optional<Identifier> readType(JsonObject object) {
+        return readIdentifier(object, "type");
     }
     private static JsonObject readParametersObject(JsonObject object) {
         if (!object.has("parameters") || !object.get("parameters").isJsonObject()) {
@@ -273,13 +196,13 @@ public final class WorldAwakenedTriggerMatcher {
         return enabled.getAsBoolean();
     }
 
-    private static Optional<ResourceLocation> readResourceLocation(JsonObject object, String... keys) {
+    private static Optional<Identifier> readIdentifier(JsonObject object, String... keys) {
         for (String key : keys) {
             if (!object.has(key) || !object.get(key).isJsonPrimitive()) {
                 continue;
             }
             String rawValue = object.get(key).getAsString();
-            ResourceLocation parsed = parseResourceLocation(rawValue);
+            Identifier parsed = parseIdentifier(rawValue);
             if (parsed != null) {
                 return Optional.of(parsed);
             }
@@ -287,7 +210,7 @@ public final class WorldAwakenedTriggerMatcher {
         return Optional.empty();
     }
 
-    private static Optional<ResourceLocation> readTagSelector(JsonObject object, String... keys) {
+    private static Optional<Identifier> readTagSelector(JsonObject object, String... keys) {
         for (String key : keys) {
             if (!object.has(key) || !object.get(key).isJsonPrimitive()) {
                 continue;
@@ -296,7 +219,7 @@ public final class WorldAwakenedTriggerMatcher {
             if (rawValue.startsWith("#")) {
                 rawValue = rawValue.substring(1);
             }
-            ResourceLocation parsed = parseResourceLocation(rawValue);
+            Identifier parsed = parseIdentifier(rawValue);
             if (parsed != null) {
                 return Optional.of(parsed);
             }
@@ -304,16 +227,16 @@ public final class WorldAwakenedTriggerMatcher {
         return Optional.empty();
     }
 
-    private static ResourceLocation parseResourceLocation(String raw) {
+    private static Identifier parseIdentifier(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
-        ResourceLocation parsed = ResourceLocation.tryParse(raw);
+        Identifier parsed = Identifier.tryParse(raw);
         if (parsed != null) {
             return parsed;
         }
         if (!raw.contains(":")) {
-            return ResourceLocation.tryParse("worldawakened:" + raw);
+            return Identifier.tryParse("worldawakened:" + raw);
         }
         return null;
     }

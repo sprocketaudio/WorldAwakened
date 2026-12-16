@@ -15,19 +15,25 @@ public final class WorldAwakenedAscensionEventHandlers {
         ascensionService.grantEligibleOffersForStageUnlock(event.level(), event.player(), event.stageId());
     }
 
+    public void remindPendingOnLogin(PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            ascensionService.remindPendingOnLogin(player);
+        }
+    }
+
     public void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             ascensionService.grantEligibleOffersForPlayer(
-                    player.serverLevel(), player, "automatic_reconcile", "player_login");
-            ascensionService.reconcilePlayerRewards(player.serverLevel(), player, "player_login");
+                    player.level(), player, "automatic_reconcile", "player_login");
+            ascensionService.reconcilePlayerRewards(player.level(), player, "player_login");
         }
     }
 
     public void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             ascensionService.grantEligibleOffersForPlayer(
-                    player.serverLevel(), player, "automatic_reconcile", "player_respawn");
-            ascensionService.reconcilePlayerRewards(player.serverLevel(), player, "player_respawn");
+                    player.level(), player, "automatic_reconcile", "player_respawn");
+            ascensionService.reconcilePlayerRewards(player.level(), player, "player_respawn");
         }
     }
 }

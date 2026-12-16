@@ -1,0 +1,14 @@
+{
+  "id": "fieldguide:light",
+  "kind": "recap",
+  "order": 10,
+  "conditions": [
+    {
+      "type": "worldawakened:narrative_completed",
+      "parameters": {
+        "narrative": "fieldguide:lantern"
+      }
+    }
+  ],
+  "body": "I thought the landing was deserted until I found the ferryman’s notebook. He’d left a light on the far bank, and somebody had been out there tending it. I wonder if they saw me waving."
+}

@@ -3,16 +3,16 @@ package net.sprocketgames.worldawakened.progression;
 import java.util.Map;
 import java.util.Set;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 public record WorldAwakenedEffectiveStageContext(
         WorldAwakenedProgressionMode configuredMode,
         WorldAwakenedProgressionMode effectiveMode,
         boolean usedWorldFallback,
-        Set<ResourceLocation> unlockedStages,
-        Set<ResourceLocation> activeStages,
-        Set<ResourceLocation> inactiveUnlockedStages,
-        Map<String, ResourceLocation> activeGroupStages) {
+        Set<Identifier> unlockedStages,
+        Set<Identifier> activeStages,
+        Set<Identifier> inactiveUnlockedStages,
+        Map<String, Identifier> activeGroupStages) {
     public WorldAwakenedEffectiveStageContext {
         unlockedStages = Set.copyOf(unlockedStages);
         activeStages = Set.copyOf(activeStages);

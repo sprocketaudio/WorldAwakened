@@ -3,7 +3,7 @@
 Canonical reference for structured diagnostic code families, severity semantics, and publication rules.
 
 - Document status: Active shared-contract reference
-- Last updated: 2026-10-18
+- Last updated: 2026-12-15
 - Scope: Validation and diagnostics contracts across runtime, commands, and tooling
 
 ---
@@ -285,7 +285,7 @@ Publication labels used below:
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `WA_STAGE_REF_MISSING` | implemented | stage/progression | error | cross-object | yes | Object references unknown stage ID. | Disable dependent object only. | Add missing stage or fix reference ID. | Canonical missing-stage reference code. |
 | `WA_STAGE_ALIAS_CONFLICT` | implemented | stage/progression | error | static data load | yes | A stage alias is duplicated, shadows a canonical stage ID, or repeats within its owner. | Disable the invalid stage definition; never choose an arbitrary alias owner. | Make every alias unique and retain the canonical ID only once. | Advanced aliases resolve persisted state and authored stage references, but are not exposed in the simplified GUI. |
-| `WA_ASCENSION_REWARD_INVALID` | implemented | ascension | error | validation | yes | Invalid reward definition fields, icon, or constraints. | Disable reward object (and dependents if unresolved). | Fix reward schema/content. | Used by loader validation paths. |
+| `WA_ASCENSION_REWARD_INVALID` | implemented | ascension | error or warning | validation | conditional | Invalid reward fields or constraints, or malformed optional icon. | Invalid gameplay fields disable the affected reward. A malformed icon warns and uses the theme fallback. | Fix the reported field, or supply a valid item or texture ID. | `using_theme_fallback_icon` preserves the reward. |
 | `WA_PRESSURE_TIER_PROVIDER_INVALID` | published | pressure tier compat | error | config/validation | branch-level | Invalid/unsupported tier provider configuration. | Disable provider branch; preserve unrelated systems. | Correct provider ID/config and compat toggles. | Listed as canonical in spec naming guidance. |
 | `WA_DIFFICULTY_GLOBAL_INVALID` | published | difficulty config | error | config | subsystem-level | Invalid global modifier defaults/bounds. | Disable or clamp affected difficulty branch per policy. | Fix bounds/defaults in config/datapack policy. | Recommended in spec Section 5B. |
 | `WA_CHALLENGE_SCOPE_INVALID` | published | challenge config | error | config | subsystem-level | Invalid challenge scope mode or unsupported combination. | Disable challenge branch where possible. | Use supported scope mode mapping. | Required canonical challenge code. |
@@ -475,6 +475,8 @@ Policy guidance:
 
 ## 9. Fallback Behavior Rules
 
+A mismatched exact work condition or invalid item or block identifier disables the trigger with `WA_MISSING_REQUIRED_FIELD`. The clock condition needs at least one integer bound. An empty window definition or any supplied bound outside 0..23999 or with a fractional value disables the affected pressure profile with `WA_INVASION_COMPOSITION_INVALID`.
+
 Expected fallback patterns:
 - Invalid authored object disables the owning object only.
 - Unresolved reference disables only the dependent object/branch.
@@ -486,6 +488,8 @@ Expected fallback patterns:
 - `fatal` is reserved for framework-integrity/startup failures only.
 
 ## 10. Validation Mode Notes
+
+Ascension theme assignments use the same ID syntax in offer codecs and the world settings validator. A malformed identifier fails decoding or rejects the editor draft before publication. A valid ID can be saved without the corresponding resource pack on the server or operator's machine. On client resource reload, malformed themes, unresolved parents and inheritance cycles produce client log warnings and leave a usable fallback. Missing optional images or sounds are client presentation issues. They do not remove reward candidates. See [Ascension themes](ASCENSION_THEMES.md).
 
 Validation policy may change effective severity for some codes:
 - `planned` and `deprecated` status-related cases may be `warning` in permissive mode and `error` in strict mode.
@@ -553,3 +557,11 @@ When introducing or changing published diagnostics:
 | `WA_DEBUG_LIVE_TEST_BLOCKED` | warning or error | debug command policy | command-level |
 | `WA_DEBUG_PIPELINE_MISMATCH` | error | debug/live parity | branch-level |
 | `WA_PERF_ACTION_CHAIN_DEPTH_EXCEEDED` | warning or error | performance/action chain | branch-level |
+
+## Runtime component checks
+
+Enabled components with a registered schema and no runtime implementation fail with `WA_COMPONENT_NO_RUNTIME_RESULT`. An invalid value, such as a ratio above its limit, fails parameter validation. Unknown damage type IDs, empty damage tags and empty summon tags fail reference validation using the reload registry view. The affected definition is isolated. Summon cooldown and cap require a reinforcement source and cannot be selected independently in a generated pool.
+
+## Narrative and journal definitions
+
+Use existing object decode and reference diagnostics. Empty paragraphs, more than 15 chapters, unknown fields, bad IDs, invalid timings and unsupported gates fail locally. Missing references exclude the affected page from selection. Check the ID in server logs, correct the referenced definition and reload. A stale session cannot acknowledge a reloaded entry.

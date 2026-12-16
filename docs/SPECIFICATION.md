@@ -1,9 +1,9 @@
 # World Awakened Specification
 
-World Awakened Framework for Minecraft 1.21.1 + NeoForge
+World Awakened Framework for Minecraft 26.1.2 + NeoForge 26.1.2.126 on Java 25
 
 - Document status: Active implementation spec (Phase 9 work preserved; default gameplay rollout active)
-- Last updated: 2026-10-19
+- Last updated: 2026-12-15
 - Mod ID: `worldawakened`
 - Base package: `net.sprocketgames.worldawakened`
 
@@ -140,7 +140,7 @@ Examples:
 Hard constraints:
 - stage IDs are never hardcoded in Java as progression ordering logic
 - stage names are not logic keys
-- internal references always use stage IDs (`ResourceLocation`)
+- internal references always use stage IDs (`Identifier`)
 - progression order is data-defined, not code-defined
 
 ### 3A. Content Distribution Rule
@@ -278,7 +278,7 @@ Wrapper payload rules:
 - flat condition arrays in currently implemented systems are interpreted as implicit `all_of`
 
 Canonical leaf condition shape:
-- `type: ResourceLocation`
+- `type: Identifier`
 - `parameters: object`
 - `enabled: boolean` (optional, default `true`)
 - `debug_label: string` (optional)
@@ -309,7 +309,10 @@ Condition catalog status labels use Section `3F` taxonomy.
 | `current_biome` | Match current biome ID. | `player`,`entity`,`spawn_event`,`loot`,`event_context` | `{ "biome": "<resource_location>" }` | `{ "type":"worldawakened:current_biome","parameters":{"biome":"minecraft:deep_dark"} }` | `implemented` | False when biome cannot be resolved. |
 | `world_day_gte` | True when world day is >= threshold. | `world`,`player`,`entity`,`spawn_event`,`loot`,`invasion`,`event_context` | `{ "value": "<integer>=0" }` | `{ "type":"worldawakened:world_day_gte","parameters":{"value":20} }` | `implemented` | False when world day is unavailable. |
 | `moon_phase` | Match moon phase index or named phase set. | `world`,`player`,`entity`,`spawn_event`,`loot`,`invasion`,`event_context` | `{ "phase"?: "<int_or_name>", "phases"?: ["<int_or_name>", ...] }` | `{ "type":"worldawakened:moon_phase","parameters":{"phases":["full_moon","new_moon"]} }` | `implemented` | False when world day/phase is unavailable. |
-| `time_of_day_range` | Match world time-of-day within inclusive range. | `world`,`player`,`entity`,`spawn_event`,`loot`,`invasion`,`event_context` | `{ "min"?: "<0-23999>", "max"?: "<0-23999>" }` | `{ "type":"worldawakened:time_of_day_range","parameters":{"min":13000,"max":23000} }` | `planned` | False when time-of-day context is unavailable. |
+| `time_of_day_range` | Match world time-of-day within inclusive range. | `invasion` | `{ "min"?: "<0-23999>", "max"?: "<0-23999>" }` | `{ "type":"worldawakened:time_of_day_range","parameters":{"min":13000,"max":23000} }` | `implemented` | At least one bound. A descending range wraps at tick zero. |
+| `item_crafted` | Exact item ID for this trigger. | `player` | `{ "item": "<resource_location>" }` | `{ "type":"worldawakened:item_crafted","parameters":{"item":"minecraft:stone"} }` | `implemented` | Only in a matching trigger rule. |
+| `block_placed` | Exact block ID for this trigger. | `player` | `{ "block": "<resource_location>" }` | `{ "type":"worldawakened:block_placed","parameters":{"block":"minecraft:stone"} }` | `implemented` | Only in a matching trigger rule. |
+| `block_broken` | Exact block ID for this trigger. | `player` | `{ "block": "<resource_location>" }` | `{ "type":"worldawakened:block_broken","parameters":{"block":"minecraft:stone"} }` | `implemented` | Only in a matching trigger rule. |
 | `weather_state` | Match weather state (`clear`,`rain`,`thunder`). | `world`,`player`,`entity`,`spawn_event`,`loot`,`invasion`,`event_context` | `{ "state": "<clear/rain/thunder>" }` | `{ "type":"worldawakened:weather_state","parameters":{"state":"thunder"} }` | `planned` | False when weather state cannot be resolved. |
 | `structure_context` | Match structure context label or structure ID when available. | `spawn_event`,`loot`,`event_context` | `{ "structure": "<string_or_resource_location>" }` | `{ "type":"worldawakened:structure_context","parameters":{"structure":"minecraft:stronghold"} }` | `implemented` | False when structure context is unavailable. |
 | `light_level_range` | Match block/entity light level range. | `entity`,`spawn_event`,`event_context` | `{ "min"?: "<0-15>", "max"?: "<0-15>" }` | `{ "type":"worldawakened:light_level_range","parameters":{"max":7} }` | `planned` | False when light level context is unavailable. |
@@ -376,7 +379,7 @@ Hard rules:
 - runtime enforces bounded queue execution and recursion protection
 
 Canonical action shape:
-- `type: ResourceLocation`
+- `type: Identifier`
 - `parameters: object`
 - `enabled: boolean` (optional, default `true`)
 - `priority: integer` (optional, default `0`)
@@ -552,8 +555,8 @@ Docs/tooling rule:
 ### 4.1 Stage Definition
 
 Each stage is a datapack object with fields:
-- `id: ResourceLocation` (required)
-- `aliases: ResourceLocation[]` (optional advanced datapack-only compatibility IDs)
+- `id: Identifier` (required)
+- `aliases: Identifier[]` (optional advanced datapack-only compatibility IDs)
 - `display_name: ComponentLike` (required)
 - `short_name: ComponentLike` (optional)
 - `description: ComponentLike` (optional)
@@ -601,6 +604,8 @@ Design goal:
 - Rules and APIs must resolve stage IDs at validation/load time.
 
 ### 4.3 Stage State Persistence
+
+World Awakened uses namespaced `SavedDataType` codecs in Overworld storage for world, player and team progression, native config and profile overrides. Each codec reads and writes the corresponding World Awakened NBT fields. This build targets new 26.1.2 worlds and does not migrate saves from older Minecraft versions.
 
 Persist world-level state via `SavedData`:
 - unlocked stage IDs
@@ -673,6 +678,19 @@ Fallback rules:
 ---
 
 ## 5. Progression Modes
+
+### Player progress and notifications
+
+- The server projects visible unlocked phases and each group's current cursor, claimed reward names, pending count and sums of applied Ascension attribute modifiers into `/wa journal`. The rebindable J mapping invokes this command. Opening the next offer uses the ordinary server-authoritative flow. The journal never grants or selects a reward.
+- Global Settings stores an optional single-line journal_title per world (plain text, up to 64 UTF-16 units). The server sends it on each journal open. A blank value uses the client translation for worldawakened.journal.title.
+- A phase banner goes only to members of the progression owner that unlocked a visible phase. The client queues visible unlocks in order and counts only visible HUD ticks (eight seconds by default, configurable from one to sixty). The heading uses the journal title, with the phase name, preview and localised bound-key prompt below it. Server `announce_stage_unlocks` and client `show_stage_toasts` control banners independently of read state. The global theme controls its trim, type and colours. Resource packs may replace the `worldawakened:phase_unlocked` cue. The client respects stage, sound and motion preferences.
+- Journal receipts live in individual player saved data, keyed by progression owner, canonical stage ID and unlock timestamp. First observation of an owner establishes a quiet baseline. Subsequent visible unlocks, including shared progress while offline, remain unread across sessions. Hidden, disabled and automatic starting stages never raise badges. Acknowledgement requires the matching server-issued view token and covers only the visible unlocks included in that view. Reading has no effect on pending offers. Current and earlier phases show new entries first within their respective sections.
+- Optional `narratives` deliver by stage, player action or explicit recipient. One inbox per UUID persists pending, viewed and completed states. Live receipts match the player, definition, session and reload generation. Preview and replay have no receipts. Automatic presentation waits behind choices. No story grants rewards or protection.
+- Optional `journal_entries` provide one server-selected recap with optional illustrated chapters and combat-discovered mutator pages. Conditions use effective stage ownership and personal receipts. Highest eligible main order wins with same-order optional variations and stable ID ties. Discoveries, read markers and flags remain personal across ownership changes. Recheck access on each request. The complete recap and all its chapters share one eligibility decision. The client paginates wrapped paragraphs and remembers the two reading positions while open. No page turn writes progression state. Only authoring permissions expose the complete catalogue. See [format and behaviour](NARRATIVES_AND_JOURNAL.md).
+- The client indicator uses a gold exclamation for unread phases or unfinished stories and a purple diamond for pending choices. Counters come from server state on changes, including team membership, reset, reload and player lifecycle events. Player preferences control anchor, offsets, badges, key, motion and prompts. See [journal resources](ASCENSION_THEMES.md#journal-indicator-resources).
+- FTB Teams personal teams use the player's UUID. Shared parties use the current team identifier for phases and player-scope trigger and rule state. No state is merged when membership changes. Each player's Ascension and recorded visits remain personal.
+- The optional Jade provider exposes a bounded mutation summary with rarity, name and applied abilities. Details mode expands the ability list. Players can disable it through Jade or `show_affix_names`.
+- A successful criterion grant that first completes an advancement is sufficient even without a display. Revocations and additional alternatives after completion do not fire a second completion. A player trigger may additionally match the exact work target with `item_crafted(item)`, `block_placed(block)` or `block_broken(block)` in the matching event. The parameter is a registry ID. Recipe-specific gates use a recipe advancement.
 
 ### 5.1 GLOBAL / Per Server
 - One world progression state shared by all players.
@@ -803,6 +821,16 @@ Selection rules:
 - the server validates pending state, reward eligibility, and lockout rules
 - once confirmed, the GUI closes or updates to resolved state
 
+#### 5A.4A Presentation and acknowledgement
+
+The real screen shows an immutable view of the active personal offer. Its ordered cards carry localisable names, descriptions, validated icon references, optional rarity IDs, labels and colours, and separate signed effect summaries. Configured values come from the reward definition. Generated candidates use the persisted resolved definition including its numerical values. Preview, re-opening, resizing, resource reload and drawing must never invoke the gameplay roll. Preserve candidate order and frozen choices when saving or explicitly reopening an instance.
+
+Selecting a card changes only client focus and selection. Confirm Ascension sends the reward and runtime instance IDs, a server-issued view revision and a per-attempt request ID. A server view belongs to one connected player, pending runtime and datapack generation. Only the active instance can be confirmed through the screen. A new opening, replacement or datapack reload invalidates an older view. Eligibility, membership, lockout and authoritative application remain in the server choice path. Commands retain their explicit administrative semantics.
+
+The client waits for a matching result without resubmitting. A rejected choice produces a localised explanation. Recoverable failures allow a new selection and stale views close. Acceptance follows the committed choice and reconciliation. Only then may completion play. Animations are disposable and never alter persistence. Escape or Decide Later before confirmation leaves the offer pending. Pending reminders on login respect the existing notification and reminder switches.
+
+The optional offer field `theme` overrides the world's `ascension_theme` setting. Both are namespaced identifiers. Missing offer assignments inherit. Missing world settings default to `worldawakened:default`. The client resolves available resources in offer, world, bundled order and retains a basic texture-independent screen if all fail. [Ascension themes](ASCENSION_THEMES.md) defines presentation, resource reload, controls, sound and animation options. The global and per-offer editor pickers accept installed or manually entered IDs. Preview reuses the real interface with isolated deterministic examples, without sending a claim or writing campaign state.
+
 ### 5A.5 Persistence Rules
 
 Ascension state is player-scoped persistent data.
@@ -883,6 +911,12 @@ All ascension component applications must be:
 - server-authoritative
 - safely reapplied on login and respawn when needed
 - inspectable through debug tools
+
+All 29 built-in player components are implemented. The [component reference](COMPONENT_REFERENCE.md#4-ascension-components) specifies the authoritative values, units, limits and triggers. The server projects chosen, unsuppressed components onto owned attribute modifiers and a passive state rebuilt on reconciliation. Active passives are cleared when disabled. A reload refreshes online owners. XP fractions live only until the next reconciliation.
+
+Hostile and elite detection send private, short-lived entity IDs within 16 blocks. Loot detection points to an unopened loot-table container within 12 blocks. These effects never set global entity glow or open a container. The new detection payload requires matching client and server builds.
+
+Loot quality scales only additive World Awakened item chances. The pressure reward adds to this bonus on eligible entity kills during active pressure and increases positive kill XP. It creates no completion payout, bypass of profile gates or changes to external loot. Both use existing player attribution. The pressure multiplier on spawned mobs is unaffected.
 
 ### 5A.8 Offer Definition Schema
 
@@ -2248,13 +2282,15 @@ Invasion pressure-event lifecycle:
 5. evaluate invasion trigger conditions
 6. match/select invasion profile deterministically
 7. activate invasion runtime state
-8. emit the warning period and a concise notice naming the profile and affected dimension
+8. show the warning timer and event name to eligible players in the selected dimension
 9. apply temporary invasion pressure modifier
 10. expose invasion runtime context to mutation/reward/debug paths
 11. maintain active duration
 12. end invasion and emit a concise ending notice
 13. cleanup runtime state and remove temporary pressure modifier
 14. enter cooldown state
+
+The scheduler selects an occupied dimension deterministically, uses the active phases of one living non-spectator at a time and takes at most one chance roll per profile per pass. Separate players cannot combine partial qualifications. Global and profile cooldowns remain server-wide. The chosen dimension persists with the event. Only players who currently meet the phase gates in that dimension see its timer. Warning, countdown and end are client presentation. Mutation pools, reward checks, tags, rules and pressure see an inactive event until the warning expires. Recheck participants after travel, respawn and relog. Time and random checks govern starting an event, never the duration of an event already running.
 
 Hard rules:
 - Phase 8 v1 invasions are event-state systems, not WA-owned spawn orchestration systems
@@ -2624,6 +2660,10 @@ Examples:
 - `glow_style`
 - `effect_particles`
 - `ambient_particles`
+
+All 38 built-in mob components are implemented, including two reinforcement modifiers that require a named mutation containing `reinforcement_summon`. The [component reference](COMPONENT_REFERENCE.md) defines their parameters. AI, summon and combat traits persist on the mob and run only when the mutation system is enabled. No retroactive mutation occurs on reload.
+
+A summon requires a valid mob type, loaded site, spawn permission and non-recursive origin. It cannot summon bosses. Wall sense uses normal navigation. Anti-kite and burst movement cannot teleport the owner. Area damage requires a warning and a second visibility and range check. Thorns and aura damage cannot chain attacks.
 
 Core live combat-handler contract:
 - `on_hit_effect` applies a validated registered mob effect after successful server-side damage; parameters are `effect`, optional `duration_ticks` (`1..12000`, default `100`), optional `amplifier` (`0..255`, default `0`), and optional `chance` (`0..1`, default `1`)
@@ -3022,6 +3062,7 @@ Live integration rules:
 - Mob Loot is evaluated from the death-drop and experience-drop paths with separate deterministic
   rolls for items and XP. XP is additive/scaled only after vanilla XP calculation and respects
   suppression/cancellation of the vanilla experience event.
+- NeoForge loads `data/worldawakened/loot_modifiers/profile_loot.json` directly and orders the modifier by its decoded priority.
 - Chest Loot is evaluated from the NeoForge global loot modifier only when a supported server-side
   container generation context and queried loot-table ID are available. It injects into the
   generated list once; reopening an already generated container does not generate another bonus.
@@ -3636,6 +3677,8 @@ Required support:
 - `unique_group`
 
 ### 17.8 `ascension_offer.json`
+
+An optional `theme` ID overrides the global presentation. See [Ascension themes](ASCENSION_THEMES.md).
 Required support:
 - `id`
 - `display_name`
@@ -3726,7 +3769,7 @@ Optional difficulty commands (when difficulty/challenge subsystems are enabled):
 - `/wa difficulty vote no`
 
 Required future performance-debug surfaces:
-- `/wa debug perf`
+- `/wa debug perf [reset]` reports or clears bounded server counters for spawn attribution, mutation processing, rules, loot, pressure scheduling and particle emission. See [performance budgets](PERFORMANCE_BUDGETS.md).
 - `/wa debug rules`
 - `/wa debug mutators`
 
@@ -4415,7 +4458,7 @@ Exit criteria:
 - implement player-scoped ascension offer state and persistence
 - implement ascension component-type registry plus reward/offer definition loading
 - implement clickable chat notification flow and server-authoritative selection
-- implement minimal GUI, packet, and confirmation flow
+- implement the themed reward cards, explicit confirmation and acknowledged selection flow
 - implement one-pending-offer queue semantics for v1
 - implement passive permanent reward reconciliation on login and respawn
 - implement ascension command and inspect surface

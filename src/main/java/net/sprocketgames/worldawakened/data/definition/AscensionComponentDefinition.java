@@ -8,17 +8,17 @@ import com.google.gson.JsonObject;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.codec.WorldAwakenedJsonCodecs;
 
 public record AscensionComponentDefinition(
-        ResourceLocation type,
+        Identifier type,
         boolean enabled,
         int priority,
         JsonObject parameters,
         List<JsonElement> conditions,
-        List<ResourceLocation> exclusions,
-        List<ResourceLocation> conflictsWith,
+        List<Identifier> exclusions,
+        List<Identifier> conflictsWith,
         boolean suppressibleIndividually,
         Optional<String> suppressionGroup,
         AscensionComponentSuppressionPolicy suppressionPolicy) {

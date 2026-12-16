@@ -1,5 +1,7 @@
 package net.sprocketgames.worldawakened.network;
 
+import net.sprocketgames.worldawakened.progression.JournalDefinition;
+import net.sprocketgames.worldawakened.narrative.NarrativeDefinition;
 import java.util.Map;
 
 import org.slf4j.Logger;
@@ -10,7 +12,7 @@ import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
 import com.mojang.serialization.JsonOps;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.ServerPlayer;
@@ -24,7 +26,6 @@ import net.sprocketgames.worldawakened.ascension.WorldAwakenedAscensionService;
 import net.sprocketgames.worldawakened.config.WorldAwakenedCommonConfig;
 import net.sprocketgames.worldawakened.config.WorldAwakenedConfigService;
 import net.sprocketgames.worldawakened.config.WorldAwakenedEditorSettings;
-import net.sprocketgames.worldawakened.config.WorldAwakenedFeatureGates;
 import net.sprocketgames.worldawakened.config.WorldAwakenedProfileOverrideService;
 import net.sprocketgames.worldawakened.data.definition.MobMutatorDefinition;
 import net.sprocketgames.worldawakened.data.definition.MutationPoolDefinition;
@@ -42,17 +43,46 @@ import net.sprocketgames.worldawakened.rarity.RarityDefinition;
 
 public final class WorldAwakenedNetwork {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final String NETWORK_VERSION = "1";
+    private static final String NETWORK_VERSION = "7";
 
     private WorldAwakenedNetwork() {
     }
 
     public static void registerPayloadHandlers(RegisterPayloadHandlersEvent event) {
         PayloadRegistrar registrar = event.registrar(NETWORK_VERSION);
+        registrar.playToClient(DetectionPayload.TYPE, DetectionPayload.CODEC,
+                (payload, context) -> dispatchAscension(payload, context, "handleDetection"));
+        registrar.playToClient(NarrativePayload.TYPE, NarrativePayload.CODEC,
+                (payload, context) -> dispatchAscension(payload, context, "handleNarrative"));
+        registrar.playToServer(NarrativeRequest.TYPE, NarrativeRequest.CODEC, (payload, context) ->
+                context.enqueueWork(() -> {
+                    if (context.player() instanceof ServerPlayer player)
+                        net.sprocketgames.worldawakened.narrative.Narratives.request(player,payload);
+                }));
+        registrar.playToServer(JournalAck.TYPE, JournalAck.CODEC, (payload, context) -> {
+            context.enqueueWork(() -> {
+                if (context.player() instanceof ServerPlayer player)
+                    net.sprocketgames.worldawakened.progression.PlayerJourney.acknowledge(player, payload.token());
+            });
+        });
+        registrar.playToClient(JournalStatus.TYPE, JournalStatus.CODEC,
+                (payload, context) -> dispatchAscension(payload, context, "handleJournalStatus"));
+        registrar.playToClient(JourneyPayload.TYPE, JourneyPayload.CODEC,
+                (payload, context) -> dispatchAscension(payload, context, "handleJourney"));
+        registrar.playToClient(ProgressHudPayload.TYPE, ProgressHudPayload.CODEC,
+                (payload, context) -> dispatchAscension(payload, context, "handleProgress"));
         registrar.playToClient(
                 WorldAwakenedOpenAscensionOfferPayload.TYPE,
                 WorldAwakenedOpenAscensionOfferPayload.STREAM_CODEC,
-                WorldAwakenedNetwork::handleOpenAscensionOffer);
+                (payload, context) -> dispatchAscension(payload, context, "handleOpenOffer"));
+        registrar.playToClient(
+                WorldAwakenedAscensionNoticePayload.TYPE,
+                WorldAwakenedAscensionNoticePayload.STREAM_CODEC,
+                (payload, context) -> dispatchAscension(payload, context, "handleNotice"));
+        registrar.playToClient(
+                WorldAwakenedAscensionResultPayload.TYPE,
+                WorldAwakenedAscensionResultPayload.STREAM_CODEC,
+                (payload, context) -> dispatchAscension(payload, context, "handleResult"));
         registrar.playToServer(
                 WorldAwakenedSelectAscensionRewardPayload.TYPE,
                 WorldAwakenedSelectAscensionRewardPayload.STREAM_CODEC,
@@ -84,7 +114,16 @@ public final class WorldAwakenedNetwork {
     }
 
     public static void sendOpenAscensionOffer(ServerPlayer player, WorldAwakenedAscensionService.OpenOfferView view) {
-        PacketDistributor.sendToPlayer(player, new WorldAwakenedOpenAscensionOfferPayload(toJson(view).toString()));
+        PacketDistributor.sendToPlayer(player, view.payload());
+    }
+
+    public static void sendAscensionNotice(ServerPlayer player, WorldAwakenedAscensionNoticePayload notice) {
+        // Synthetic server players can participate in progression without a negotiated client channel.
+        if (player.connection != null && player.connection.hasChannel(notice)) {
+            PacketDistributor.sendToPlayer(player, notice);
+        } else {
+            player.sendSystemMessage(notice.message("worldawakened.ascension.available", "worldawakened.ascension.queued"));
+        }
     }
 
     public static void sendGlowStyleState(ServerPlayer player, Mob mob) {
@@ -99,19 +138,17 @@ public final class WorldAwakenedNetwork {
         sendConfigSnapshot(player, "ready", "");
     }
 
-    private static void handleOpenAscensionOffer(WorldAwakenedOpenAscensionOfferPayload payload, IPayloadContext context) {
+    private static void dispatchAscension(Object payload, IPayloadContext context, String method) {
         context.enqueueWork(() -> {
             try {
-                Class<?> handlerClass = Class.forName("net.sprocketgames.worldawakened.network.client.WorldAwakenedClientAscensionPayloadHandler");
-                handlerClass.getMethod("handleOpenOffer", String.class).invoke(null, payload.payloadJson());
-            } catch (ClassNotFoundException ignored) {
-                // Dedicated server side: no client handler present.
+                Class<?> handler = Class.forName("net.sprocketgames.worldawakened.network.client.WorldAwakenedClientAscensionPayloadHandler");
+                handler.getMethod(method, payload.getClass()).invoke(null, payload);
             } catch (ReflectiveOperationException exception) {
                 WorldAwakenedLog.warn(
                         LOGGER,
                         WorldAwakenedLogCategory.PIPELINE,
-                        "Failed to dispatch open ascension offer payload to client handler: {}",
-                        exception.toString());
+                        "Failed to dispatch Ascension payload to {}: {}",
+                        method, exception.getCause() == null ? exception : exception.getCause());
             }
         });
     }
@@ -183,7 +220,7 @@ public final class WorldAwakenedNetwork {
                         WorldAwakenedLogCategory.CONFIG,
                         "Rejected unauthorized native configuration packet: code={} player={}",
                         WorldAwakenedDiagnosticCodes.NATIVE_CONFIG_PERMISSION_DENIED,
-                        player.getGameProfile().getName());
+                        player.getGameProfile().name());
                 return;
             }
 
@@ -215,7 +252,7 @@ public final class WorldAwakenedNetwork {
             if (before.settings().defaultGameplayEnabled() != candidate.defaultGameplayEnabled()) {
                 candidateDatapack = WorldAwakenedConfigService.withPreviewSettings(
                         candidate,
-                        () -> WorldAwakenedMod.DATAPACK_SERVICE.compile(player.getServer().getResourceManager()));
+                        () -> WorldAwakenedMod.DATAPACK_SERVICE.compile(player.level().getServer()));
                 int currentErrors = WorldAwakenedMod.DATAPACK_SERVICE.currentSnapshot().validationSummary().errorCount();
                 if (candidateDatapack.validationSummary().errorCount() > currentErrors) {
                     sendConfigSnapshot(
@@ -227,10 +264,10 @@ public final class WorldAwakenedNetwork {
             }
 
             WorldAwakenedConfigService.ApplyResult result = WorldAwakenedConfigService.apply(
-                    player.serverLevel(),
+                    player.level(),
                     payload.baseRevision(),
                     candidate,
-                    player.getGameProfile().getName());
+                    player.getGameProfile().name());
             if (!result.accepted()) {
                 sendConfigSnapshot(player, result.status().name().toLowerCase(java.util.Locale.ROOT), result.message());
                 return;
@@ -238,10 +275,18 @@ public final class WorldAwakenedNetwork {
             if (candidateDatapack != null) {
                 WorldAwakenedMod.DATAPACK_SERVICE.publish(candidateDatapack, "native_config_apply");
             }
+            if (candidateDatapack != null
+                    || result.previous().settings().ascensionEnabled() != result.current().settings().ascensionEnabled()) {
+                WorldAwakenedMod.ASCENSION_SERVICE.reconcileAllOnlinePlayers(player.level().getServer(), "native_config_apply");
+            } else if (before.settings().progressionMode() != candidate.progressionMode()
+                    || !before.settings().ascensionTheme().equals(candidate.ascensionTheme())) {
+                player.level().getServer().getPlayerList().getPlayers().forEach(
+                        net.sprocketgames.worldawakened.progression.PlayerJourney::invalidate);
+            }
             if (result.previous().settings().pressureEventsEnabled()
                     && !result.current().settings().pressureEventsEnabled()
-                    && WorldAwakenedMod.INVASION_SERVICE.contextSnapshot(player.serverLevel()).invasionActive()) {
-                WorldAwakenedMod.INVASION_SERVICE.stopActiveInvasionFromCommand(player.serverLevel());
+                    && WorldAwakenedMod.INVASION_SERVICE.contextSnapshot(player.level()).invasionActive()) {
+                WorldAwakenedMod.INVASION_SERVICE.stopActiveInvasionFromCommand(player.level());
             }
             sendConfigSnapshot(player, "applied", result.message());
         });
@@ -265,8 +310,8 @@ public final class WorldAwakenedNetwork {
             }
             WorldAwakenedDatapackSnapshot source = WorldAwakenedMod.DATAPACK_SERVICE.sourceSnapshot();
             WorldAwakenedProfileOverrideService.ApplyResult result = payload.revert()
-                    ? WorldAwakenedProfileOverrideService.revert(player.serverLevel(), payload.baseRevision(), candidate.id(), source)
-                    : WorldAwakenedProfileOverrideService.apply(player.serverLevel(), payload.baseRevision(), candidate, source);
+                    ? WorldAwakenedProfileOverrideService.revert(player.level(), payload.baseRevision(), candidate.id(), source)
+                    : WorldAwakenedProfileOverrideService.apply(player.level(), payload.baseRevision(), candidate, source);
             if (result.accepted()) {
                 WorldAwakenedMod.DATAPACK_SERVICE.publish(source, payload.revert()
                         ? "native_profile_revert" : "native_profile_apply");
@@ -316,11 +361,18 @@ public final class WorldAwakenedNetwork {
                         ? decodeDefinitions(root, "rarities", RarityDefinition.CODEC, RarityDefinition::id)
                         : existingAuthoring.rarities();
                 WorldAwakenedDatapackSnapshot source = WorldAwakenedMod.DATAPACK_SERVICE.sourceSnapshot();
-                var result = WorldAwakenedProfileOverrideService.applyAuthoring(player.serverLevel(),
+                var entries = root.has("journal_entries")
+                        ? decodeDefinitions(root, "journal_entries", JournalDefinition.CODEC, JournalDefinition::id)
+                        : existingAuthoring.journalEntries();
+                var narratives = root.has("narratives")
+                        ? decodeDefinitions(root, "narratives", NarrativeDefinition.CODEC, NarrativeDefinition::id)
+                        : existingAuthoring.narratives();
+                var result = WorldAwakenedProfileOverrideService.applyAuthoring(player.level(),
                         payload.baseRevision(), stages, triggers, pools, phaseMutationConfigurations, rewards, offers, mutators,
-                        lootProfiles, configuredEffects, effectGenerationPools, rarities, source);
+                        lootProfiles, configuredEffects, effectGenerationPools, rarities, narratives, entries, source);
                 if (result.accepted()) {
                     WorldAwakenedMod.DATAPACK_SERVICE.publish(source, "native_profile_authoring_apply");
+                    WorldAwakenedMod.ASCENSION_SERVICE.reconcileAllOnlinePlayers(player.level().getServer(), "native_profile_authoring_apply");
                     sendConfigSnapshot(player, "applied", result.message());
                 } else sendConfigSnapshot(player, "validation_failed", result.message());
             } catch (RuntimeException exception) {
@@ -355,22 +407,23 @@ public final class WorldAwakenedNetwork {
                     new WorldAwakenedEditorSettings(true, old.difficultyIntensity(), old.mutationsEnabled(), old.mutationFrequencyMultiplier(),
                             old.allowMultipleMutations(), old.maximumMutationsPerMob(), old.pressureEventsEnabled(),
                             old.eventFrequencyMultiplier(), old.ascensionEnabled(), old.progressionMode(), old.maximumGeneratedNameDescriptors(),
-                            old.maximumGeneratedAscensionNameDescriptors()),
-                    () -> WorldAwakenedMod.DATAPACK_SERVICE.compile(player.getServer().getResourceManager()));
+                            old.maximumGeneratedAscensionNameDescriptors(), old.ascensionTheme(), old.journalTitle()),
+                    () -> WorldAwakenedMod.DATAPACK_SERVICE.compile(player.level().getServer()));
             WorldAwakenedDatapackSnapshot nextSource = WorldAwakenedConfigService.withPreviewSettings(next,
-                    () -> WorldAwakenedMod.DATAPACK_SERVICE.compile(player.getServer().getResourceManager()));
-            var configResult = WorldAwakenedConfigService.apply(player.serverLevel(), payload.settingsRevision(), next,
-                    player.getGameProfile().getName());
+                    () -> WorldAwakenedMod.DATAPACK_SERVICE.compile(player.level().getServer()));
+            var configResult = WorldAwakenedConfigService.apply(player.level(), payload.settingsRevision(), next,
+                    player.getGameProfile().name());
             if (!configResult.accepted()) { sendConfigSnapshot(player, "validation_failed", configResult.message()); return; }
             WorldAwakenedProfileOverrideService.ApplyResult profileResult;
             if ("copy_standard".equals(payload.operation())) profileResult = WorldAwakenedProfileOverrideService.copyProfile(
-                    player.serverLevel(), payload.profileRevision(), bundledDefaults(copiedSource.data()));
+                    player.level(), payload.profileRevision(), bundledDefaults(copiedSource.data()));
             else if ("start_empty".equals(payload.operation())) profileResult = WorldAwakenedProfileOverrideService.startEmptyProfile(
-                    player.serverLevel(), payload.profileRevision(), bundledDefaults(copiedSource.data()).mobMutators());
-            else profileResult = WorldAwakenedProfileOverrideService.replaceProfile(player.serverLevel(), payload.profileRevision(),
+                    player.level(), payload.profileRevision(), bundledDefaults(copiedSource.data()).mobMutators());
+            else profileResult = WorldAwakenedProfileOverrideService.replaceProfile(player.level(), payload.profileRevision(),
                     bundled ? "standard" : "empty", java.util.Map.of(), java.util.Map.of(), java.util.Map.of());
             if (!profileResult.accepted()) { sendConfigSnapshot(player, "stale_revision", profileResult.message()); return; }
             WorldAwakenedMod.DATAPACK_SERVICE.publish(nextSource, "native_profile_operation");
+            WorldAwakenedMod.ASCENSION_SERVICE.reconcileAllOnlinePlayers(player.level().getServer(), "native_profile_operation");
             sendConfigSnapshot(player, "applied", resetDefaults
                     ? "All WorldAwakened editor settings were restored to built-in defaults."
                     : profileResult.message());
@@ -384,7 +437,7 @@ public final class WorldAwakenedNetwork {
                 current.mutationsEnabled(), current.mutationFrequencyMultiplier(), current.allowMultipleMutations(),
                 current.maximumMutationsPerMob(), current.pressureEventsEnabled(), current.eventFrequencyMultiplier(),
                 current.ascensionEnabled(), current.progressionMode(), current.maximumGeneratedNameDescriptors(),
-                current.maximumGeneratedAscensionNameDescriptors());
+                current.maximumGeneratedAscensionNameDescriptors(), current.ascensionTheme(), current.journalTitle());
     }
 
     private static net.sprocketgames.worldawakened.data.load.WorldAwakenedCompiledData bundledDefaults(
@@ -397,15 +450,15 @@ public final class WorldAwakenedNetwork {
                 net.sprocketgames.worldawakened.spawning.selector.WorldAwakenedDataDrivenBossClassifier.fromMaps(java.util.List.copyOf(bossFlags.values())));
     }
 
-    private static <T> java.util.Map<ResourceLocation, T> defaults(java.util.Map<ResourceLocation, T> values) {
-        java.util.LinkedHashMap<ResourceLocation, T> result = new java.util.LinkedHashMap<>();
+    private static <T> java.util.Map<Identifier, T> defaults(java.util.Map<Identifier, T> values) {
+        java.util.LinkedHashMap<Identifier, T> result = new java.util.LinkedHashMap<>();
         values.forEach((id, value) -> { if (id.getNamespace().equals("worldawakened") && id.getPath().startsWith("defaults/")) result.put(id, value); });
         return java.util.Map.copyOf(result);
     }
 
-    private static <T> java.util.Map<ResourceLocation, T> decodeDefinitions(JsonObject root, String key,
-            com.mojang.serialization.Codec<T> codec, java.util.function.Function<T, ResourceLocation> idGetter) {
-        java.util.LinkedHashMap<ResourceLocation, T> values = new java.util.LinkedHashMap<>();
+    private static <T> java.util.Map<Identifier, T> decodeDefinitions(JsonObject root, String key,
+            com.mojang.serialization.Codec<T> codec, java.util.function.Function<T, Identifier> idGetter) {
+        java.util.LinkedHashMap<Identifier, T> values = new java.util.LinkedHashMap<>();
         JsonArray array = root.has(key) ? root.getAsJsonArray(key) : new JsonArray();
         for (var json : array) {
             T value = codec.parse(JsonOps.INSTANCE, json).getOrThrow(message -> new IllegalArgumentException(message));
@@ -416,62 +469,28 @@ public final class WorldAwakenedNetwork {
 
     private static void handleSelectAscensionReward(WorldAwakenedSelectAscensionRewardPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
-            if (!WorldAwakenedFeatureGates.ascensionEnabled()) {
-                return;
-            }
-            if (!(context.player() instanceof ServerPlayer player)) {
-                return;
-            }
+            if (!(context.player() instanceof ServerPlayer player)) return;
 
-            ResourceLocation rewardId = ResourceLocation.tryParse(payload.rewardId());
-            if (rewardId == null) {
-                WorldAwakenedLog.debug(
-                        LOGGER,
-                        WorldAwakenedLogCategory.PIPELINE,
-                        "Rejected ascension selection packet with invalid reward id '{}' from {}",
-                        payload.rewardId(),
-                        player.getGameProfile().getName());
-                return;
-            }
-
-            WorldAwakenedAscensionService.ChooseResult result = WorldAwakenedMod.ASCENSION_SERVICE.chooseReward(
-                    player.serverLevel(),
-                    player,
-                    payload.offerInstanceId(),
-                    rewardId,
-                    "packet");
+            Identifier rewardId = Identifier.tryParse(payload.rewardId());
+            WorldAwakenedAscensionService.ChooseResult result = rewardId == null || payload.requestId().isBlank()
+                    ? new WorldAwakenedAscensionService.ChooseResult(
+                            WorldAwakenedAscensionService.ChooseStatus.REJECTED, "invalid_request")
+                    : WorldAwakenedMod.ASCENSION_SERVICE.chooseFromScreen(
+                            player, payload.offerInstanceId(), rewardId, payload.revision());
+            PacketDistributor.sendToPlayer(player, WorldAwakenedAscensionResultPayload.reply(payload, result));
             if (result.status() != WorldAwakenedAscensionService.ChooseStatus.ACCEPTED) {
                 WorldAwakenedLog.debug(
                         LOGGER,
                         WorldAwakenedLogCategory.PIPELINE,
                         "Rejected ascension selection packet from {} reason={}",
-                        player.getGameProfile().getName(),
+                        player.getGameProfile().name(),
                         result.detail());
             }
         });
     }
 
-    private static JsonObject toJson(WorldAwakenedAscensionService.OpenOfferView view) {
-        JsonObject root = new JsonObject();
-        root.addProperty("instance_id", view.instanceId());
-        root.addProperty("offer_id", view.offerId().toString());
-        root.addProperty("title", view.title());
-        root.addProperty("description", view.description());
-
-        JsonArray rewards = new JsonArray();
-        for (WorldAwakenedAscensionService.RewardChoiceView reward : view.rewards()) {
-            JsonObject rewardNode = new JsonObject();
-            rewardNode.addProperty("id", reward.rewardId().toString());
-            rewardNode.addProperty("title", reward.title());
-            rewardNode.addProperty("description", reward.description());
-            rewardNode.addProperty("rarity", reward.rarity());
-            rewards.add(rewardNode);
-        }
-        root.add("rewards", rewards);
-        return root;
-    }
-
     private static void sendConfigSnapshot(ServerPlayer player, String status, String message) {
+        if (!WorldAwakenedConfigService.isAuthorized(player)) return;
         WorldAwakenedConfigService.ConfigSnapshot snapshot = WorldAwakenedConfigService.snapshot();
         WorldAwakenedEditorSettings settings = snapshot.settings();
         JsonObject root = new JsonObject();
@@ -491,13 +510,13 @@ public final class WorldAwakenedNetwork {
         root.addProperty("active_profile", profileName);
         root.addProperty("profile_kind", overrides.profileKind());
         root.addProperty("profile_revision", overrides.revision());
-        root.addProperty("profile_summary", datapack.data().stages().size() + " stages • "
-                + datapack.data().mutationPools().size() + " pools • " + datapack.data().mobMutators().size()
-                + " mutators • " + datapack.data().ascensionRewards().size() + " Ascension rewards • "
+        root.addProperty("profile_summary", datapack.data().stages().size() + " stages Ã¢â‚¬Â¢ "
+                + datapack.data().mutationPools().size() + " pools Ã¢â‚¬Â¢ " + datapack.data().mobMutators().size()
+                + " mutators Ã¢â‚¬Â¢ " + datapack.data().ascensionRewards().size() + " Ascension rewards Ã¢â‚¬Â¢ "
                 + datapack.data().invasionProfiles().size() + " pressure events");
 
         WorldAwakenedProgressionMode mode = settings.progressionMode();
-        int unlocked = WorldAwakenedMod.STAGE_SERVICE.getUnlockedStages(player.serverLevel(), player).size();
+        int unlocked = WorldAwakenedMod.STAGE_SERVICE.getUnlockedStages(player.level(), player).size();
         int total = WorldAwakenedMod.STAGE_SERVICE.stageRegistry().orderedStages().size();
         root.addProperty("progression_mode", mode.serializedName());
         root.addProperty("progression_summary", unlocked + " of " + total + " stages unlocked");
@@ -527,7 +546,7 @@ public final class WorldAwakenedNetwork {
         root.add("bounds", bounds);
 
         JsonArray pools = new JsonArray();
-        Map<net.minecraft.resources.ResourceLocation, MutationPoolDefinition> sourcePools =
+        Map<net.minecraft.resources.Identifier, MutationPoolDefinition> sourcePools =
                 WorldAwakenedMod.DATAPACK_SERVICE.sourceSnapshot().data().mutationPools();
         datapack.data().mutationPools().values().stream()
                 .sorted(java.util.Comparator.comparing(pool -> pool.id().toString()))
@@ -552,7 +571,7 @@ public final class WorldAwakenedNetwork {
                     node.add("definition", json);
                     node.addProperty("world_authored", overrides.stages().containsKey(stage.id()));
                     node.addProperty("source_backed", WorldAwakenedMod.DATAPACK_SERVICE.sourceSnapshot().data().stages().containsKey(stage.id()));
-                    node.addProperty("unlocked", WorldAwakenedMod.STAGE_SERVICE.getUnlockedStages(player.serverLevel(), player).contains(stage.id()));
+                    node.addProperty("unlocked", WorldAwakenedMod.STAGE_SERVICE.getUnlockedStages(player.level(), player).contains(stage.id()));
                     JsonArray uses = new JsonArray(); stageUses(datapack, overrides, stage.id()).forEach(uses::add); node.add("used_by", uses);
                     stages.add(node);
                 }));
@@ -581,6 +600,10 @@ public final class WorldAwakenedNetwork {
         root.add("world_authored_configured_effects", encodeDefinitions(overrides.configuredEffects().values(), ConfiguredEffectDefinition.CODEC));
         root.add("effect_generation_pools", encodeDefinitions(datapack.data().effectGenerationPools().values(), EffectGenerationPoolDefinition.CODEC));
         root.add("world_authored_effect_generation_pools", encodeDefinitions(overrides.effectGenerationPools().values(), EffectGenerationPoolDefinition.CODEC));
+        root.add("journal_entries",encodeDefinitions(datapack.data().journalEntries().values(),JournalDefinition.CODEC));
+        root.add("world_authored_journal_entries",encodeDefinitions(overrides.journalEntries().values(),JournalDefinition.CODEC));
+        root.add("narratives", encodeDefinitions(datapack.data().narratives().values(), NarrativeDefinition.CODEC));
+        root.add("world_authored_narratives", encodeDefinitions(overrides.narratives().values(), NarrativeDefinition.CODEC));
         root.add("rarities", encodeDefinitions(datapack.data().rarities().values(), RarityDefinition.CODEC));
         root.add("world_authored_rarities", encodeDefinitions(overrides.rarities().values(), RarityDefinition.CODEC));
 
@@ -598,38 +621,39 @@ public final class WorldAwakenedNetwork {
 
         JsonArray entities = new JsonArray();
         BuiltInRegistries.ENTITY_TYPE.entrySet().stream()
-                .sorted(java.util.Comparator.comparing(entry -> entry.getKey().location().toString()))
+                .sorted(java.util.Comparator.comparing(entry -> entry.getKey().identifier().toString()))
                 .forEach(entry -> {
-                    if (!WorldAwakenedProfileOverrideService.livingEntityIds().contains(entry.getKey().location())) return;
+                    if (!WorldAwakenedProfileOverrideService.livingEntityIds().contains(entry.getKey().identifier())) return;
                     JsonObject node = new JsonObject();
-                    node.addProperty("id", entry.getKey().location().toString());
+                    node.addProperty("id", entry.getKey().identifier().toString());
                     node.addProperty("name", entry.getValue().getDescription().getString());
-                    node.addProperty("namespace", entry.getKey().location().getNamespace());
+                    node.addProperty("namespace", entry.getKey().identifier().getNamespace());
                     entities.add(node);
                 });
         root.add("living_entities", entities);
         JsonArray items = new JsonArray();
         BuiltInRegistries.ITEM.entrySet().stream()
-                .sorted(java.util.Comparator.comparing(entry -> entry.getKey().location().toString()))
+                .sorted(java.util.Comparator.comparing(entry -> entry.getKey().identifier().toString()))
                 .forEach(entry -> {
                     JsonObject node = new JsonObject();
-                    node.addProperty("id", entry.getKey().location().toString());
-                    node.addProperty("name", entry.getValue().getDescription().getString());
-                    node.addProperty("namespace", entry.getKey().location().getNamespace());
+                    node.addProperty("id", entry.getKey().identifier().toString());
+                    node.addProperty("name", entry.getValue().getDefaultInstance().getHoverName().getString());
+                    node.addProperty("namespace", entry.getKey().identifier().getNamespace());
                     items.add(node);
                 });
         root.add("items", items);
         JsonArray lootTables = new JsonArray();
-        player.getServer().reloadableRegistries().getKeys(Registries.LOOT_TABLE).stream()
+        player.level().getServer().reloadableRegistries().lookup().lookupOrThrow(Registries.LOOT_TABLE)
+                .listElementIds().map(key -> key.identifier())
                 .filter(id -> id.getPath().startsWith("chests/"))
-                .sorted(java.util.Comparator.comparing(ResourceLocation::toString))
+                .sorted(java.util.Comparator.comparing(Identifier::toString))
                 .forEach(id -> lootTables.add(id.toString()));
         root.add("chest_loot_tables", lootTables);
         JsonArray dimensions = new JsonArray();
-        player.getServer().levelKeys().stream().map(key -> key.location().toString()).sorted().forEach(dimensions::add);
+        player.level().getServer().levelKeys().stream().map(key -> key.identifier().toString()).sorted().forEach(dimensions::add);
         root.add("dimensions", dimensions);
         JsonArray advancements = new JsonArray();
-        player.getServer().getAdvancements().getAllAdvancements().stream()
+        player.level().getServer().getAdvancements().getAllAdvancements().stream()
                 .sorted(java.util.Comparator.comparing(holder -> holder.id().toString()))
                 .forEach(holder -> {
                     JsonObject node = new JsonObject();
@@ -648,8 +672,8 @@ public final class WorldAwakenedNetwork {
     }
 
     static MutationPoolDefinition authoringPoolDefinition(MutationPoolDefinition runtime,
-            Map<net.minecraft.resources.ResourceLocation, MutationPoolDefinition> authored,
-            Map<net.minecraft.resources.ResourceLocation, MutationPoolDefinition> source) {
+            Map<net.minecraft.resources.Identifier, MutationPoolDefinition> authored,
+            Map<net.minecraft.resources.Identifier, MutationPoolDefinition> source) {
         MutationPoolDefinition worldDefinition = authored.get(runtime.id());
         if (worldDefinition != null) return worldDefinition;
         return source.getOrDefault(runtime.id(), runtime);
@@ -663,7 +687,7 @@ public final class WorldAwakenedNetwork {
     }
 
     private static java.util.List<String> stageUses(WorldAwakenedDatapackSnapshot snapshot,
-            WorldAwakenedProfileOverrideService.State authored, ResourceLocation stageId) {
+            WorldAwakenedProfileOverrideService.State authored, Identifier stageId) {
         java.util.LinkedHashSet<String> uses = new java.util.LinkedHashSet<>();
         String needle = "\"" + stageId + "\"";
         snapshot.data().mutationPools().forEach((id, value) -> addUse(uses, "Mutation pool", id,
@@ -683,7 +707,7 @@ public final class WorldAwakenedNetwork {
         return java.util.List.copyOf(uses);
     }
 
-    private static <T> void addUse(java.util.Set<String> uses, String kind, ResourceLocation id,
+    private static <T> void addUse(java.util.Set<String> uses, String kind, Identifier id,
             com.mojang.serialization.Codec<T> codec, T value, String needle) {
         if (codec.encodeStart(JsonOps.INSTANCE, value).result().map(json -> json.toString().contains(needle)).orElse(false))
             uses.add(kind + ": " + id);
@@ -705,12 +729,12 @@ public final class WorldAwakenedNetwork {
         return node;
     }
 
-    private static String poolOrigin(ServerPlayer player, ResourceLocation id, boolean overridden) {
+    private static String poolOrigin(ServerPlayer player, Identifier id, boolean overridden) {
         if (overridden) return WorldAwakenedMod.DATAPACK_SERVICE.sourceSnapshot().data().mutationPools().containsKey(id)
                 ? "World override" : "World authored";
-        ResourceLocation resourceId = ResourceLocation.fromNamespaceAndPath(
+        Identifier resourceId = Identifier.fromNamespaceAndPath(
                 id.getNamespace(), "mutation_pools/" + id.getPath() + ".json");
-        var stack = player.getServer().getResourceManager().getResourceStack(resourceId);
+        var stack = player.level().getServer().getResourceManager().getResourceStack(resourceId);
         if (!stack.isEmpty()) {
             String pack = stack.getLast().sourcePackId();
             boolean bundled = id.getNamespace().equals("worldawakened") && id.getPath().startsWith("defaults/")
@@ -721,7 +745,7 @@ public final class WorldAwakenedNetwork {
                 ? "Bundled Standard" : "External datapack";
     }
 
-    private static String readableJsonText(com.google.gson.JsonElement value, ResourceLocation fallback) {
+    private static String readableJsonText(com.google.gson.JsonElement value, Identifier fallback) {
         if (value != null && value.isJsonPrimitive()) return value.getAsString();
         if (value != null && value.isJsonObject()) {
             JsonObject object = value.getAsJsonObject();
@@ -733,7 +757,7 @@ public final class WorldAwakenedNetwork {
         return readableDefinitionId(fallback);
     }
 
-    private static String readableDefinitionId(ResourceLocation fallback) {
+    private static String readableDefinitionId(Identifier fallback) {
         String path = fallback.getPath();
         int slash = path.lastIndexOf('/');
         if (slash >= 0) path = path.substring(slash + 1);

@@ -109,6 +109,8 @@ class WorldAwakenedCommandsDebugTreeStructureTest {
                 .map(CommandNode::getName)
                 .collect(Collectors.toSet());
 
+        assertTrue(topLevelChildren.contains("perf"), "Expected /wa debug perf");
+        assertTrue(debugTree.build().getChild("perf").getChild("reset") != null);
         assertTrue(topLevelChildren.contains("clear"), "Expected /wa debug clear");
         assertTrue(topLevelChildren.contains("reset"), "Expected /wa debug reset");
         assertTrue(topLevelChildren.contains("mutators"), "Expected /wa debug mutators");
@@ -217,6 +219,7 @@ class WorldAwakenedCommandsDebugTreeStructureTest {
         try {
             Method method = WorldAwakenedCommands.class.getDeclaredMethod(
                     "buildDebugTree",
+                    net.sprocketgames.worldawakened.rules.WorldAwakenedRuleService.class,
                     WorldAwakenedDatapackService.class,
                     WorldAwakenedStageService.class,
                     WorldAwakenedAscensionService.class,
@@ -229,6 +232,7 @@ class WorldAwakenedCommandsDebugTreeStructureTest {
             method.setAccessible(true);
             return (LiteralArgumentBuilder<CommandSourceStack>) method.invoke(
                     null,
+                    mock(net.sprocketgames.worldawakened.rules.WorldAwakenedRuleService.class),
                     datapackService,
                     stageService,
                     ascensionService,

@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 /** Resolves a generated mutation's descriptor prefix once, from its selected effect snapshot. */
 public final class WorldAwakenedGeneratedNameResolver {
@@ -48,7 +48,7 @@ public final class WorldAwakenedGeneratedNameResolver {
                 + " & " + descriptors.getLast();
     }
 
-    public record DescriptorCandidate(ResourceLocation sourceId, int power, Optional<String> descriptor) {
+    public record DescriptorCandidate(Identifier sourceId, int power, Optional<String> descriptor) {
         public DescriptorCandidate {
             descriptor = descriptor == null ? Optional.empty() : descriptor.map(String::trim).filter(value -> !value.isEmpty());
         }

@@ -4,22 +4,22 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 public final class WorldAwakenedCompiledEntitySelector {
-    private final Set<ResourceLocation> eligibleEntities;
+    private final Set<Identifier> eligibleEntities;
     private final Set<String> eligibleEntityTags;
     private final Set<String> eligibleNamespaces;
     private final Set<String> eligibleMobCategories;
-    private final Set<ResourceLocation> excludedEntities;
+    private final Set<Identifier> excludedEntities;
     private final Set<String> excludedEntityTags;
 
     private WorldAwakenedCompiledEntitySelector(
-            Set<ResourceLocation> eligibleEntities,
+            Set<Identifier> eligibleEntities,
             Set<String> eligibleEntityTags,
             Set<String> eligibleNamespaces,
             Set<String> eligibleMobCategories,
-            Set<ResourceLocation> excludedEntities,
+            Set<Identifier> excludedEntities,
             Set<String> excludedEntityTags) {
         this.eligibleEntities = eligibleEntities;
         this.eligibleEntityTags = eligibleEntityTags;
@@ -43,7 +43,7 @@ public final class WorldAwakenedCompiledEntitySelector {
         if (excludedEntities.contains(context.entityId())) {
             return false;
         }
-        for (ResourceLocation tagId : context.entityTags()) {
+        for (Identifier tagId : context.entityTags()) {
             if (excludedEntityTags.contains(tagId.toString().toLowerCase(Locale.ROOT))) {
                 return false;
             }
@@ -63,7 +63,7 @@ public final class WorldAwakenedCompiledEntitySelector {
         if (eligibleMobCategories.contains(context.mobCategory().toLowerCase(Locale.ROOT))) {
             return true;
         }
-        for (ResourceLocation tagId : context.entityTags()) {
+        for (Identifier tagId : context.entityTags()) {
             if (eligibleEntityTags.contains(tagId.toString().toLowerCase(Locale.ROOT))) {
                 return true;
             }

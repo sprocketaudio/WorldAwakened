@@ -8,13 +8,13 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.definition.MutationComponentDefinition;
 
 public final class WorldAwakenedMutationComponentValidation {
-    private static final ResourceLocation REINFORCEMENT_SUMMON = ResourceLocation.fromNamespaceAndPath("worldawakened", "reinforcement_summon");
-    private static final ResourceLocation SUMMON_COOLDOWN = ResourceLocation.fromNamespaceAndPath("worldawakened", "summon_cooldown");
-    private static final ResourceLocation SUMMON_CAP = ResourceLocation.fromNamespaceAndPath("worldawakened", "summon_cap");
+    private static final Identifier REINFORCEMENT_SUMMON = Identifier.fromNamespaceAndPath("worldawakened", "reinforcement_summon");
+    private static final Identifier SUMMON_COOLDOWN = Identifier.fromNamespaceAndPath("worldawakened", "summon_cooldown");
+    private static final Identifier SUMMON_CAP = Identifier.fromNamespaceAndPath("worldawakened", "summon_cap");
 
     private WorldAwakenedMutationComponentValidation() {
     }
@@ -26,8 +26,8 @@ public final class WorldAwakenedMutationComponentValidation {
             return new Result(List.copyOf(issues), List.of());
         }
 
-        LinkedHashSet<ResourceLocation> activeTypeIds = new LinkedHashSet<>();
-        Map<ResourceLocation, Integer> activeCounts = new LinkedHashMap<>();
+        LinkedHashSet<Identifier> activeTypeIds = new LinkedHashSet<>();
+        Map<Identifier, Integer> activeCounts = new LinkedHashMap<>();
         Map<Integer, WorldAwakenedMutationComponentType> activeTypesByIndex = new LinkedHashMap<>();
 
         for (int index = 0; index < components.size(); index++) {
@@ -44,6 +44,11 @@ public final class WorldAwakenedMutationComponentValidation {
                 continue;
             }
 
+            if (!WorldAwakenedMutationComponentRegistry.hasLiveRuntimeHandler(component.type())) {
+                issues.add(new Issue(IssueKind.NO_RUNTIME_RESULT,
+                        "components[" + index + "] no live handler for " + component.type()));
+                continue;
+            }
             WorldAwakenedMutationComponentType resolvedType = type.get();
             int componentIndex = index;
             Optional<String> parameterError = resolvedType.parameterValidator().validate(component.parameters());
@@ -60,7 +65,7 @@ public final class WorldAwakenedMutationComponentValidation {
             issues.add(new Issue(IssueKind.NO_RUNTIME_RESULT, "all components are disabled or invalid"));
         }
 
-        for (Map.Entry<ResourceLocation, Integer> entry : activeCounts.entrySet()) {
+        for (Map.Entry<Identifier, Integer> entry : activeCounts.entrySet()) {
             if (entry.getValue() < 2) {
                 continue;
             }
@@ -79,8 +84,8 @@ public final class WorldAwakenedMutationComponentValidation {
                 }
                 MutationComponentDefinition leftComponent = components.get(left.getKey());
                 MutationComponentDefinition rightComponent = components.get(right.getKey());
-                ResourceLocation leftType = left.getValue().id();
-                ResourceLocation rightType = right.getValue().id();
+                Identifier leftType = left.getValue().id();
+                Identifier rightType = right.getValue().id();
 
                 if (left.getValue().incompatibleWith().contains(rightType) || right.getValue().incompatibleWith().contains(leftType)) {
                     issues.add(new Issue(
@@ -133,6 +138,6 @@ public final class WorldAwakenedMutationComponentValidation {
 
     public record Result(
             List<Issue> issues,
-            List<ResourceLocation> activeComponentTypes) {
+            List<Identifier> activeComponentTypes) {
     }
 }

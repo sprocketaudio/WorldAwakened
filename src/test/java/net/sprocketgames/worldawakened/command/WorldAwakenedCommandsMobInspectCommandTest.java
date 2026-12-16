@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import java.lang.reflect.Method;
 import java.util.List;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -20,6 +21,7 @@ import com.google.gson.JsonObject;
 
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.nbt.CompoundTag;
+import net.sprocketgames.worldawakened.VanillaItemTestSupport;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -33,6 +35,11 @@ import net.sprocketgames.worldawakened.mutator.WorldAwakenedMutatorService;
 import net.sprocketgames.worldawakened.mutator.WorldAwakenedMutationCombatState;
 
 class WorldAwakenedCommandsMobInspectCommandTest {
+    @BeforeAll
+    static void bindItemComponents() {
+        VanillaItemTestSupport.registries();
+    }
+
     @Test
     void buildMobTreeSupportsAimedAndExplicitInspectForms() {
         WorldAwakenedMutatorService mutatorService = mock(WorldAwakenedMutatorService.class);
@@ -120,7 +127,7 @@ class WorldAwakenedCommandsMobInspectCommandTest {
                 EquipmentSlot.BODY)) {
             doReturn(ItemStack.EMPTY).when(mob).getItemBySlot(slot);
         }
-        doReturn(List.of(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 60, 1)))
+        doReturn(List.of(new MobEffectInstance(MobEffects.SLOWNESS, 60, 1)))
                 .when(mob).getActiveEffects();
 
         assertTrue(WorldAwakenedCommands.formatMobEquipment(mob).getFirst().contains("minecraft:iron_sword"));

@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 
 import com.google.gson.JsonParser;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.definition.StageDefinition;
 import net.sprocketgames.worldawakened.data.definition.StageUnlockPolicy;
 
@@ -118,16 +118,16 @@ class WorldAwakenedProgressionStateEditorTest {
                 false);
     }
 
-    private static ResourceLocation id(String value) {
+    private static Identifier id(String value) {
         String[] parts = value.split(":", 2);
-        return ResourceLocation.fromNamespaceAndPath(parts[0], parts[1]);
+        return Identifier.fromNamespaceAndPath(parts[0], parts[1]);
     }
 
     private static final class InMemoryState implements WorldAwakenedMutableStageState, WorldAwakenedMutableTriggerState, WorldAwakenedMutableRuleState {
-        private final Set<ResourceLocation> unlockedStages = new LinkedHashSet<>();
-        private final Map<ResourceLocation, Long> unlockTimestamps = new LinkedHashMap<>();
-        private final Map<ResourceLocation, String> unlockSources = new LinkedHashMap<>();
-        private final Map<String, ResourceLocation> activeGroupStages = new LinkedHashMap<>();
+        private final Set<Identifier> unlockedStages = new LinkedHashSet<>();
+        private final Map<Identifier, Long> unlockTimestamps = new LinkedHashMap<>();
+        private final Map<Identifier, String> unlockSources = new LinkedHashMap<>();
+        private final Map<String, Identifier> activeGroupStages = new LinkedHashMap<>();
         private final Map<String, Long> triggerCooldowns = new LinkedHashMap<>();
         private final Set<String> consumedOneShotTriggers = new LinkedHashSet<>();
         private final Map<String, Integer> triggerCounters = new LinkedHashMap<>();
@@ -136,22 +136,22 @@ class WorldAwakenedProgressionStateEditorTest {
         private boolean dirty;
 
         @Override
-        public Set<ResourceLocation> unlockedStages() {
+        public Set<Identifier> unlockedStages() {
             return unlockedStages;
         }
 
         @Override
-        public Map<ResourceLocation, Long> unlockTimestamps() {
+        public Map<Identifier, Long> unlockTimestamps() {
             return unlockTimestamps;
         }
 
         @Override
-        public Map<ResourceLocation, String> unlockSources() {
+        public Map<Identifier, String> unlockSources() {
             return unlockSources;
         }
 
         @Override
-        public Map<String, ResourceLocation> activeGroupStages() {
+        public Map<String, Identifier> activeGroupStages() {
             return activeGroupStages;
         }
 

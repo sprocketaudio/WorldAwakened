@@ -1,5 +1,7 @@
 package net.sprocketgames.worldawakened.config;
 
+import net.sprocketgames.worldawakened.progression.JournalDefinition;
+import net.sprocketgames.worldawakened.narrative.NarrativeDefinition;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -8,20 +10,24 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.serialization.JsonOps;
 
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.LivingEntity;
 import net.sprocketgames.worldawakened.WorldAwakenedMod;
 import net.sprocketgames.worldawakened.data.definition.MutationPoolDefinition;
+import net.sprocketgames.worldawakened.data.definition.RuleDefinition;
 import net.sprocketgames.worldawakened.data.definition.StageDefinition;
 import net.sprocketgames.worldawakened.data.definition.TriggerRuleDefinition;
 import net.sprocketgames.worldawakened.data.load.WorldAwakenedCompiledData;
@@ -35,18 +41,18 @@ import net.sprocketgames.worldawakened.data.validation.WorldAwakenedMutationPool
 public final class WorldAwakenedProfileOverrideService {
     public static final int MAX_MUTATORS_PER_ENTITY = 8;
     private static final AtomicReference<State> ACTIVE = new AtomicReference<>(State.empty());
-    private static final AtomicReference<Set<ResourceLocation>> LIVING_ENTITY_IDS = new AtomicReference<>(Set.of());
+    private static final AtomicReference<Set<Identifier>> LIVING_ENTITY_IDS = new AtomicReference<>(Set.of());
 
     private WorldAwakenedProfileOverrideService() {}
 
     public static synchronized boolean bind(MinecraftServer server) {
         WorldAwakenedProfileOverrideSavedData data = WorldAwakenedProfileOverrideSavedData.get(server.overworld());
         ACTIVE.set(state(data));
-        java.util.LinkedHashSet<ResourceLocation> living = new java.util.LinkedHashSet<>();
+        java.util.LinkedHashSet<Identifier> living = new java.util.LinkedHashSet<>();
         BuiltInRegistries.ENTITY_TYPE.entrySet().stream()
-                .sorted(java.util.Comparator.comparing(entry -> entry.getKey().location().toString()))
+                .sorted(java.util.Comparator.comparing(entry -> entry.getKey().identifier().toString()))
                 .forEach(entry -> {
-                    if (isLivingType(server.overworld(), entry.getValue())) living.add(entry.getKey().location());
+                    if (isLivingType(server.overworld(), entry.getValue())) living.add(entry.getKey().identifier());
                 });
         LIVING_ENTITY_IDS.set(Set.copyOf(living));
         return !ACTIVE.get().isEmpty();
@@ -54,16 +60,16 @@ public final class WorldAwakenedProfileOverrideService {
 
     public static synchronized void unbind() { ACTIVE.set(State.empty()); LIVING_ENTITY_IDS.set(Set.of()); }
     public static State state() { return ACTIVE.get(); }
-    public static Set<ResourceLocation> livingEntityIds() { return LIVING_ENTITY_IDS.get(); }
+    public static Set<Identifier> livingEntityIds() { return LIVING_ENTITY_IDS.get(); }
 
     public static WorldAwakenedDatapackSnapshot overlay(WorldAwakenedDatapackSnapshot source) {
         State authored = ACTIVE.get();
         if (authored.isEmpty()) return source;
-        LinkedHashMap<ResourceLocation, StageDefinition> stages = new LinkedHashMap<>(source.data().stages());
+        LinkedHashMap<Identifier, StageDefinition> stages = new LinkedHashMap<>(source.data().stages());
         stages.putAll(authored.stages());
-        LinkedHashMap<ResourceLocation, TriggerRuleDefinition> triggers = new LinkedHashMap<>(source.data().triggerRules());
+        LinkedHashMap<Identifier, TriggerRuleDefinition> triggers = new LinkedHashMap<>(source.data().triggerRules());
         triggers.putAll(authored.triggerRules());
-        LinkedHashMap<ResourceLocation, MutationPoolDefinition> pools = new LinkedHashMap<>(source.data().mutationPools());
+        LinkedHashMap<Identifier, MutationPoolDefinition> pools = new LinkedHashMap<>(source.data().mutationPools());
         pools.putAll(authored.mutationPools());
         compilePhaseMutationConfigurations(pools, authored.phaseMutationConfigurations(), stages);
         WorldAwakenedCompiledData data = source.data();
@@ -79,14 +85,15 @@ public final class WorldAwakenedProfileOverrideService {
                 Map.copyOf(stages), Map.copyOf(triggers), rules, rewards, offers,
                 mutators, Map.copyOf(pools), loot, invasions, integrations, bossFlags,
                 merged(data.rarities(), authored.rarities()), merged(data.configuredEffects(), authored.configuredEffects()),
-                merged(data.effectGenerationPools(), authored.effectGenerationPools()),
+                merged(data.effectGenerationPools(), authored.effectGenerationPools()), merged(data.narratives(), authored.narratives()),
+                merged(data.journalEntries(), authored.journalEntries()),
                 net.sprocketgames.worldawakened.spawning.selector.WorldAwakenedDataDrivenBossClassifier.fromMaps(List.copyOf(bossFlags.values()))),
                 source.validationSummary());
     }
 
-    private static <T> Map<ResourceLocation, T> merged(Map<ResourceLocation, T> source, Map<ResourceLocation, T> authored) {
+    private static <T> Map<Identifier, T> merged(Map<Identifier, T> source, Map<Identifier, T> authored) {
         if (authored.isEmpty()) return source;
-        LinkedHashMap<ResourceLocation, T> result = new LinkedHashMap<>(source); result.putAll(authored); return Map.copyOf(result);
+        LinkedHashMap<Identifier, T> result = new LinkedHashMap<>(source); result.putAll(authored); return Map.copyOf(result);
     }
 
     public static List<String> validate(MinecraftServer server, MutationPoolDefinition candidate,
@@ -103,13 +110,13 @@ public final class WorldAwakenedProfileOverrideService {
         if (maximum < 1 || maximum > MAX_MUTATORS_PER_ENTITY) {
             errors.add("Maximum mutations per mob must be between 1 and " + MAX_MUTATORS_PER_ENTITY + ".");
         }
-        for (ResourceLocation entityId : candidate.eligibleEntities()) {
+        for (Identifier entityId : candidate.eligibleEntities()) {
             if (!LIVING_ENTITY_IDS.get().contains(entityId)) {
                 errors.add("Unknown or non-living entity: " + entityId);
             }
         }
-        for (ResourceLocation dimensionId : candidate.eligibleDimensions()) {
-            if (server.levelKeys().stream().noneMatch(key -> key.location().equals(dimensionId))) {
+        for (Identifier dimensionId : candidate.eligibleDimensions()) {
+            if (server.levelKeys().stream().noneMatch(key -> key.identifier().equals(dimensionId))) {
                 errors.add("Dimension is not available on this server: " + dimensionId);
             }
         }
@@ -124,9 +131,9 @@ public final class WorldAwakenedProfileOverrideService {
             return new ApplyResult(false, "The profile changed on the server. Review the refreshed pool and try again.");
         }
         List<String> errors = new ArrayList<>(validate(level.getServer(), candidate, source));
-        Map<ResourceLocation, StageDefinition> stages = data.stages();
-        Map<ResourceLocation, TriggerRuleDefinition> triggers = data.triggerRules();
-        Map<ResourceLocation, MutationPoolDefinition> pools = new LinkedHashMap<>(data.mutationPools());
+        Map<Identifier, StageDefinition> stages = data.stages();
+        Map<Identifier, TriggerRuleDefinition> triggers = data.triggerRules();
+        Map<Identifier, MutationPoolDefinition> pools = new LinkedHashMap<>(data.mutationPools());
         pools.put(candidate.id(), candidate);
         errors.addAll(validateAuthoring(level.getServer(), stages, triggers, pools,
                 data.phaseMutationConfigurations(), data.mobMutators(), source));
@@ -136,14 +143,14 @@ public final class WorldAwakenedProfileOverrideService {
         return new ApplyResult(true, "Mutation pool applied successfully.");
     }
 
-    public static synchronized ApplyResult revert(ServerLevel level, long expectedRevision, ResourceLocation id,
+    public static synchronized ApplyResult revert(ServerLevel level, long expectedRevision, Identifier id,
             WorldAwakenedDatapackSnapshot source) {
         WorldAwakenedProfileOverrideSavedData data = WorldAwakenedProfileOverrideSavedData.get(level);
         if (expectedRevision != data.revision()) {
             ACTIVE.set(state(data));
             return new ApplyResult(false, "The profile changed on the server. Review the refreshed values and try again.");
         }
-        Map<ResourceLocation, MutationPoolDefinition> pools = new LinkedHashMap<>(data.mutationPools());
+        Map<Identifier, MutationPoolDefinition> pools = new LinkedHashMap<>(data.mutationPools());
         if (pools.remove(id) == null) return new ApplyResult(false, "This pool has no world-authored changes.");
         data.replaceAll(data.stages(), data.triggerRules(), pools);
         ACTIVE.set(state(data));
@@ -152,18 +159,18 @@ public final class WorldAwakenedProfileOverrideService {
     }
 
     public static synchronized ApplyResult applyAuthoring(ServerLevel level, long expectedRevision,
-            Map<ResourceLocation, StageDefinition> stages,
-            Map<ResourceLocation, TriggerRuleDefinition> triggers,
-            Map<ResourceLocation, MutationPoolDefinition> pools,
-            Map<ResourceLocation, WorldAwakenedPhaseMutationConfigurationDefinition> phaseMutationConfigurations,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.AscensionRewardDefinition> rewards,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.AscensionOfferDefinition> offers,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.MobMutatorDefinition> mutators,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.LootProfileDefinition> lootProfiles,
-            Map<ResourceLocation, ConfiguredEffectDefinition> configuredEffects,
-            Map<ResourceLocation, EffectGenerationPoolDefinition> effectGenerationPools,
-            Map<ResourceLocation, RarityDefinition> rarities,
-            WorldAwakenedDatapackSnapshot source) {
+            Map<Identifier, StageDefinition> stages,
+            Map<Identifier, TriggerRuleDefinition> triggers,
+            Map<Identifier, MutationPoolDefinition> pools,
+            Map<Identifier, WorldAwakenedPhaseMutationConfigurationDefinition> phaseMutationConfigurations,
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.AscensionRewardDefinition> rewards,
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.AscensionOfferDefinition> offers,
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.MobMutatorDefinition> mutators,
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.LootProfileDefinition> lootProfiles,
+            Map<Identifier, ConfiguredEffectDefinition> configuredEffects,
+            Map<Identifier, EffectGenerationPoolDefinition> effectGenerationPools,
+            Map<Identifier, RarityDefinition> rarities,
+            Map<Identifier, NarrativeDefinition> narratives, Map<Identifier, JournalDefinition> journalEntries, WorldAwakenedDatapackSnapshot source) {
         WorldAwakenedProfileOverrideSavedData data = WorldAwakenedProfileOverrideSavedData.get(level);
         if (expectedRevision != data.revision()) {
             ACTIVE.set(state(data));
@@ -176,19 +183,40 @@ public final class WorldAwakenedProfileOverrideService {
         List<String> errors = new ArrayList<>(candidateErrors.stream()
                 .filter(error -> !existingErrors.contains(error)).toList());
         if (!errors.isEmpty()) return new ApplyResult(false, String.join(" ", errors));
-        List<String> ascensionErrors = validateAscensionAuthoring(rewards, offers, triggers, stages, source);
+        var rules = merged(source.data().rules(), data.rules());
+        List<String> ascensionErrors = validateAscensionAuthoring(rewards, offers, triggers, stages, rules, source);
         Set<String> existingAscensionErrors = Set.copyOf(validateAscensionAuthoring(data.ascensionRewards(),
-                data.ascensionOffers(), data.triggerRules(), data.stages(), source));
+                data.ascensionOffers(), data.triggerRules(), data.stages(), rules, source));
         errors.addAll(ascensionErrors.stream().filter(error -> !existingAscensionErrors.contains(error)).toList());
         List<String> lootErrors = validateLootAuthoring(lootProfiles);
         Set<String> existingLootErrors = Set.copyOf(validateLootAuthoring(data.lootProfiles()));
         errors.addAll(lootErrors.stream().filter(error -> !existingLootErrors.contains(error)).toList());
+        var stories = merged(source.data().narratives(), narratives);
+        var phaseIds = merged(source.data().stages(), stages).keySet();
+        var rewardIds = merged(source.data().ascensionRewards(), rewards).keySet();
+        var mutationIds = merged(source.data().mobMutators(), mutators).keySet();
+        for (var entry : journalEntries.values()) {
+            if (entry.enabled() && !entry.equals(data.journalEntries().get(entry.id())))
+                entry.missing(phaseIds, rewardIds, stories.keySet(), mutationIds)
+                        .ifPresent(id -> errors.add("Check reference " + id + " in journal entry " + entry.id()));
+        }
+        for (var story : narratives.values()) {
+            if (story.stage() != null && !stages.containsKey(story.stage()) && !source.data().stages().containsKey(story.stage()))
+                errors.add("Unknown stage " + story.stage() + " for " + story.id());
+        }
+        for (var trigger : triggers.values()) for (var node : trigger.actions()) {
+            if (!node.isJsonObject() || !"worldawakened:grant_narrative".equals(readString(node.getAsJsonObject(),"type",""))) continue;
+            var parameters = node.getAsJsonObject().getAsJsonObject("parameters");
+            var id = Identifier.tryParse(readString(parameters,"narrative",""));
+            if (trigger.sourceScope() != net.sprocketgames.worldawakened.data.definition.SourceScope.PLAYER
+                    || id == null || !stories.containsKey(id)) errors.add("Invalid player narrative action in " + trigger.id());
+        }
         List<String> rarityErrors = validateRarityAuthoring(rarities, source);
         Set<String> existingRarityErrors = Set.copyOf(validateRarityAuthoring(data.rarities(), source));
         errors.addAll(rarityErrors.stream().filter(error -> !existingRarityErrors.contains(error)).toList());
         if (!errors.isEmpty()) return new ApplyResult(false, String.join(" ", errors));
         data.replaceAuthoring(stages, triggers, pools, phaseMutationConfigurations, rewards, offers, mutators, lootProfiles,
-                configuredEffects, effectGenerationPools, rarities);
+                configuredEffects, effectGenerationPools, rarities, narratives, journalEntries);
         ACTIVE.set(state(data));
         boolean retainedExistingError = candidateErrors.stream().anyMatch(existingErrors::contains)
                 || ascensionErrors.stream().anyMatch(existingAscensionErrors::contains);
@@ -203,11 +231,11 @@ public final class WorldAwakenedProfileOverrideService {
 
     /** Compatibility overload for existing native-editor callers that do not change mutators. */
     public static synchronized ApplyResult applyAuthoring(ServerLevel level, long expectedRevision,
-            Map<ResourceLocation, StageDefinition> stages,
-            Map<ResourceLocation, TriggerRuleDefinition> triggers,
-            Map<ResourceLocation, MutationPoolDefinition> pools,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.AscensionRewardDefinition> rewards,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.AscensionOfferDefinition> offers,
+            Map<Identifier, StageDefinition> stages,
+            Map<Identifier, TriggerRuleDefinition> triggers,
+            Map<Identifier, MutationPoolDefinition> pools,
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.AscensionRewardDefinition> rewards,
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.AscensionOfferDefinition> offers,
             WorldAwakenedDatapackSnapshot source) {
         return applyAuthoring(level, expectedRevision, stages, triggers, pools,
                 WorldAwakenedProfileOverrideSavedData.get(level).phaseMutationConfigurations(), rewards, offers,
@@ -215,44 +243,44 @@ public final class WorldAwakenedProfileOverrideService {
                 WorldAwakenedProfileOverrideSavedData.get(level).lootProfiles(),
                 WorldAwakenedProfileOverrideSavedData.get(level).configuredEffects(),
                 WorldAwakenedProfileOverrideSavedData.get(level).effectGenerationPools(),
-                WorldAwakenedProfileOverrideSavedData.get(level).rarities(), source);
+                WorldAwakenedProfileOverrideSavedData.get(level).rarities(), WorldAwakenedProfileOverrideSavedData.get(level).narratives(), WorldAwakenedProfileOverrideSavedData.get(level).journalEntries(), source);
     }
 
     /** Existing editor paths retain generation definitions when they do not submit that subsystem. */
     public static synchronized ApplyResult applyAuthoring(ServerLevel level, long expectedRevision,
-            Map<ResourceLocation, StageDefinition> stages,
-            Map<ResourceLocation, TriggerRuleDefinition> triggers,
-            Map<ResourceLocation, MutationPoolDefinition> pools,
-            Map<ResourceLocation, WorldAwakenedPhaseMutationConfigurationDefinition> phaseMutationConfigurations,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.AscensionRewardDefinition> rewards,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.AscensionOfferDefinition> offers,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.MobMutatorDefinition> mutators,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.LootProfileDefinition> lootProfiles,
+            Map<Identifier, StageDefinition> stages,
+            Map<Identifier, TriggerRuleDefinition> triggers,
+            Map<Identifier, MutationPoolDefinition> pools,
+            Map<Identifier, WorldAwakenedPhaseMutationConfigurationDefinition> phaseMutationConfigurations,
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.AscensionRewardDefinition> rewards,
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.AscensionOfferDefinition> offers,
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.MobMutatorDefinition> mutators,
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.LootProfileDefinition> lootProfiles,
             WorldAwakenedDatapackSnapshot source) {
         WorldAwakenedProfileOverrideSavedData data = WorldAwakenedProfileOverrideSavedData.get(level);
         return applyAuthoring(level, expectedRevision, stages, triggers, pools, phaseMutationConfigurations, rewards, offers,
-                mutators, lootProfiles, data.configuredEffects(), data.effectGenerationPools(), data.rarities(), source);
+                mutators, lootProfiles, data.configuredEffects(), data.effectGenerationPools(), data.rarities(), data.narratives(), data.journalEntries(), source);
     }
 
     /** Compatibility overload for callers which do not edit loot profiles. */
     public static synchronized ApplyResult applyAuthoring(ServerLevel level, long expectedRevision,
-            Map<ResourceLocation, StageDefinition> stages,
-            Map<ResourceLocation, TriggerRuleDefinition> triggers,
-            Map<ResourceLocation, MutationPoolDefinition> pools,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.AscensionRewardDefinition> rewards,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.AscensionOfferDefinition> offers,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.MobMutatorDefinition> mutators,
+            Map<Identifier, StageDefinition> stages,
+            Map<Identifier, TriggerRuleDefinition> triggers,
+            Map<Identifier, MutationPoolDefinition> pools,
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.AscensionRewardDefinition> rewards,
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.AscensionOfferDefinition> offers,
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.MobMutatorDefinition> mutators,
             WorldAwakenedDatapackSnapshot source) {
         return applyAuthoring(level, expectedRevision, stages, triggers, pools,
                 WorldAwakenedProfileOverrideSavedData.get(level).phaseMutationConfigurations(), rewards, offers, mutators,
                 WorldAwakenedProfileOverrideSavedData.get(level).lootProfiles(),
                 WorldAwakenedProfileOverrideSavedData.get(level).configuredEffects(),
                 WorldAwakenedProfileOverrideSavedData.get(level).effectGenerationPools(),
-                WorldAwakenedProfileOverrideSavedData.get(level).rarities(), source);
+                WorldAwakenedProfileOverrideSavedData.get(level).rarities(), WorldAwakenedProfileOverrideSavedData.get(level).narratives(), WorldAwakenedProfileOverrideSavedData.get(level).journalEntries(), source);
     }
 
     private static List<String> validateLootAuthoring(
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.LootProfileDefinition> profiles) {
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.LootProfileDefinition> profiles) {
         List<String> errors = new ArrayList<>();
         for (var profile : profiles.values()) {
             if (profile.replaceMode() != net.sprocketgames.worldawakened.data.definition.LootReplaceMode.INJECT
@@ -290,39 +318,31 @@ public final class WorldAwakenedProfileOverrideService {
         return List.copyOf(errors);
     }
 
-    private static List<String> validateRarityAuthoring(Map<ResourceLocation, RarityDefinition> rarities,
-            WorldAwakenedDatapackSnapshot source) {
-        Map<ResourceLocation, RarityDefinition> resolved = merged(source.data().rarities(), rarities);
-        Map<Integer, ResourceLocation> thresholds = new LinkedHashMap<>();
+    private static List<String> validateRarityAuthoring(Map<Identifier, RarityDefinition> rarities, WorldAwakenedDatapackSnapshot source) {
+        Map<Identifier, RarityDefinition> resolved = merged(source.data().rarities(), rarities);
+        Map<Integer, Identifier> thresholds = new LinkedHashMap<>();
         List<String> errors = new ArrayList<>();
         for (RarityDefinition rarity : resolved.values()) {
             if (rarity.minimumPower() < 0) errors.add("Rarity " + rarity.id() + " has a negative minimum power.");
             WorldAwakenedRarityAppearance.validate(rarity.appearance()).ifPresent(error ->
                     errors.add("Rarity " + rarity.id() + " appearance is invalid: " + error));
             if (!rarity.enabled()) continue;
-            ResourceLocation prior = thresholds.putIfAbsent(rarity.minimumPower(), rarity.id());
+            Identifier prior = thresholds.putIfAbsent(rarity.minimumPower(), rarity.id());
             if (prior != null && !prior.equals(rarity.id()))
                 errors.add("Rarity " + rarity.id() + " shares minimum power " + rarity.minimumPower() + " with " + prior + ".");
         }
         return List.copyOf(errors);
     }
 
-    private static boolean hasOfferGrantTrigger(java.util.Collection<TriggerRuleDefinition> triggers,
-            ResourceLocation offerId) {
-        String expected = offerId.toString();
-        return triggers.stream().flatMap(trigger -> trigger.actions().stream())
-                .filter(JsonElement::isJsonObject).map(JsonElement::getAsJsonObject)
-                .anyMatch(action -> readActionOffer(action).map(expected::equals).orElse(false));
-    }
-
     private static List<String> validateAscensionAuthoring(
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.AscensionRewardDefinition> rewards,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.AscensionOfferDefinition> offers,
-            Map<ResourceLocation, TriggerRuleDefinition> triggers,
-            Map<ResourceLocation, StageDefinition> stages,
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.AscensionRewardDefinition> rewards,
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.AscensionOfferDefinition> offers,
+            Map<Identifier, TriggerRuleDefinition> triggers,
+            Map<Identifier, StageDefinition> stages,
+            Map<Identifier, RuleDefinition> rules,
             WorldAwakenedDatapackSnapshot source) {
         List<String> errors = new ArrayList<>();
-        Set<ResourceLocation> availableRewards = new java.util.LinkedHashSet<>(source.data().ascensionRewards().keySet());
+        Set<Identifier> availableRewards = new java.util.LinkedHashSet<>(source.data().ascensionRewards().keySet());
         availableRewards.addAll(rewards.keySet());
         for (var reward : rewards.values()) {
             var componentValidation = net.sprocketgames.worldawakened.ascension.component.WorldAwakenedAscensionComponentValidation
@@ -331,16 +351,27 @@ public final class WorldAwakenedProfileOverrideService {
                     "Ascension choice " + reward.id() + " is invalid: " + issue.detail() + "."));
             validateNativeAscensionChoice(reward, errors);
         }
-        Set<ResourceLocation> availableStages = new java.util.LinkedHashSet<>(source.data().stages().keySet());
+        Set<Identifier> availableStages = new java.util.LinkedHashSet<>(source.data().stages().keySet());
         availableStages.addAll(stages.keySet());
+        // A themed source offer may be granted only by a datapack rule. Validate the
+        // effective graph so editing its appearance never requires a second grant trigger.
+        Set<String> explicitGrants = Stream.concat(
+                        merged(source.data().triggerRules(), triggers).values().stream().map(TriggerRuleDefinition::actions),
+                        rules.values().stream().map(RuleDefinition::actions))
+                .flatMap(List::stream)
+                .filter(JsonElement::isJsonObject)
+                .map(JsonElement::getAsJsonObject)
+                .map(WorldAwakenedProfileOverrideService::readActionOffer)
+                .flatMap(Optional::stream)
+                .collect(Collectors.toSet());
         for (var offer : offers.values()) {
             if (!offer.enabled()) continue;
             if (offer.triggerConditions().isEmpty() && offer.stageFilters().isEmpty()
-                    && !hasOfferGrantTrigger(triggers.values(), offer.id()))
+                    && !explicitGrants.contains(offer.id().toString()))
                 errors.add("Ascension offer " + offer.id() + " needs a World Phase or custom conditions.");
-            for (ResourceLocation stageId : stageReferences(offer.stageFilters().stream().toList()))
+            for (Identifier stageId : stageReferences(offer.stageFilters().stream().toList()))
                 if (!availableStages.contains(stageId)) errors.add("Ascension offer " + offer.id() + " references missing stage " + stageId + ".");
-            for (ResourceLocation rewardId : offer.candidateRewards())
+            for (Identifier rewardId : offer.candidateRewards())
                 if (!availableRewards.contains(rewardId)) errors.add("Ascension offer " + offer.id() + " references missing reward " + rewardId + ".");
         }
         return List.copyOf(errors);
@@ -355,7 +386,7 @@ public final class WorldAwakenedProfileOverrideService {
             errors.add("Native Ascension choice " + reward.id() + " must contain between one and three supported effects.");
             return;
         }
-        Set<net.minecraft.resources.ResourceLocation> seen = new java.util.LinkedHashSet<>();
+        Set<net.minecraft.resources.Identifier> seen = new java.util.LinkedHashSet<>();
         for (var component : reward.components()) {
             if (!seen.add(component.type())) {
                 errors.add("Native Ascension choice " + reward.id() + " repeats effect " + component.type() + ".");
@@ -367,7 +398,14 @@ public final class WorldAwakenedProfileOverrideService {
                 case "movement_speed_bonus" -> .5D;
                 case "knockback_resistance_bonus" -> 1D;
                 case "luck_bonus" -> 10D;
-                case "fire_resistance_passive", "night_vision_passive" -> 0D;
+                case "fire_resistance_passive", "night_vision_passive", "loot_detection", "hostile_wall_sense", "elite_detection" -> 0D;
+                case "extra_revival_buffer" -> 20D;
+                case "step_height_bonus" -> 4D;
+                case "attack_reach_bonus" -> 6D;
+                case "xp_gain_bonus", "healing_efficiency_bonus" -> 10D;
+                case "fall_damage_reduction", "debuff_resistance", "sprint_efficiency", "jump_bonus",
+                        "water_mobility_bonus", "crit_bonus", "life_steal_minor", "loot_quality_bonus",
+                        "invasion_reward_bonus", "mutation_resistance_bonus" -> 1D;
                 default -> -1D;
             };
             if (maximum < 0) {
@@ -395,9 +433,9 @@ public final class WorldAwakenedProfileOverrideService {
     }
 
     public static synchronized ApplyResult applyAuthoring(ServerLevel level, long expectedRevision,
-            Map<ResourceLocation, StageDefinition> stages,
-            Map<ResourceLocation, TriggerRuleDefinition> triggers,
-            Map<ResourceLocation, MutationPoolDefinition> pools,
+            Map<Identifier, StageDefinition> stages,
+            Map<Identifier, TriggerRuleDefinition> triggers,
+            Map<Identifier, MutationPoolDefinition> pools,
             WorldAwakenedDatapackSnapshot source) {
         return applyAuthoring(level, expectedRevision, stages, triggers, pools,
                 WorldAwakenedProfileOverrideSavedData.get(level).phaseMutationConfigurations(),
@@ -407,13 +445,13 @@ public final class WorldAwakenedProfileOverrideService {
                 WorldAwakenedProfileOverrideSavedData.get(level).lootProfiles(),
                 WorldAwakenedProfileOverrideSavedData.get(level).configuredEffects(),
                 WorldAwakenedProfileOverrideSavedData.get(level).effectGenerationPools(),
-                WorldAwakenedProfileOverrideSavedData.get(level).rarities(), source);
+                WorldAwakenedProfileOverrideSavedData.get(level).rarities(), WorldAwakenedProfileOverrideSavedData.get(level).narratives(), WorldAwakenedProfileOverrideSavedData.get(level).journalEntries(), source);
     }
 
     public static synchronized ApplyResult replaceProfile(ServerLevel level, long expectedRevision, String kind,
-            Map<ResourceLocation, StageDefinition> stages,
-            Map<ResourceLocation, TriggerRuleDefinition> triggers,
-            Map<ResourceLocation, MutationPoolDefinition> pools) {
+            Map<Identifier, StageDefinition> stages,
+            Map<Identifier, TriggerRuleDefinition> triggers,
+            Map<Identifier, MutationPoolDefinition> pools) {
         WorldAwakenedProfileOverrideSavedData data = WorldAwakenedProfileOverrideSavedData.get(level);
         if (expectedRevision != data.revision()) {
             ACTIVE.set(state(data));
@@ -437,7 +475,7 @@ public final class WorldAwakenedProfileOverrideService {
     }
 
     public static synchronized ApplyResult startEmptyProfile(ServerLevel level, long expectedRevision,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.MobMutatorDefinition> availableMutators) {
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.MobMutatorDefinition> availableMutators) {
         WorldAwakenedProfileOverrideSavedData data = WorldAwakenedProfileOverrideSavedData.get(level);
         if (expectedRevision != data.revision()) { ACTIVE.set(state(data)); return new ApplyResult(false,
                 "The profile changed on the server. Review the refreshed values and try again."); }
@@ -446,18 +484,18 @@ public final class WorldAwakenedProfileOverrideService {
     }
 
     public static List<String> validateAuthoring(MinecraftServer server,
-            Map<ResourceLocation, StageDefinition> authoredStages,
-            Map<ResourceLocation, TriggerRuleDefinition> authoredTriggers,
-            Map<ResourceLocation, MutationPoolDefinition> authoredPools,
-            Map<ResourceLocation, WorldAwakenedPhaseMutationConfigurationDefinition> phaseMutationConfigurations,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.MobMutatorDefinition> authoredMutators,
+            Map<Identifier, StageDefinition> authoredStages,
+            Map<Identifier, TriggerRuleDefinition> authoredTriggers,
+            Map<Identifier, MutationPoolDefinition> authoredPools,
+            Map<Identifier, WorldAwakenedPhaseMutationConfigurationDefinition> phaseMutationConfigurations,
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.MobMutatorDefinition> authoredMutators,
             WorldAwakenedDatapackSnapshot source) {
         List<String> errors = new ArrayList<>();
-        LinkedHashMap<ResourceLocation, StageDefinition> stages = new LinkedHashMap<>(source.data().stages());
+        LinkedHashMap<Identifier, StageDefinition> stages = new LinkedHashMap<>(source.data().stages());
         stages.putAll(authoredStages);
-        LinkedHashMap<ResourceLocation, MutationPoolDefinition> pools = new LinkedHashMap<>(source.data().mutationPools());
+        LinkedHashMap<Identifier, MutationPoolDefinition> pools = new LinkedHashMap<>(source.data().mutationPools());
         pools.putAll(authoredPools);
-        LinkedHashMap<ResourceLocation, net.sprocketgames.worldawakened.data.definition.MobMutatorDefinition> mutators =
+        LinkedHashMap<Identifier, net.sprocketgames.worldawakened.data.definition.MobMutatorDefinition> mutators =
                 new LinkedHashMap<>(source.data().mobMutators());
         mutators.putAll(authoredMutators);
         for (var mutator : authoredMutators.values()) {
@@ -481,7 +519,7 @@ public final class WorldAwakenedProfileOverrideService {
         }
         for (MutationPoolDefinition pool : authoredPools.values()) {
             errors.addAll(validate(server, pool, mutators));
-            for (ResourceLocation stageId : stageReferences(pool.conditions())) if (!stages.containsKey(stageId))
+            for (Identifier stageId : stageReferences(pool.conditions())) if (!stages.containsKey(stageId))
                 errors.add("Mutation pool " + pool.id() + " references missing stage " + stageId + ".");
         }
         for (WorldAwakenedPhaseMutationConfigurationDefinition configuration : phaseMutationConfigurations.values()) {
@@ -500,7 +538,7 @@ public final class WorldAwakenedProfileOverrideService {
             }
             validatePhaseConfigurations(configuration, pools, errors);
         }
-        for (ResourceLocation previous : ACTIVE.get().stages().keySet()) {
+        for (Identifier previous : ACTIVE.get().stages().keySet()) {
             if (authoredStages.containsKey(previous) || source.data().stages().containsKey(previous)) continue;
             if (hasNonEditorDependency(previous, source, ACTIVE.get()))
                 errors.add("Stage " + previous + " is still used by a rule, reward, Ascension offer, loot profile, world event, or integration.");
@@ -509,16 +547,16 @@ public final class WorldAwakenedProfileOverrideService {
     }
 
     public static List<String> validateAuthoring(MinecraftServer server,
-            Map<ResourceLocation, StageDefinition> authoredStages,
-            Map<ResourceLocation, TriggerRuleDefinition> authoredTriggers,
-            Map<ResourceLocation, MutationPoolDefinition> authoredPools,
+            Map<Identifier, StageDefinition> authoredStages,
+            Map<Identifier, TriggerRuleDefinition> authoredTriggers,
+            Map<Identifier, MutationPoolDefinition> authoredPools,
             WorldAwakenedDatapackSnapshot source) {
         return validateAuthoring(server, authoredStages, authoredTriggers, authoredPools,
                 ACTIVE.get().phaseMutationConfigurations(), ACTIVE.get().mobMutators(), source);
     }
 
     private static List<String> validate(MinecraftServer server, MutationPoolDefinition candidate,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.MobMutatorDefinition> mutators) {
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.MobMutatorDefinition> mutators) {
         List<String> errors = new ArrayList<>();
         List<String> poolErrors = WorldAwakenedMutationPoolValidation.validate(candidate, mutators);
         for (String error : poolErrors) {
@@ -527,12 +565,12 @@ public final class WorldAwakenedProfileOverrideService {
         }
         int maximum = candidate.maxMutatorsPerEntity();
         if (maximum < 1 || maximum > MAX_MUTATORS_PER_ENTITY) errors.add("Maximum mutations per mob must be between 1 and " + MAX_MUTATORS_PER_ENTITY + ".");
-        for (ResourceLocation entityId : candidate.eligibleEntities()) if (!LIVING_ENTITY_IDS.get().contains(entityId)) errors.add("Unknown or non-living entity: " + entityId);
-        for (ResourceLocation dimensionId : candidate.eligibleDimensions()) if (server.levelKeys().stream().noneMatch(key -> key.location().equals(dimensionId))) errors.add("Dimension is not available on this server: " + dimensionId);
+        for (Identifier entityId : candidate.eligibleEntities()) if (!LIVING_ENTITY_IDS.get().contains(entityId)) errors.add("Unknown or non-living entity: " + entityId);
+        for (Identifier dimensionId : candidate.eligibleDimensions()) if (server.levelKeys().stream().noneMatch(key -> key.identifier().equals(dimensionId))) errors.add("Dimension is not available on this server: " + dimensionId);
         return List.copyOf(errors);
     }
 
-    private static boolean hasNonEditorDependency(ResourceLocation stageId, WorldAwakenedDatapackSnapshot source, State authored) {
+    private static boolean hasNonEditorDependency(Identifier stageId, WorldAwakenedDatapackSnapshot source, State authored) {
         return encodedContains(net.sprocketgames.worldawakened.data.definition.RuleDefinition.CODEC,
                         merged(source.data().rules(), authored.rules()).values(), stageId)
                 || encodedContains(net.sprocketgames.worldawakened.data.definition.AscensionRewardDefinition.CODEC,
@@ -548,13 +586,13 @@ public final class WorldAwakenedProfileOverrideService {
     }
 
     private static <T> boolean encodedContains(com.mojang.serialization.Codec<T> codec,
-            java.util.Collection<T> definitions, ResourceLocation stageId) {
+            java.util.Collection<T> definitions, Identifier stageId) {
         String needle = "\"" + stageId + "\"";
         return definitions.stream().anyMatch(definition -> codec.encodeStart(JsonOps.INSTANCE, definition).result()
                 .map(json -> json.toString().contains(needle)).orElse(false));
     }
 
-    private static void validateAuthoredTrigger(TriggerRuleDefinition trigger, Set<ResourceLocation> stages,
+    private static void validateAuthoredTrigger(TriggerRuleDefinition trigger, Set<Identifier> stages,
             List<String> errors) {
         String type = trigger.triggerType().getNamespace().equals("worldawakened") ? trigger.triggerType().getPath() : "";
         String required = switch (type) {
@@ -578,10 +616,10 @@ public final class WorldAwakenedProfileOverrideService {
                 && trigger.sourceScope() != net.sprocketgames.worldawakened.data.definition.SourceScope.WORLD
                 && !(editorConditionGroup
                 && trigger.sourceScope() == net.sprocketgames.worldawakened.data.definition.SourceScope.PLAYER)
-                && !(hasAction(trigger.actions(), "grant_ascension_offer")
+                && !((hasAction(trigger.actions(), "grant_ascension_offer") || hasAction(trigger.actions(), "grant_narrative"))
                 && trigger.sourceScope() == net.sprocketgames.worldawakened.data.definition.SourceScope.PLAYER))
             errors.add("Trigger " + trigger.id() + " requires world progression context.");
-        for (ResourceLocation stageId : stageReferences(trigger.actions())) if (!stages.contains(stageId))
+        for (Identifier stageId : stageReferences(trigger.actions())) if (!stages.contains(stageId))
             errors.add("Trigger " + trigger.id() + " references missing stage " + stageId + ".");
     }
 
@@ -595,34 +633,34 @@ public final class WorldAwakenedProfileOverrideService {
                 && action.getAsJsonObject().get("type").getAsString().equals("worldawakened:" + path));
     }
 
-    private static Set<ResourceLocation> stageReferences(List<JsonElement> nodes) {
-        Set<ResourceLocation> result = new java.util.LinkedHashSet<>();
+    private static Set<Identifier> stageReferences(List<JsonElement> nodes) {
+        Set<Identifier> result = new java.util.LinkedHashSet<>();
         nodes.forEach(node -> collectStageReferences(node, result)); return result;
     }
 
-    private static void collectStageReferences(JsonElement node, Set<ResourceLocation> result) {
+    private static void collectStageReferences(JsonElement node, Set<Identifier> result) {
         if (node == null || node.isJsonNull()) return;
         if (node.isJsonArray()) { node.getAsJsonArray().forEach(value -> collectStageReferences(value, result)); return; }
         if (!node.isJsonObject()) return;
         JsonObject object = node.getAsJsonObject();
         if (object.has("stage") && object.get("stage").isJsonPrimitive()) {
-            ResourceLocation id = ResourceLocation.tryParse(object.get("stage").getAsString()); if (id != null) result.add(id);
+            Identifier id = Identifier.tryParse(object.get("stage").getAsString()); if (id != null) result.add(id);
         }
         object.entrySet().forEach(entry -> collectStageReferences(entry.getValue(), result));
     }
 
-    private static boolean referencesKnownStage(JsonElement action, Set<ResourceLocation> stages) {
+    private static boolean referencesKnownStage(JsonElement action, Set<Identifier> stages) {
         if (!action.isJsonObject()) return false;
         JsonElement parameters = action.getAsJsonObject().get("parameters");
         if (parameters == null || !parameters.isJsonObject() || !parameters.getAsJsonObject().has("stage")) return false;
-        ResourceLocation id = ResourceLocation.tryParse(parameters.getAsJsonObject().get("stage").getAsString());
+        Identifier id = Identifier.tryParse(parameters.getAsJsonObject().get("stage").getAsString());
         return id != null && stages.contains(id);
     }
 
     /** Compiles editor-only phase configuration metadata into ordinary, hot-path-ready pool definitions. */
-    static void compilePhaseMutationConfigurations(Map<ResourceLocation, MutationPoolDefinition> pools,
-            Map<ResourceLocation, WorldAwakenedPhaseMutationConfigurationDefinition> tracks,
-            Map<ResourceLocation, StageDefinition> stages) {
+    static void compilePhaseMutationConfigurations(Map<Identifier, MutationPoolDefinition> pools,
+            Map<Identifier, WorldAwakenedPhaseMutationConfigurationDefinition> tracks,
+            Map<Identifier, StageDefinition> stages) {
         for (WorldAwakenedPhaseMutationConfigurationDefinition track : tracks.values()) {
             if (isPhaseMutationConfiguration(track)) {
                 compilePhaseConfigurations(pools, track, stages);
@@ -646,7 +684,7 @@ public final class WorldAwakenedProfileOverrideService {
                 for (int higher = index + 1; higher < tiers.size(); higher++) {
                     conditions.add(stageGate("stage_locked", tiers.get(higher).stageId()));
                 }
-                List<ResourceLocation> dimensions = track.eligibleDimensions().isEmpty()
+                List<Identifier> dimensions = track.eligibleDimensions().isEmpty()
                         ? pool.eligibleDimensions() : track.eligibleDimensions();
                 pools.put(pool.id(), new MutationPoolDefinition(pool.schemaVersion(), pool.id(),
                         pool.enabled() && track.enabled(), pool.selection(), pool.allowFromSpawner(),
@@ -658,12 +696,12 @@ public final class WorldAwakenedProfileOverrideService {
     }
 
     private static boolean isPhaseMutationConfiguration(WorldAwakenedPhaseMutationConfigurationDefinition track) {
-        return track.id().equals(ResourceLocation.parse("worldawakened:world/phase_mutations"))
+        return track.id().equals(Identifier.parse("worldawakened:world/phase_mutations"))
                 || track.tiers().stream().anyMatch(tier -> tier.dimension().isPresent());
     }
 
     private static void validatePhaseConfigurations(WorldAwakenedPhaseMutationConfigurationDefinition track,
-            Map<ResourceLocation, MutationPoolDefinition> pools, List<String> errors) {
+            Map<Identifier, MutationPoolDefinition> pools, List<String> errors) {
         Map<String, List<WorldAwakenedPhaseMutationConfigurationDefinition.Tier>> groups = track.tiers().stream()
                 .filter(WorldAwakenedPhaseMutationConfigurationDefinition.Tier::active)
                 .filter(tier -> tier.dimension().isPresent())
@@ -671,7 +709,7 @@ public final class WorldAwakenedProfileOverrideService {
         for (List<WorldAwakenedPhaseMutationConfigurationDefinition.Tier> configurations : groups.values()) {
             long defaults = configurations.stream().filter(WorldAwakenedPhaseMutationConfigurationDefinition.Tier::defaultConfiguration).count();
             if (defaults > 1) errors.add("A phase and dimension may have only one Default Mobs configuration.");
-            Set<ResourceLocation> specialised = new java.util.HashSet<>();
+            Set<Identifier> specialised = new java.util.HashSet<>();
             for (WorldAwakenedPhaseMutationConfigurationDefinition.Tier tier : configurations) {
                 if (tier.configurationName().isBlank()) errors.add("A mob configuration needs a name.");
                 MutationPoolDefinition pool = pools.get(tier.poolId());
@@ -680,15 +718,15 @@ public final class WorldAwakenedProfileOverrideService {
                     errors.add("Specialised mob configuration " + tier.configurationName() + " must select at least one mob.");
                     continue;
                 }
-                for (ResourceLocation entity : pool.eligibleEntities()) if (!specialised.add(entity))
+                for (Identifier entity : pool.eligibleEntities()) if (!specialised.add(entity))
                     errors.add("Mob " + entity + " belongs to more than one specialised configuration in the same phase and dimension.");
             }
         }
     }
 
-    private static void compilePhaseConfigurations(Map<ResourceLocation, MutationPoolDefinition> pools,
-            WorldAwakenedPhaseMutationConfigurationDefinition track, Map<ResourceLocation, StageDefinition> stages) {
-        Map<String, Set<ResourceLocation>> specialisedByGroup = new java.util.HashMap<>();
+    private static void compilePhaseConfigurations(Map<Identifier, MutationPoolDefinition> pools,
+            WorldAwakenedPhaseMutationConfigurationDefinition track, Map<Identifier, StageDefinition> stages) {
+        Map<String, Set<Identifier>> specialisedByGroup = new java.util.HashMap<>();
         for (WorldAwakenedPhaseMutationConfigurationDefinition.Tier tier : track.tiers()) {
             if (!tier.active() || tier.defaultConfiguration() || tier.dimension().isEmpty()) continue;
             MutationPoolDefinition pool = pools.get(tier.poolId());
@@ -709,9 +747,9 @@ public final class WorldAwakenedProfileOverrideService {
                     .sorted(java.util.Comparator.comparingInt(StageDefinition::sortIndex)
                             .thenComparing(stage -> stage.id().toString()))
                     .forEach(stage -> conditions.add(stageGate("stage_locked", stage.id())));
-            List<ResourceLocation> dimensions = tier.dimension().map(List::of).orElse(pool.eligibleDimensions());
-            List<ResourceLocation> entities = pool.eligibleEntities();
-            Set<ResourceLocation> specialised = Set.of();
+            List<Identifier> dimensions = tier.dimension().map(List::of).orElse(pool.eligibleDimensions());
+            List<Identifier> entities = pool.eligibleEntities();
+            Set<Identifier> specialised = Set.of();
             if (tier.defaultConfiguration() && tier.dimension().isPresent()) {
                 specialised = specialisedByGroup.getOrDefault(
                         tier.stageId() + "|" + tier.dimension().orElseThrow(), Set.of());
@@ -726,11 +764,11 @@ public final class WorldAwakenedProfileOverrideService {
         }
     }
 
-    static List<ResourceLocation> defaultEntitiesForRuntime(List<ResourceLocation> authored,
-            Set<ResourceLocation> specialised, Set<ResourceLocation> eligibleUniverse) {
+    static List<Identifier> defaultEntitiesForRuntime(List<Identifier> authored,
+            Set<Identifier> specialised, Set<Identifier> eligibleUniverse) {
         if (specialised.isEmpty()) return authored;
-        java.util.stream.Stream<ResourceLocation> candidates = authored.isEmpty()
-                ? eligibleUniverse.stream().sorted(java.util.Comparator.comparing(ResourceLocation::toString))
+        java.util.stream.Stream<Identifier> candidates = authored.isEmpty()
+                ? eligibleUniverse.stream().sorted(java.util.Comparator.comparing(Identifier::toString))
                 : authored.stream();
         return candidates.filter(entity -> !specialised.contains(entity)).toList();
     }
@@ -741,7 +779,7 @@ public final class WorldAwakenedProfileOverrideService {
         return type.equals("worldawakened:stage_unlocked") || type.equals("worldawakened:stage_locked");
     }
 
-    private static JsonElement stageGate(String type, ResourceLocation stageId) {
+    private static JsonElement stageGate(String type, Identifier stageId) {
         JsonObject condition = new JsonObject();
         condition.addProperty("type", "worldawakened:" + type);
         JsonObject parameters = new JsonObject();
@@ -756,13 +794,13 @@ public final class WorldAwakenedProfileOverrideService {
                 data.phaseMutationConfigurations(),
                 data.rules(), data.ascensionRewards(), data.ascensionOffers(), data.mobMutators(),
                 data.lootProfiles(), data.invasionProfiles(), data.integrationProfiles(), data.entityBossFlags(),
-                data.configuredEffects(), data.effectGenerationPools(), data.rarities());
+                data.configuredEffects(), data.effectGenerationPools(), data.rarities(), data.narratives(), data.journalEntries());
     }
 
     public static boolean isLivingType(ServerLevel level, EntityType<?> type) {
         Entity entity = null;
         try {
-            entity = type.create(level);
+            entity = type.create(level, EntitySpawnReason.COMMAND);
             return entity instanceof LivingEntity;
         } catch (RuntimeException ignored) {
             return false;
@@ -771,11 +809,11 @@ public final class WorldAwakenedProfileOverrideService {
         }
     }
 
-    public static ResourceLocation mutatorId(JsonElement entry) {
+    public static Identifier mutatorId(JsonElement entry) {
         if (entry == null) return null;
-        if (entry.isJsonPrimitive()) return ResourceLocation.tryParse(entry.getAsString());
+        if (entry.isJsonPrimitive()) return Identifier.tryParse(entry.getAsString());
         if (entry.isJsonObject() && entry.getAsJsonObject().has("id")) {
-            return ResourceLocation.tryParse(entry.getAsJsonObject().get("id").getAsString());
+            return Identifier.tryParse(entry.getAsJsonObject().get("id").getAsString());
         }
         return null;
     }
@@ -785,21 +823,21 @@ public final class WorldAwakenedProfileOverrideService {
                 ? entry.getAsJsonObject().get("weight").getAsInt() : 1;
     }
 
-    public record State(long revision, String profileKind, Map<ResourceLocation, StageDefinition> stages,
-            Map<ResourceLocation, TriggerRuleDefinition> triggerRules,
-            Map<ResourceLocation, MutationPoolDefinition> mutationPools,
-            Map<ResourceLocation, WorldAwakenedPhaseMutationConfigurationDefinition> phaseMutationConfigurations,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.RuleDefinition> rules,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.AscensionRewardDefinition> ascensionRewards,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.AscensionOfferDefinition> ascensionOffers,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.MobMutatorDefinition> mobMutators,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.LootProfileDefinition> lootProfiles,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.InvasionProfileDefinition> invasionProfiles,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.IntegrationProfileDefinition> integrationProfiles,
-            Map<ResourceLocation, net.sprocketgames.worldawakened.data.definition.EntityBossFlagMapDefinition> entityBossFlags,
-            Map<ResourceLocation, ConfiguredEffectDefinition> configuredEffects,
-            Map<ResourceLocation, EffectGenerationPoolDefinition> effectGenerationPools,
-            Map<ResourceLocation, RarityDefinition> rarities) {
+    public record State(long revision, String profileKind, Map<Identifier, StageDefinition> stages,
+            Map<Identifier, TriggerRuleDefinition> triggerRules,
+            Map<Identifier, MutationPoolDefinition> mutationPools,
+            Map<Identifier, WorldAwakenedPhaseMutationConfigurationDefinition> phaseMutationConfigurations,
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.RuleDefinition> rules,
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.AscensionRewardDefinition> ascensionRewards,
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.AscensionOfferDefinition> ascensionOffers,
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.MobMutatorDefinition> mobMutators,
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.LootProfileDefinition> lootProfiles,
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.InvasionProfileDefinition> invasionProfiles,
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.IntegrationProfileDefinition> integrationProfiles,
+            Map<Identifier, net.sprocketgames.worldawakened.data.definition.EntityBossFlagMapDefinition> entityBossFlags,
+            Map<Identifier, ConfiguredEffectDefinition> configuredEffects,
+            Map<Identifier, EffectGenerationPoolDefinition> effectGenerationPools,
+            Map<Identifier, RarityDefinition> rarities, Map<Identifier, NarrativeDefinition> narratives, Map<Identifier, JournalDefinition> journalEntries) {
         public State {
             stages = Map.copyOf(stages); triggerRules = Map.copyOf(triggerRules);
             mutationPools = Map.copyOf(mutationPools); phaseMutationConfigurations = Map.copyOf(phaseMutationConfigurations);
@@ -809,14 +847,16 @@ public final class WorldAwakenedProfileOverrideService {
             entityBossFlags = Map.copyOf(entityBossFlags);
             configuredEffects = Map.copyOf(configuredEffects); effectGenerationPools = Map.copyOf(effectGenerationPools);
             rarities = Map.copyOf(rarities);
+            narratives = Map.copyOf(narratives);
+            journalEntries = Map.copyOf(journalEntries);
         }
         public static State empty() { return new State(0L, "standard", Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
-                Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of()); }
+                Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of()); }
         public boolean isEmpty() { return stages.isEmpty() && triggerRules.isEmpty() && mutationPools.isEmpty()
                 && phaseMutationConfigurations.isEmpty() && rules.isEmpty() && ascensionRewards.isEmpty() && ascensionOffers.isEmpty()
                 && mobMutators.isEmpty() && lootProfiles.isEmpty() && invasionProfiles.isEmpty()
                 && integrationProfiles.isEmpty() && entityBossFlags.isEmpty() && configuredEffects.isEmpty()
-                && effectGenerationPools.isEmpty() && rarities.isEmpty(); }
+                && effectGenerationPools.isEmpty() && rarities.isEmpty() && narratives.isEmpty() && journalEntries.isEmpty(); }
     }
     public record ApplyResult(boolean accepted, String message) {}
 }

@@ -32,7 +32,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -97,7 +97,7 @@ class WorldAwakenedMutatorCombatPackRegressionTest extends WorldAwakenedMutatorT
                 level(), mob(EntityType.STRAY, strayState), WorldAwakenedMobSpawnOrigin.OTHER);
         assertEquals(2, strayResult.selectedMutatorIds().size());
         assertEquals(0.20D, WorldAwakenedMutationCombatState.lifeStealRatio(strayState), 0.000001D);
-        assertEquals(ResourceLocation.parse("minecraft:poison"),
+        assertEquals(Identifier.parse("minecraft:poison"),
                 WorldAwakenedMutationCombatState.onHitEffects(strayState).getFirst().effectId());
         assertEquals(2, WorldAwakenedVisualParticleEmitters.readEmitters(strayState).size());
 
@@ -152,9 +152,9 @@ class WorldAwakenedMutatorCombatPackRegressionTest extends WorldAwakenedMutatorT
     private static WorldAwakenedMutatorService service(
             List<MobMutatorDefinition> mutators,
             List<MutationPoolDefinition> pools) {
-        Map<ResourceLocation, MobMutatorDefinition> mutatorMap = new LinkedHashMap<>();
+        Map<Identifier, MobMutatorDefinition> mutatorMap = new LinkedHashMap<>();
         mutators.forEach(value -> mutatorMap.put(value.id(), value));
-        Map<ResourceLocation, MutationPoolDefinition> poolMap = new LinkedHashMap<>();
+        Map<Identifier, MutationPoolDefinition> poolMap = new LinkedHashMap<>();
         pools.forEach(value -> poolMap.put(value.id(), value));
         WorldAwakenedDatapackSnapshot snapshot = new WorldAwakenedDatapackSnapshot(
                 1L,
@@ -175,9 +175,9 @@ class WorldAwakenedMutatorCombatPackRegressionTest extends WorldAwakenedMutatorT
 
     private static ServerLevel level() {
         ServerLevel level = mock(ServerLevel.class);
-        ResourceKey<Level> overworld = ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse("minecraft:overworld"));
+        ResourceKey<Level> overworld = ResourceKey.create(Registries.DIMENSION, Identifier.parse("minecraft:overworld"));
         when(level.dimension()).thenReturn(overworld);
-        when(level.getDayTime()).thenReturn(0L);
+        when(level.getOverworldClockTime()).thenReturn(0L);
         when(level.getGameTime()).thenReturn(1200L);
         @SuppressWarnings("unchecked")
         Holder<Biome> biome = mock(Holder.class);

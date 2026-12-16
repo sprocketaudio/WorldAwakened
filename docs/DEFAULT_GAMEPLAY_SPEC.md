@@ -1,7 +1,7 @@
 # The Awakening (Standard) Gameplay Contract
 
 - Document status: Active gameplay contract; balance values remain provisional until play-tested
-- Last updated: 2026-10-19
+- Last updated: 2026-12-15
 - Scope: Bundled install-and-play Standard profile
 
 This document incorporates the approved default-gameplay brief into the repository. World Awakened defaults are ordinary datapack definitions under `worldawakened:defaults/...`; they use the same codecs, validators, compiler, indexes, and runtime services as custom content.
@@ -98,6 +98,8 @@ Stable IDs from the initial slice are retained where practical:
 
 ## 6. Ascension
 
+The nine Standard rewards each reference a distinct pixel-art icon under `worldawakened:textures/gui/ascension/default/icons/`. All three offers inherit the world theme and use the same effect summaries as custom offers. Artwork, sound and screen state have no effect on the values below.
+
 Three one-time, player-scoped offers use only reward components with confirmed live application paths:
 
 | World Phase | Offer | Choices |
@@ -129,11 +131,11 @@ Profiles require mutation provenance and target only the tested vanilla roster. 
 | Nether Surge | S5 | Nether | 40s | 4m | 120m | 1.20 |
 | Awakened Hunt | S6 | Overworld | 60s | 5m | 120m | 1.25 |
 
-Periodic scheduling evaluates a profile in one of its allowed dimensions only while that dimension has a player. The global cooldown and `max_concurrent_invasions=1` remain authoritative. Start and end notices identify the profile and affected dimension. These events add temporary mutation pressure; they do not spawn waves, edit terrain, or grant timeout rewards. `Restless Night` and `Awakened Hunt` are not currently restricted by time of day because `time_of_day_range` is not implemented in the invasion evaluator.
+The scheduler requires a living, non-spectating player at the listed active phase in the affected dimension. One player or team must meet all phase gates. Restless Night can start from tick 13000 through 23000 inclusive. Nether Surge and Awakened Hunt have no clock restriction. Global cooldowns and `max_concurrent_invasions=1` still apply. Only eligible players see the warning, countdown and ending. Event-only mutation pools and increased pressure start after the warning. Events end on their existing clock without waves, terrain edits or timeout rewards.
 
 ## 9. Verification Status and Remaining Validation
 
-Automated regression coverage verifies all 57 bundled definitions, exact ranked initial/additional mutation probabilities, 100-point ordinary-mutator weight tables, intended ability stage boundaries, exact curated combination membership, definition validation, persistent combat-state and override round trips, obsolete override rejection, overkill-safe lifesteal accounting, one-shot/chain-safe death explosions, generated/preserved names, and the unchanged state of unmutated mobs.
+Automated regression coverage verifies all 62 bundled definitions, including five rarity definitions, exact ranked initial/additional mutation probabilities, 100-point ordinary-mutator weight tables, intended ability stage boundaries, exact curated combination membership, definition validation, persistent combat-state and override round trips, obsolete override rejection, overkill-safe lifesteal accounting, one-shot/chain-safe death explosions, generated/preserved names, and the unchanged state of unmutated mobs.
 
 Human in-game testing remains required for feel and integration behavior that unit tests cannot establish: melee and projectile attribution, attacks against players with PvP enabled and disabled, visual readability at combat distance, save/restart persistence, datapack reload behavior on existing and new mobs, simultaneous multiplayer combat, measured server cost, spawn distribution, survival balance, and reward economy.
 

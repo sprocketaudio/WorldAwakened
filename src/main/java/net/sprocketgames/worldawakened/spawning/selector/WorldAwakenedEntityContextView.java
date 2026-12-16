@@ -2,12 +2,12 @@ package net.sprocketgames.worldawakened.spawning.selector;
 
 import java.util.Set;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 public interface WorldAwakenedEntityContextView {
-    ResourceLocation entityId();
+    Identifier entityId();
 
-    Set<ResourceLocation> entityTags();
+    Set<Identifier> entityTags();
 
     String mobCategory();
 }

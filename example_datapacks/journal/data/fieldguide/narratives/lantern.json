@@ -1,0 +1,31 @@
+{
+  "id": "fieldguide:lantern",
+  "display_name": "The lantern",
+  "presentation": "manual",
+  "pages": [
+    {
+      "title": "A light on the far bank",
+      "speaker": "From a ferryman’s notebook",
+      "lines": [
+        {
+          "content": "I left the lantern burning.",
+          "reveal": "typewriter",
+          "speed_ms": 45
+        }
+      ],
+      "advance_ms": 1800
+    },
+    {
+      "title": "Across the water",
+      "lines": [
+        {
+          "content": {
+            "text": "Someone had trimmed the wick.",
+            "italic": true
+          },
+          "emphasis": true
+        }
+      ]
+    }
+  ]
+}

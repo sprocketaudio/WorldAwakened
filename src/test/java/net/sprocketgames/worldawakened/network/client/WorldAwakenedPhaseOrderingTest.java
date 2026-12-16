@@ -18,7 +18,7 @@ import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.config.WorldAwakenedProfileOverrideSavedData;
 import net.sprocketgames.worldawakened.data.definition.StageDefinition;
 import net.sprocketgames.worldawakened.progression.WorldAwakenedStageRegistry;
@@ -38,7 +38,7 @@ class WorldAwakenedPhaseOrderingTest {
 
     @Test
     void savedManualFormerStartingPhaseCanMoveLater() throws Exception {
-        Map<ResourceLocation, StageDefinition> definitions = standardDefinitions();
+        Map<Identifier, StageDefinition> definitions = standardDefinitions();
         List<WorldAwakenedPhaseOrdering.Entry> entries = definitions.values().stream()
                 .map(stage -> new WorldAwakenedPhaseOrdering.Entry(stage.id().toString(), stage.sortIndex(),
                         false, true))
@@ -55,7 +55,7 @@ class WorldAwakenedPhaseOrderingTest {
 
     @Test
     void realStandardProfileMovesOnePhaseAndPersistsThatOrderThroughSavedData() throws Exception {
-        Map<ResourceLocation, StageDefinition> definitions = standardDefinitions();
+        Map<Identifier, StageDefinition> definitions = standardDefinitions();
         List<WorldAwakenedPhaseOrdering.Entry> entries = definitions.values().stream()
                 .map(stage -> new WorldAwakenedPhaseOrdering.Entry(stage.id().toString(), stage.sortIndex(),
                         stage.defaultUnlocked(), true))
@@ -77,24 +77,24 @@ class WorldAwakenedPhaseOrderingTest {
         assertEquals(standardIds(List.of("dormant", "unease", "stirring", "nether_reached", "gathering_storm",
                 "end_reached", "world_awakened")), entryIds(moved.order()));
 
-        Map<ResourceLocation, StageDefinition> authored = new LinkedHashMap<>();
+        Map<Identifier, StageDefinition> authored = new LinkedHashMap<>();
         definitions.forEach((stageId, stage) -> authored.put(stageId,
                 withSort(stage, moved.sortIndexes().get(stageId.toString()))));
         WorldAwakenedProfileOverrideSavedData saved = new WorldAwakenedProfileOverrideSavedData();
         saved.replaceAll(authored, Map.of(), Map.of());
-        CompoundTag persisted = saved.save(new CompoundTag(), null);
+        CompoundTag persisted = saved.toTag();
 
-        Map<ResourceLocation, StageDefinition> restarted = decodePersistedStages(persisted);
+        Map<Identifier, StageDefinition> restarted = decodePersistedStages(persisted);
         assertEquals(standardIds(List.of("dormant", "unease", "stirring", "nether_reached", "gathering_storm",
                 "end_reached", "world_awakened")), WorldAwakenedStageRegistry.from(restarted).orderedStages().stream()
                         .map(stage -> stage.id().toString()).toList());
-        assertEquals(0, restarted.get(ResourceLocation.parse(id("dormant"))).sortIndex());
-        assertEquals(20, restarted.get(ResourceLocation.parse(id("stirring"))).sortIndex());
-        assertEquals(10, restarted.get(ResourceLocation.parse(id("unease"))).sortIndex());
+        assertEquals(0, restarted.get(Identifier.parse(id("dormant"))).sortIndex());
+        assertEquals(20, restarted.get(Identifier.parse(id("stirring"))).sortIndex());
+        assertEquals(10, restarted.get(Identifier.parse(id("unease"))).sortIndex());
     }
 
-    private static Map<ResourceLocation, StageDefinition> standardDefinitions() throws Exception {
-        Map<ResourceLocation, StageDefinition> result = new LinkedHashMap<>();
+    private static Map<Identifier, StageDefinition> standardDefinitions() throws Exception {
+        Map<Identifier, StageDefinition> result = new LinkedHashMap<>();
         for (String path : STANDARD) {
             try (var stream = WorldAwakenedPhaseOrderingTest.class.getResourceAsStream(
                     "/data/worldawakened/stages/defaults/" + path + ".json")) {
@@ -107,9 +107,9 @@ class WorldAwakenedPhaseOrderingTest {
         return result;
     }
 
-    private static Map<ResourceLocation, StageDefinition> decodePersistedStages(CompoundTag persisted) {
-        JsonObject root = JsonParser.parseString(persisted.getString("stages_json")).getAsJsonObject();
-        Map<ResourceLocation, StageDefinition> result = new LinkedHashMap<>();
+    private static Map<Identifier, StageDefinition> decodePersistedStages(CompoundTag persisted) {
+        JsonObject root = JsonParser.parseString(persisted.getString("stages_json").orElseThrow()).getAsJsonObject();
+        Map<Identifier, StageDefinition> result = new LinkedHashMap<>();
         root.entrySet().forEach(entry -> {
             StageDefinition stage = StageDefinition.CODEC.parse(JsonOps.INSTANCE, entry.getValue())
                     .getOrThrow(message -> new IllegalArgumentException(message));

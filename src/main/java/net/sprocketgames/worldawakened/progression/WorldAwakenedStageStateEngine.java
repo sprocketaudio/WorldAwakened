@@ -1,10 +1,9 @@
 package net.sprocketgames.worldawakened.progression;
 
 import java.util.Comparator;
-import java.util.Map;
 import java.util.Optional;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.definition.StageDefinition;
 import net.sprocketgames.worldawakened.data.definition.StageUnlockPolicy;
 
@@ -21,10 +20,7 @@ public final class WorldAwakenedStageStateEngine {
             WorldAwakenedMutableStageState stageState,
             long unlockTimestampMillis) {
         int unlocked = 0;
-        for (StageDefinition definition : registry.orderedStages()) {
-            if (!definition.enabled() || !definition.defaultUnlocked()) {
-                continue;
-            }
+        for (StageDefinition definition : registry.defaultStages()) {
             WorldAwakenedStageMutationResult result = unlockStage(
                     registry,
                     stageState,
@@ -41,15 +37,15 @@ public final class WorldAwakenedStageStateEngine {
     public static WorldAwakenedStageMutationResult unlockStage(
             WorldAwakenedStageRegistry registry,
             WorldAwakenedMutableStageState stageState,
-            ResourceLocation requestedStageId,
+            Identifier requestedStageId,
             String source,
             long unlockTimestampMillis) {
-        Optional<ResourceLocation> resolvedOpt = registry.resolveCanonicalId(requestedStageId);
+        Optional<Identifier> resolvedOpt = registry.resolveCanonicalId(requestedStageId);
         if (resolvedOpt.isEmpty()) {
             return WorldAwakenedStageMutationResult.invalid(requestedStageId, "Unknown stage id or alias: " + requestedStageId);
         }
 
-        ResourceLocation resolvedStageId = resolvedOpt.get();
+        Identifier resolvedStageId = resolvedOpt.get();
         if (stageState.unlockedStages().contains(resolvedStageId)) {
             return WorldAwakenedStageMutationResult.alreadyUnlocked(
                     requestedStageId,
@@ -62,10 +58,10 @@ public final class WorldAwakenedStageStateEngine {
             return WorldAwakenedStageMutationResult.invalid(requestedStageId, "Resolved stage is missing from registry: " + resolvedStageId);
         }
 
-        Optional<ResourceLocation> replacedStageId = Optional.empty();
+        Optional<Identifier> replacedStageId = Optional.empty();
         if (definition.progressionGroup().isPresent()) {
             String groupId = definition.progressionGroup().get();
-            ResourceLocation activeStage = stageState.activeGroupStages().get(groupId);
+            Identifier activeStage = stageState.activeGroupStages().get(groupId);
             if (activeStage != null && !activeStage.equals(resolvedStageId) && stageState.unlockedStages().contains(activeStage)) {
                 if (definition.unlockPolicy() == StageUnlockPolicy.EXCLUSIVE_GROUP) {
                     return WorldAwakenedStageMutationResult.blocked(
@@ -96,10 +92,10 @@ public final class WorldAwakenedStageStateEngine {
     public static WorldAwakenedStageMutationResult lockStage(
             WorldAwakenedStageRegistry registry,
             WorldAwakenedMutableStageState stageState,
-            ResourceLocation requestedStageId,
+            Identifier requestedStageId,
             boolean allowRegression) {
-        Optional<ResourceLocation> resolvedOpt = registry.resolveCanonicalId(requestedStageId);
-        ResourceLocation targetStageId = resolvedOpt.orElse(requestedStageId);
+        Optional<Identifier> resolvedOpt = registry.resolveCanonicalId(requestedStageId);
+        Identifier targetStageId = resolvedOpt.orElse(requestedStageId);
         boolean isKnownInactive = resolvedOpt.isEmpty() && stageState.unlockedStages().contains(requestedStageId);
 
         if (!stageState.unlockedStages().contains(targetStageId)) {
@@ -133,15 +129,15 @@ public final class WorldAwakenedStageStateEngine {
     public static boolean isStageUnlocked(
             WorldAwakenedStageRegistry registry,
             WorldAwakenedMutableStageState stageState,
-            ResourceLocation requestedStageId) {
-        Optional<ResourceLocation> resolvedOpt = registry.resolveCanonicalId(requestedStageId);
+            Identifier requestedStageId) {
+        Optional<Identifier> resolvedOpt = registry.resolveCanonicalId(requestedStageId);
         if (resolvedOpt.isPresent()) {
             return stageState.unlockedStages().contains(resolvedOpt.get());
         }
         return stageState.unlockedStages().contains(requestedStageId);
     }
 
-    public static Optional<ResourceLocation> getHighestUnlockedStageInGroup(
+    public static Optional<Identifier> getHighestUnlockedStageInGroup(
             WorldAwakenedStageRegistry registry,
             WorldAwakenedMutableStageState stageState,
             String groupId) {
@@ -149,7 +145,7 @@ public final class WorldAwakenedStageStateEngine {
             return Optional.empty();
         }
 
-        ResourceLocation activeStage = stageState.activeGroupStages().get(groupId);
+        Identifier activeStage = stageState.activeGroupStages().get(groupId);
         if (activeStage != null && stageState.unlockedStages().contains(activeStage)) {
             return Optional.of(activeStage);
         }
@@ -160,7 +156,7 @@ public final class WorldAwakenedStageStateEngine {
                 .map(StageDefinition::id);
     }
 
-    private static void clearStage(WorldAwakenedMutableStageState stageState, ResourceLocation stageId) {
+    private static void clearStage(WorldAwakenedMutableStageState stageState, Identifier stageId) {
         stageState.unlockedStages().remove(stageId);
         stageState.unlockTimestamps().remove(stageId);
         stageState.unlockSources().remove(stageId);

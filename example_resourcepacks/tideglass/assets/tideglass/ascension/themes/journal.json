@@ -1,0 +1,14 @@
+{
+  "parent": "tideglass:tideglass",
+  "textures": {
+    "journal_icon": { "id": "worldawakened:textures/gui/ascension/default/fallback.png" },
+    "journal_unread": { "id": "worldawakened:textures/gui/ascension/default/marker.png" },
+    "journal_pending": { "id": "worldawakened:textures/gui/ascension/default/spark.png" },
+    "journal_panel": { "id": "tideglass:textures/gui/ascension/button.png", "width": 64, "height": 24, "slice": 9 },
+    "journal_banner": { "id": "tideglass:textures/gui/ascension/trim.png", "width": 64, "height": 64, "slice": 24 }
+  },
+  "colors": {
+    "journal_unread": "#FFE16F",
+    "journal_pending": "#CB9AFF"
+  }
+}

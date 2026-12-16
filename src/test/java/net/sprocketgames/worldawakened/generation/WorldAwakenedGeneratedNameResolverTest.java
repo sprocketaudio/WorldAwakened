@@ -7,7 +7,7 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 class WorldAwakenedGeneratedNameResolverTest {
     @Test
@@ -36,6 +36,6 @@ class WorldAwakenedGeneratedNameResolverTest {
 
     private static WorldAwakenedGeneratedNameResolver.DescriptorCandidate candidate(String id, int power, String descriptor) {
         return new WorldAwakenedGeneratedNameResolver.DescriptorCandidate(
-                ResourceLocation.fromNamespaceAndPath("test", id), power, Optional.ofNullable(descriptor));
+                Identifier.fromNamespaceAndPath("test", id), power, Optional.ofNullable(descriptor));
     }
 }

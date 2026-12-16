@@ -3,7 +3,7 @@
   "id": "worldawakened:defaults/dragon_scale",
   "display_name": { "translate": "ascension_reward.worldawakened.defaults.dragon_scale" },
   "description": { "translate": "ascension_reward.worldawakened.defaults.dragon_scale.desc" },
-  "icon": { "item": "minecraft:dragon_breath" },
+  "icon": { "texture": "worldawakened:textures/gui/ascension/default/icons/dragon_scale.png" },
   "enabled": true,
   "components": [
     { "type": "worldawakened:armor_toughness_bonus", "parameters": { "amount": 1.0 } }

@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.progression.WorldAwakenedPlayerProgressionSavedData;
 
 final class WorldAwakenedAscensionStateEditor {
@@ -42,19 +42,14 @@ final class WorldAwakenedAscensionStateEditor {
 
     static RewardRevokeSummary revokeReward(
             WorldAwakenedPlayerProgressionSavedData.PlayerStageState state,
-            ResourceLocation rewardId) {
+            Identifier rewardId) {
         List<WorldAwakenedAscensionOfferRuntime> reopened = new ArrayList<>();
         List<String> resolvedKeys = new ArrayList<>();
         for (Map.Entry<String, WorldAwakenedAscensionOfferRuntime> entry : state.resolvedAscensionOfferInstances().entrySet()) {
             WorldAwakenedAscensionOfferRuntime runtime = entry.getValue();
             if (runtime.chosenRewardId().filter(rewardId::equals).isPresent()) {
                 resolvedKeys.add(entry.getKey());
-                reopened.add(WorldAwakenedAscensionOfferRuntime.pending(
-                        runtime.instanceId(),
-                        runtime.offerId(),
-                        runtime.sourceKey(),
-                        runtime.grantedAtMillis(),
-                        runtime.candidateRewards()));
+                reopened.add(runtime.reopen());
             }
         }
 
@@ -98,12 +93,7 @@ final class WorldAwakenedAscensionStateEditor {
         }
 
         state.forfeitedAscensionRewardsByOffer().remove(instanceId);
-        prependPending(state, List.of(WorldAwakenedAscensionOfferRuntime.pending(
-                resolved.instanceId(),
-                resolved.offerId(),
-                resolved.sourceKey(),
-                resolved.grantedAtMillis(),
-                resolved.candidateRewards())));
+        prependPending(state, List.of(resolved.reopen()));
         rebuildSummarySets(state);
         state.markDirty();
         return new OfferMutationSummary(true, "reopened");
@@ -145,7 +135,7 @@ final class WorldAwakenedAscensionStateEditor {
             runtime.chosenRewardId().ifPresent(state.chosenAscensionRewards()::add);
         }
 
-        LinkedHashSet<ResourceLocation> mergedForfeited = new LinkedHashSet<>();
+        LinkedHashSet<Identifier> mergedForfeited = new LinkedHashSet<>();
         state.forfeitedAscensionRewardsByOffer().values().forEach(mergedForfeited::addAll);
         state.forfeitedAscensionRewards().clear();
         state.forfeitedAscensionRewards().addAll(mergedForfeited);
@@ -162,7 +152,7 @@ final class WorldAwakenedAscensionStateEditor {
                 return true;
             }
             if (target.startsWith("reward|")) {
-                ResourceLocation rewardId = ResourceLocation.tryParse(target.substring("reward|".length()));
+                Identifier rewardId = Identifier.tryParse(target.substring("reward|".length()));
                 return rewardId == null || !state.chosenAscensionRewards().contains(rewardId);
             }
             if (target.startsWith("component|")) {
@@ -170,7 +160,7 @@ final class WorldAwakenedAscensionStateEditor {
                 if (divider <= "component|".length()) {
                     return true;
                 }
-                ResourceLocation rewardId = ResourceLocation.tryParse(target.substring("component|".length(), divider));
+                Identifier rewardId = Identifier.tryParse(target.substring("component|".length(), divider));
                 String componentKey = target.substring(divider + 1);
                 if (rewardId == null || componentKey.isBlank()) {
                     return true;

@@ -1,8 +1,10 @@
 package net.sprocketgames.worldawakened.data.load;
 
+import net.sprocketgames.worldawakened.progression.JournalDefinition;
+import net.sprocketgames.worldawakened.narrative.NarrativeDefinition;
 import java.util.Map;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.definition.AscensionOfferDefinition;
 import net.sprocketgames.worldawakened.data.definition.AscensionRewardDefinition;
 import net.sprocketgames.worldawakened.data.definition.EntityBossFlagMapDefinition;
@@ -20,45 +22,49 @@ import net.sprocketgames.worldawakened.rarity.RarityDefinition;
 import net.sprocketgames.worldawakened.spawning.selector.WorldAwakenedDataDrivenBossClassifier;
 
 public record WorldAwakenedCompiledData(
-        Map<ResourceLocation, StageDefinition> stages,
-        Map<ResourceLocation, TriggerRuleDefinition> triggerRules,
-        Map<ResourceLocation, RuleDefinition> rules,
-        Map<ResourceLocation, AscensionRewardDefinition> ascensionRewards,
-        Map<ResourceLocation, AscensionOfferDefinition> ascensionOffers,
-        Map<ResourceLocation, MobMutatorDefinition> mobMutators,
-        Map<ResourceLocation, MutationPoolDefinition> mutationPools,
-        Map<ResourceLocation, LootProfileDefinition> lootProfiles,
-        Map<ResourceLocation, InvasionProfileDefinition> invasionProfiles,
-        Map<ResourceLocation, IntegrationProfileDefinition> integrationProfiles,
-        Map<ResourceLocation, EntityBossFlagMapDefinition> entityBossFlags,
-        Map<ResourceLocation, RarityDefinition> rarities,
-        Map<ResourceLocation, ConfiguredEffectDefinition> configuredEffects,
-        Map<ResourceLocation, EffectGenerationPoolDefinition> effectGenerationPools,
+        Map<Identifier, StageDefinition> stages,
+        Map<Identifier, TriggerRuleDefinition> triggerRules,
+        Map<Identifier, RuleDefinition> rules,
+        Map<Identifier, AscensionRewardDefinition> ascensionRewards,
+        Map<Identifier, AscensionOfferDefinition> ascensionOffers,
+        Map<Identifier, MobMutatorDefinition> mobMutators,
+        Map<Identifier, MutationPoolDefinition> mutationPools,
+        Map<Identifier, LootProfileDefinition> lootProfiles,
+        Map<Identifier, InvasionProfileDefinition> invasionProfiles,
+        Map<Identifier, IntegrationProfileDefinition> integrationProfiles,
+        Map<Identifier, EntityBossFlagMapDefinition> entityBossFlags,
+        Map<Identifier, RarityDefinition> rarities,
+        Map<Identifier, ConfiguredEffectDefinition> configuredEffects,
+        Map<Identifier, EffectGenerationPoolDefinition> effectGenerationPools,
+        Map<Identifier, NarrativeDefinition> narratives,
+        Map<Identifier, JournalDefinition> journalEntries,
         WorldAwakenedDataDrivenBossClassifier bossClassifier) {
     public WorldAwakenedCompiledData(
-            Map<ResourceLocation, StageDefinition> stages, Map<ResourceLocation, TriggerRuleDefinition> triggerRules,
-            Map<ResourceLocation, RuleDefinition> rules, Map<ResourceLocation, AscensionRewardDefinition> ascensionRewards,
-            Map<ResourceLocation, AscensionOfferDefinition> ascensionOffers, Map<ResourceLocation, MobMutatorDefinition> mobMutators,
-            Map<ResourceLocation, MutationPoolDefinition> mutationPools, Map<ResourceLocation, LootProfileDefinition> lootProfiles,
-            Map<ResourceLocation, InvasionProfileDefinition> invasionProfiles, Map<ResourceLocation, IntegrationProfileDefinition> integrationProfiles,
-            Map<ResourceLocation, EntityBossFlagMapDefinition> entityBossFlags, WorldAwakenedDataDrivenBossClassifier bossClassifier) {
+            Map<Identifier, StageDefinition> stages, Map<Identifier, TriggerRuleDefinition> triggerRules,
+            Map<Identifier, RuleDefinition> rules, Map<Identifier, AscensionRewardDefinition> ascensionRewards,
+            Map<Identifier, AscensionOfferDefinition> ascensionOffers, Map<Identifier, MobMutatorDefinition> mobMutators,
+            Map<Identifier, MutationPoolDefinition> mutationPools, Map<Identifier, LootProfileDefinition> lootProfiles,
+            Map<Identifier, InvasionProfileDefinition> invasionProfiles, Map<Identifier, IntegrationProfileDefinition> integrationProfiles,
+            Map<Identifier, EntityBossFlagMapDefinition> entityBossFlags, WorldAwakenedDataDrivenBossClassifier bossClassifier) {
         this(stages, triggerRules, rules, ascensionRewards, ascensionOffers, mobMutators, mutationPools, lootProfiles,
-                invasionProfiles, integrationProfiles, entityBossFlags, Map.of(), Map.of(), Map.of(), bossClassifier);
+                invasionProfiles, integrationProfiles, entityBossFlags, Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), bossClassifier);
     }
 
     public WorldAwakenedCompiledData(
-            Map<ResourceLocation, StageDefinition> stages, Map<ResourceLocation, TriggerRuleDefinition> triggerRules,
-            Map<ResourceLocation, RuleDefinition> rules, Map<ResourceLocation, AscensionRewardDefinition> ascensionRewards,
-            Map<ResourceLocation, AscensionOfferDefinition> ascensionOffers, Map<ResourceLocation, MobMutatorDefinition> mobMutators,
-            Map<ResourceLocation, MutationPoolDefinition> mutationPools, Map<ResourceLocation, LootProfileDefinition> lootProfiles,
-            Map<ResourceLocation, InvasionProfileDefinition> invasionProfiles, Map<ResourceLocation, IntegrationProfileDefinition> integrationProfiles,
-            Map<ResourceLocation, EntityBossFlagMapDefinition> entityBossFlags, Map<ResourceLocation, RarityDefinition> rarities,
+            Map<Identifier, StageDefinition> stages, Map<Identifier, TriggerRuleDefinition> triggerRules,
+            Map<Identifier, RuleDefinition> rules, Map<Identifier, AscensionRewardDefinition> ascensionRewards,
+            Map<Identifier, AscensionOfferDefinition> ascensionOffers, Map<Identifier, MobMutatorDefinition> mobMutators,
+            Map<Identifier, MutationPoolDefinition> mutationPools, Map<Identifier, LootProfileDefinition> lootProfiles,
+            Map<Identifier, InvasionProfileDefinition> invasionProfiles, Map<Identifier, IntegrationProfileDefinition> integrationProfiles,
+            Map<Identifier, EntityBossFlagMapDefinition> entityBossFlags, Map<Identifier, RarityDefinition> rarities,
             WorldAwakenedDataDrivenBossClassifier bossClassifier) {
         this(stages, triggerRules, rules, ascensionRewards, ascensionOffers, mobMutators, mutationPools, lootProfiles,
-                invasionProfiles, integrationProfiles, entityBossFlags, rarities, Map.of(), Map.of(), bossClassifier);
+                invasionProfiles, integrationProfiles, entityBossFlags, rarities, Map.of(), Map.of(), Map.of(), Map.of(), bossClassifier);
     }
     public static WorldAwakenedCompiledData empty() {
         return new WorldAwakenedCompiledData(
+                Map.of(),
+                Map.of(),
                 Map.of(),
                 Map.of(),
                 Map.of(),

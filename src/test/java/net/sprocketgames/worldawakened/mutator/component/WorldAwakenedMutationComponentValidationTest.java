@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 
 import com.google.gson.JsonObject;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.definition.MutationComponentDefinition;
 
 class WorldAwakenedMutationComponentValidationTest {
@@ -25,6 +25,20 @@ class WorldAwakenedMutationComponentValidationTest {
         WorldAwakenedMutationComponentValidation.Result result =
                 WorldAwakenedMutationComponentValidation.validate(List.of(unknown));
         assertHasIssue(result, WorldAwakenedMutationComponentValidation.IssueKind.UNKNOWN_COMPONENT_TYPE);
+    }
+
+    @Test
+    void registeredExtensionCannotBorrowAnUnrelatedRuntimeHandlerByPath() {
+        var id = Identifier.parse("schemaonly:fire_package");
+        WorldAwakenedMutationComponentRegistry.register(new WorldAwakenedMutationComponentType(
+                id, false, java.util.Set.of(), ignored -> java.util.Optional.empty()));
+        var absent = component(id.toString(), true, params(), List.of(), List.of());
+        var health = component("worldawakened:max_health_bonus", true, params("amount", 2.0), List.of(), List.of());
+        var result = WorldAwakenedMutationComponentValidation.validate(List.of(absent, health));
+        assertHasIssue(result, WorldAwakenedMutationComponentValidation.IssueKind.NO_RUNTIME_RESULT);
+        assertTrue(result.activeComponentTypes().equals(List.of(health.type())));
+        var disabled = component(id.toString(), false, params(), List.of(), List.of());
+        assertTrue(WorldAwakenedMutationComponentValidation.validate(List.of(disabled, health)).issues().isEmpty());
     }
 
     @Test
@@ -318,10 +332,10 @@ class WorldAwakenedMutationComponentValidationTest {
             String type,
             boolean enabled,
             JsonObject parameters,
-            List<ResourceLocation> exclusions,
-            List<ResourceLocation> conflictsWith) {
+            List<Identifier> exclusions,
+            List<Identifier> conflictsWith) {
         return new MutationComponentDefinition(
-                ResourceLocation.parse(type),
+                Identifier.parse(type),
                 enabled,
                 0,
                 parameters,

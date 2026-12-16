@@ -3,7 +3,7 @@
   "id": "worldawakened:defaults/dragon_fang",
   "display_name": { "translate": "ascension_reward.worldawakened.defaults.dragon_fang" },
   "description": { "translate": "ascension_reward.worldawakened.defaults.dragon_fang.desc" },
-  "icon": { "item": "minecraft:iron_sword" },
+  "icon": { "texture": "worldawakened:textures/gui/ascension/default/icons/dragon_fang.png" },
   "enabled": true,
   "components": [
     { "type": "worldawakened:attack_damage_bonus", "parameters": { "amount": 1.0 } }

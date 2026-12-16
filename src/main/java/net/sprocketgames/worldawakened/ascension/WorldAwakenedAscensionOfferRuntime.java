@@ -10,21 +10,23 @@ import java.util.UUID;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 
+import net.minecraft.nbt.LongTag;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
+import net.sprocketgames.worldawakened.data.WorldAwakenedNbt;
 import net.sprocketgames.worldawakened.data.definition.AscensionRewardDefinition;
 
 public record WorldAwakenedAscensionOfferRuntime(
         String instanceId,
-        ResourceLocation offerId,
+        Identifier offerId,
         String sourceKey,
         long grantedAtMillis,
-        List<ResourceLocation> candidateRewards,
+        List<Identifier> candidateRewards,
         List<ResolvedChoice> resolvedChoices,
-        Optional<ResourceLocation> chosenRewardId,
+        Optional<Identifier> chosenRewardId,
         OptionalLong resolvedAtMillis) {
     private static final String INSTANCE_PREFIX = "wao_";
     private static final int TOKEN_LENGTH = 8;
@@ -42,8 +44,8 @@ public record WorldAwakenedAscensionOfferRuntime(
     }
 
     public WorldAwakenedAscensionOfferRuntime(
-            String instanceId, ResourceLocation offerId, String sourceKey, long grantedAtMillis,
-            List<ResourceLocation> candidateRewards, Optional<ResourceLocation> chosenRewardId,
+            String instanceId, Identifier offerId, String sourceKey, long grantedAtMillis,
+            List<Identifier> candidateRewards, Optional<Identifier> chosenRewardId,
             OptionalLong resolvedAtMillis) {
         this(instanceId, offerId, sourceKey, grantedAtMillis, candidateRewards, List.of(), chosenRewardId, resolvedAtMillis);
     }
@@ -62,10 +64,10 @@ public record WorldAwakenedAscensionOfferRuntime(
 
     public static WorldAwakenedAscensionOfferRuntime pending(
             String instanceId,
-            ResourceLocation offerId,
+            Identifier offerId,
             String sourceKey,
             long grantedAtMillis,
-            List<ResourceLocation> candidateRewards,
+            List<Identifier> candidateRewards,
             List<ResolvedChoice> resolvedChoices) {
         return new WorldAwakenedAscensionOfferRuntime(
                 instanceId,
@@ -79,12 +81,12 @@ public record WorldAwakenedAscensionOfferRuntime(
     }
 
     public static WorldAwakenedAscensionOfferRuntime pending(
-            String instanceId, ResourceLocation offerId, String sourceKey, long grantedAtMillis,
-            List<ResourceLocation> candidateRewards) {
+            String instanceId, Identifier offerId, String sourceKey, long grantedAtMillis,
+            List<Identifier> candidateRewards) {
         return pending(instanceId, offerId, sourceKey, grantedAtMillis, candidateRewards, List.of());
     }
 
-    public WorldAwakenedAscensionOfferRuntime resolve(ResourceLocation chosenRewardId, long resolvedAtMillis) {
+    public WorldAwakenedAscensionOfferRuntime resolve(Identifier chosenRewardId, long resolvedAtMillis) {
         return new WorldAwakenedAscensionOfferRuntime(
                 instanceId,
                 offerId,
@@ -94,6 +96,10 @@ public record WorldAwakenedAscensionOfferRuntime(
                 resolvedChoices,
                 Optional.of(chosenRewardId),
                 OptionalLong.of(resolvedAtMillis));
+    }
+
+    public WorldAwakenedAscensionOfferRuntime reopen() {
+        return pending(instanceId, offerId, sourceKey, grantedAtMillis, candidateRewards, resolvedChoices);
     }
 
     public boolean resolved() {
@@ -135,10 +141,8 @@ public record WorldAwakenedAscensionOfferRuntime(
         tag.putString(KEY_SOURCE_KEY, sourceKey);
         tag.putLong(KEY_GRANTED_AT, grantedAtMillis);
         ListTag candidates = new ListTag();
-        candidateRewards.stream()
-                .map(ResourceLocation::toString)
-                .sorted()
-                .forEach(value -> candidates.add(StringTag.valueOf(value)));
+        // This is a display sequence, not a set. Preserve the order chosen when the offer was granted.
+        candidateRewards.forEach(id -> candidates.add(StringTag.valueOf(id.toString())));
         tag.put(KEY_CANDIDATE_REWARDS, candidates);
         ListTag resolved = new ListTag();
         for (ResolvedChoice choice : resolvedChoices) {
@@ -155,52 +159,43 @@ public record WorldAwakenedAscensionOfferRuntime(
     }
 
     public static Optional<WorldAwakenedAscensionOfferRuntime> fromTag(CompoundTag tag) {
-        String instanceId = tag.getString(KEY_INSTANCE_ID);
+        String instanceId = tag.getStringOr(KEY_INSTANCE_ID, "");
         if (instanceId.isBlank()) {
             return Optional.empty();
         }
 
-        ResourceLocation offerId = ResourceLocation.tryParse(tag.getString(KEY_OFFER_ID));
+        Identifier offerId = WorldAwakenedNbt.readIdentifier(tag.get(KEY_OFFER_ID)).orElse(null);
         if (offerId == null) {
             return Optional.empty();
         }
 
-        String sourceKey = tag.getString(KEY_SOURCE_KEY);
+        String sourceKey = tag.getStringOr(KEY_SOURCE_KEY, "");
         if (sourceKey.isBlank()) {
             sourceKey = offerId.toString();
         }
 
-        long grantedAt = tag.getLong(KEY_GRANTED_AT);
-        List<ResourceLocation> candidateRewards = new ArrayList<>();
-        ListTag candidates = tag.getList(KEY_CANDIDATE_REWARDS, Tag.TAG_STRING);
+        long grantedAt = tag.getLongOr(KEY_GRANTED_AT, 0L);
+        List<Identifier> candidateRewards = new ArrayList<>();
+        ListTag candidates = tag.getListOrEmpty(KEY_CANDIDATE_REWARDS);
         for (Tag candidate : candidates) {
-            ResourceLocation candidateId = ResourceLocation.tryParse(candidate.getAsString());
-            if (candidateId != null) {
-                candidateRewards.add(candidateId);
-            }
+            WorldAwakenedNbt.readIdentifier(candidate).ifPresent(candidateRewards::add);
         }
 
-        Optional<ResourceLocation> chosenRewardId = Optional.empty();
-        if (tag.contains(KEY_CHOSEN_REWARD, Tag.TAG_STRING)) {
-            ResourceLocation chosen = ResourceLocation.tryParse(tag.getString(KEY_CHOSEN_REWARD));
-            if (chosen != null) {
-                chosenRewardId = Optional.of(chosen);
-            }
-        }
+        Optional<Identifier> chosenRewardId = WorldAwakenedNbt.readIdentifier(tag.get(KEY_CHOSEN_REWARD));
 
         OptionalLong resolvedAt = OptionalLong.empty();
-        if (tag.contains(KEY_RESOLVED_AT, Tag.TAG_LONG)) {
-            resolvedAt = OptionalLong.of(tag.getLong(KEY_RESOLVED_AT));
+        if (tag.get(KEY_RESOLVED_AT) instanceof LongTag) {
+            resolvedAt = OptionalLong.of(tag.getLongOr(KEY_RESOLVED_AT, 0L));
         }
 
         List<ResolvedChoice> resolvedChoices = new ArrayList<>();
-        ListTag resolved = tag.getList("resolved_choices", Tag.TAG_COMPOUND);
+        ListTag resolved = tag.getListOrEmpty("resolved_choices");
         for (int index = 0; index < resolved.size(); index++) {
-            CompoundTag entry = resolved.getCompound(index);
-            ResourceLocation rewardId = ResourceLocation.tryParse(entry.getString("reward_id"));
-            if (rewardId == null || !entry.contains("definition", Tag.TAG_STRING)) continue;
+            if (!(resolved.get(index) instanceof CompoundTag entry)) continue;
+            Identifier rewardId = WorldAwakenedNbt.readIdentifier(entry.get("reward_id")).orElse(null);
+            if (rewardId == null || !(entry.get("definition") instanceof StringTag)) continue;
             try {
-                AscensionRewardDefinition.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(entry.getString("definition")))
+                AscensionRewardDefinition.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(entry.getStringOr("definition", "")))
                         .result().filter(definition -> definition.id().equals(rewardId))
                         .ifPresent(definition -> resolvedChoices.add(new ResolvedChoice(rewardId, definition)));
             } catch (RuntimeException ignored) {
@@ -219,12 +214,12 @@ public record WorldAwakenedAscensionOfferRuntime(
                 resolvedAt));
     }
 
-    public Optional<AscensionRewardDefinition> resolvedChoice(ResourceLocation rewardId) {
+    public Optional<AscensionRewardDefinition> resolvedChoice(Identifier rewardId) {
         return resolvedChoices.stream().filter(choice -> choice.rewardId().equals(rewardId))
                 .map(ResolvedChoice::definition).findFirst();
     }
 
-    public record ResolvedChoice(ResourceLocation rewardId, AscensionRewardDefinition definition) {
+    public record ResolvedChoice(Identifier rewardId, AscensionRewardDefinition definition) {
     }
 
     private static long fnv1a64(String value) {

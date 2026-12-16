@@ -1,12 +1,12 @@
 package net.sprocketgames.worldawakened.debug;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 public record WorldAwakenedDiagnostic(
         WorldAwakenedDiagnosticSeverity severity,
         String code,
         String objectType,
-        ResourceLocation objectId,
+        Identifier objectId,
         String sourcePath,
         String message,
         String resolutionPath) {

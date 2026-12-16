@@ -1,5 +1,6 @@
 package net.sprocketgames.worldawakened.progression;
 
+import static net.sprocketgames.worldawakened.SavedDataTestSupport.roundTrip;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -13,8 +14,7 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.sprocketgames.worldawakened.ascension.WorldAwakenedAscensionOfferRuntime;
 
@@ -37,10 +37,10 @@ class WorldAwakenedPlayerProgressionSavedDataTest {
         UUID playerId = UUID.fromString("12345678-1234-1234-1234-123456789012");
         WorldAwakenedPlayerProgressionSavedData.PlayerStageState state = data.getOrCreate(playerId);
 
-        ResourceLocation stage = id("testpack:baseline");
-        ResourceLocation dimension = id("minecraft:the_nether");
-        ResourceLocation pendingOffer = id("testpack:offer_1");
-        ResourceLocation chosenReward = id("testpack:reward_1");
+        Identifier stage = id("testpack:baseline");
+        Identifier dimension = id("minecraft:the_nether");
+        Identifier pendingOffer = id("testpack:offer_1");
+        Identifier chosenReward = id("testpack:reward_1");
         String pendingInstanceId = "wao_000000d1";
         String resolvedInstanceId = "wao_000000d2";
 
@@ -94,8 +94,7 @@ class WorldAwakenedPlayerProgressionSavedDataTest {
         state.setChallengeUpdatedAtMillis(4500L);
         state.setChallengeUpdatedBy("operator");
 
-        CompoundTag encoded = data.toTag();
-        WorldAwakenedPlayerProgressionSavedData decoded = WorldAwakenedPlayerProgressionSavedData.fromTag(encoded);
+        WorldAwakenedPlayerProgressionSavedData decoded = roundTrip(WorldAwakenedPlayerProgressionSavedData.TYPE, data);
         WorldAwakenedPlayerProgressionSavedData.PlayerStageState decodedState = decoded.getIfPresent(playerId).orElseThrow();
 
         assertTrue(decodedState.unlockedStages().contains(stage));
@@ -138,8 +137,8 @@ class WorldAwakenedPlayerProgressionSavedDataTest {
         UUID playerId = UUID.fromString("12345678-1234-1234-1234-123456789012");
         WorldAwakenedPlayerProgressionSavedData.PlayerStageState state = data.getOrCreate(playerId);
 
-        ResourceLocation offerId = id("testpack:offer_1");
-        ResourceLocation rewardId = id("testpack:reward_1");
+        Identifier offerId = id("testpack:offer_1");
+        Identifier rewardId = id("testpack:reward_1");
         String legacyInstanceId = "testpack:offer_1|stage:testpack:baseline";
 
         state.pendingAscensionOfferInstances().put(
@@ -152,8 +151,7 @@ class WorldAwakenedPlayerProgressionSavedDataTest {
                         List.of(rewardId)));
         state.forfeitedAscensionRewardsByOffer().put(legacyInstanceId, new java.util.LinkedHashSet<>(List.of(id("testpack:reward_2"))));
 
-        CompoundTag encoded = data.toTag();
-        WorldAwakenedPlayerProgressionSavedData decoded = WorldAwakenedPlayerProgressionSavedData.fromTag(encoded);
+        WorldAwakenedPlayerProgressionSavedData decoded = roundTrip(WorldAwakenedPlayerProgressionSavedData.TYPE, data);
         WorldAwakenedPlayerProgressionSavedData.PlayerStageState decodedState = decoded.getIfPresent(playerId).orElseThrow();
 
         assertEquals(1, decodedState.pendingAscensionOfferInstances().size());
@@ -163,9 +161,9 @@ class WorldAwakenedPlayerProgressionSavedDataTest {
         assertTrue(decodedState.forfeitedAscensionRewardsByOffer().containsKey(migratedInstanceId));
     }
 
-    private static ResourceLocation id(String id) {
+    private static Identifier id(String id) {
         String[] parts = id.split(":", 2);
-        return ResourceLocation.fromNamespaceAndPath(parts[0], parts[1]);
+        return Identifier.fromNamespaceAndPath(parts[0], parts[1]);
     }
 }
 

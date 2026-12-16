@@ -14,7 +14,7 @@ import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.definition.MobMutatorDefinition;
 import net.sprocketgames.worldawakened.data.definition.MutationComponentDefinition;
 import net.sprocketgames.worldawakened.data.definition.MutationPoolDefinition;
@@ -122,7 +122,7 @@ class WorldAwakenedDatapackLoaderPerformanceBudgetTest {
         }
         return new MobMutatorDefinition(
                 1,
-                ResourceLocation.parse("testpack:limit_test_mutator"),
+                Identifier.parse("testpack:limit_test_mutator"),
                 true,
                 1,
                 List.copyOf(components),
@@ -136,7 +136,7 @@ class WorldAwakenedDatapackLoaderPerformanceBudgetTest {
         JsonObject parameters = new JsonObject();
         parameters.addProperty("amount", index + 1.0D);
         return new MutationComponentDefinition(
-                ResourceLocation.parse("worldawakened:max_health_bonus"),
+                Identifier.parse("worldawakened:max_health_bonus"),
                 enabled,
                 0,
                 parameters,
@@ -149,7 +149,7 @@ class WorldAwakenedDatapackLoaderPerformanceBudgetTest {
     private static MutationPoolDefinition mutationPoolDefinition(int maxMutatorsPerEntity) {
         return new MutationPoolDefinition(
                 1,
-                ResourceLocation.parse("testpack:limit_test_pool"),
+                Identifier.parse("testpack:limit_test_pool"),
                 true,
                 new MutationPoolDefinition.MutationSelection(1, 1.0D, 0.0D, maxMutatorsPerEntity,
                         MutationPoolDefinition.CombinationMode.ANY_COMPATIBLE, List.of()),

@@ -9,12 +9,12 @@ import com.mojang.serialization.DataResult;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.sprocketgames.worldawakened.data.codec.WorldAwakenedJsonCodecs;
 
 public record MutationPoolDefinition(
         int schemaVersion,
-        ResourceLocation id,
+        Identifier id,
         boolean enabled,
         MutationSelection selection,
         boolean allowFromSpawner,
@@ -22,9 +22,9 @@ public record MutationPoolDefinition(
         List<JsonElement> conditions,
         Optional<JsonElement> stageFilters,
         Optional<JsonElement> apotheosisTierFilters,
-        List<ResourceLocation> eligibleDimensions,
-        List<ResourceLocation> eligibleBiomes,
-        List<ResourceLocation> eligibleEntities,
+        List<Identifier> eligibleDimensions,
+        List<Identifier> eligibleBiomes,
+        List<Identifier> eligibleEntities,
         List<JsonElement> mutators) implements WorldAwakenedDataDefinition {
     private static final MapCodec<MutationSelection> SELECTION_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             Codec.INT.optionalFieldOf("weight", 1).forGetter(MutationSelection::weight),
@@ -65,7 +65,7 @@ public record MutationPoolDefinition(
     public int maxMutatorsPerEntity() { return selection.maxMutatorsPerEntity(); }
     public CombinationMode combinationMode() { return selection.combinationMode(); }
     public List<CuratedCombination> rareCombinations() { return selection.rareCombinations(); }
-    public Optional<ResourceLocation> effectGenerationPool() { return selection.effectGenerationPool(); }
+    public Optional<Identifier> effectGenerationPool() { return selection.effectGenerationPool(); }
 
     public record MutationSelection(
             int weight,
@@ -74,7 +74,7 @@ public record MutationPoolDefinition(
             int maxMutatorsPerEntity,
             CombinationMode combinationMode,
             List<CuratedCombination> rareCombinations,
-            Optional<ResourceLocation> effectGenerationPool) {
+            Optional<Identifier> effectGenerationPool) {
         public MutationSelection(
                 int weight, double mutationChance, double additionalMutationChance, int maxMutatorsPerEntity,
                 CombinationMode combinationMode, List<CuratedCombination> rareCombinations) {
@@ -84,10 +84,10 @@ public record MutationPoolDefinition(
     }
 
     public record CuratedCombination(
-            ResourceLocation id,
+            Identifier id,
             int weight,
-            List<ResourceLocation> mutators,
-            List<ResourceLocation> eligibleEntities) {
+            List<Identifier> mutators,
+            List<Identifier> eligibleEntities) {
         public static final Codec<CuratedCombination> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 WorldAwakenedJsonCodecs.RESOURCE_LOCATION.fieldOf("id").forGetter(CuratedCombination::id),
                 Codec.INT.optionalFieldOf("weight", 1).forGetter(CuratedCombination::weight),

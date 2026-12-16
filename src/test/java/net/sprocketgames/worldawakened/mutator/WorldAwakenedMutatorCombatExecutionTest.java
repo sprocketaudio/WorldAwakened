@@ -23,7 +23,7 @@ import org.mockito.ArgumentCaptor;
 import com.google.gson.JsonObject;
 
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.LivingEntity;
@@ -100,7 +100,7 @@ class WorldAwakenedMutatorCombatExecutionTest {
         WorldAwakenedMutatorService.CombatHitResult result = service().onMobDamageDealt(attacker, target, 10.0F);
 
         assertEquals(2.0F, result.healedAmount());
-        assertEquals(ResourceLocation.parse("minecraft:poison"), result.appliedEffects().getFirst());
+        assertEquals(Identifier.parse("minecraft:poison"), result.appliedEffects().getFirst());
         ArgumentCaptor<MobEffectInstance> effectCaptor = ArgumentCaptor.forClass(MobEffectInstance.class);
         verify(target).addEffect(effectCaptor.capture(), eq(attacker));
         assertEquals(60, effectCaptor.getValue().getDuration());

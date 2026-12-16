@@ -3,7 +3,7 @@
 Copyable authoring patterns with plain-language explanation.
 
 - Document status: Active friendly authoring cookbook
-- Last updated: 2026-10-19
+- Last updated: 2026-12-15
 - Scope: Common trigger, rule, mutator, and ascension patterns
 
 ---
@@ -137,6 +137,22 @@ Why this uses `player`:
 - global stage progression can still be unlocked if progression mode is `global`
 - the player source is preserved for the follow-up player-owned ascension flow
 - because the example offer uses `reward_repeat_policy: block_all`, rewards the player previously rejected in earlier offers should not be offered again later either
+
+### Give the trial offer its own appearance
+
+In the offer above, add `"theme": "my_pack:embers",` next to `display_name`. Create a client resource pack with this file at `assets/my_pack/ascension/themes/embers.json`.
+
+```json
+{
+  "parent": "worldawakened:default"
+}
+```
+
+This starts with the bundled design. Follow [Ascension themes](../ASCENSION_THEMES.md) to replace its colours, artwork, sounds and animation settings. A reward can use `"icon": {"item":"minecraft:blaze_powder"}` or `"icon": {"texture":"my_pack:textures/gui/ember.png"}`. Put that PNG in the resource pack at `assets/my_pack/textures/gui/ember.png`. The offer and reward JSON stay in the server datapack.
+
+Enable the resource pack, reload client resources with **F3 + T**, then open `/wa config` → **Ascension** → **Trial Offer** → **Theme & Preview**. Choose the theme and press **Preview**. A preview is safe to confirm even in your main world. Remove `theme` from the datapack offer to inherit the global appearance. If you saved a separate world override, use **Use Global**, **Done** and **Apply** there too.
+
+To try a finished alternative first, copy the [Tideglass example pack](../../example_resourcepacks/tideglass/) into your instance's `resourcepacks` folder and enable it. Select `tideglass:tideglass` in the picker. Use **R** inside the preview to replay the opening.
 
 ## Recipe 3: Per-Player Advancement Progression
 
@@ -463,3 +479,56 @@ Use `life_steal` as a fraction of damage actually dealt (`0.10` heals 10%). Use 
 ```
 
 Test these with force/spawn-test commands and `/wa mob inspect` before placing them in broad pools. Death explosions do not break blocks or chain through other explosive mutators.
+
+## Matching one crafting result or block
+
+To count a crafted compass, set the trigger type to `worldawakened:item_crafted` and the source scope to `player`. Put this entry in `conditions`.
+
+```json
+{ "type": "worldawakened:item_crafted", "parameters": { "item": "minecraft:compass" } }
+```
+
+To count a placed beacon, use `worldawakened:block_placed` for both types and `{"block":"minecraft:beacon"}` for the parameters. Breaking uses `worldawakened:block_broken`. For machines, use a hidden inventory advancement so a player can collect the output from a chest. A recipe-specific advancement can distinguish two recipes for the same result.
+
+To let an event start only at night, add `{"type":"worldawakened:time_of_day_range","parameters":{"min":13000,"max":23000}}` to the pressure profile's conditions. A start near dawn can run into daylight.
+
+## Testing player and mob effects
+
+These are component lists. Copy one into the matching definition under `components`, then use `/reload` and `/wa reload validate`. Changing the component catalogue alone does not add rewards to offers or mobs to pools.
+
+### Find a guarded chest
+
+Give a test reward the following components. Claim it, then stand near an unopened dungeon chest and a wall with hostile mobs behind it. Hostile silhouettes should be red and mutated ones gold. Other players without these effects see their usual view. The loot pointer tracks unopened containers that still have a loot table, so manually filled chests are ignored. Open the chest and the pointer should move or disappear.
+
+```json
+[
+  { "type": "worldawakened:hostile_wall_sense" },
+  { "type": "worldawakened:elite_detection" },
+  { "type": "worldawakened:loot_detection" }
+]
+```
+
+### Resist fire and slow enemies
+
+This reduces damage from tagged sources by half and gives a successful hit a 25% chance to slow a target for three seconds.
+
+```json
+[
+  { "type": "worldawakened:damage_type_resistance", "parameters": { "damage_type": "#minecraft:is_fire", "amount": 0.5 } },
+  { "type": "worldawakened:on_hit_effect_passive", "parameters": { "effect": "minecraft:slowness", "duration_ticks": 60, "chance": 0.25 } }
+]
+```
+
+### Limit a mob to two helpers
+
+Add this list to a named mutation. Use an engaged mob in a dark open area with solid ground. Each successful summon consumes a lifetime slot, even if the helper dies. A failed attempt waits for the next interval. For a group of possible helpers, replace `entity` with `entity_tag` and a tag ID. Choose types suited to the same terrain and lighting. Each caster keeps its selected type.
+
+```json
+[
+  { "type": "worldawakened:reinforcement_summon", "parameters": { "entity": "minecraft:husk" } },
+  { "type": "worldawakened:summon_cooldown", "parameters": { "seconds": 15 } },
+  { "type": "worldawakened:summon_cap", "parameters": { "max": 2 } }
+]
+```
+
+See [the component catalogue](../COMPONENT_REFERENCE.md) for the other effects and valid ranges.

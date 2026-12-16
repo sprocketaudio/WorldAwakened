@@ -1,6 +1,6 @@
 package net.sprocketgames.worldawakened.progression;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 public final class WorldAwakenedProgressionStateEditor {
     private WorldAwakenedProgressionStateEditor() {
@@ -21,7 +21,7 @@ public final class WorldAwakenedProgressionStateEditor {
     public static WorldAwakenedStageMutationResult clearStage(
             WorldAwakenedStageRegistry registry,
             WorldAwakenedMutableStageState state,
-            ResourceLocation stageId) {
+            Identifier stageId) {
         return WorldAwakenedStageStateEngine.lockStage(registry, state, stageId, true);
     }
 
@@ -38,7 +38,7 @@ public final class WorldAwakenedProgressionStateEditor {
         return new TriggerResetSummary(cooldowns, consumed, counters);
     }
 
-    public static boolean clearTrigger(WorldAwakenedMutableTriggerState state, ResourceLocation triggerId) {
+    public static boolean clearTrigger(WorldAwakenedMutableTriggerState state, Identifier triggerId) {
         String key = triggerId.toString();
         boolean changed = state.triggerCooldowns().remove(key) != null;
         changed |= state.consumedOneShotTriggers().remove(key);
@@ -60,7 +60,7 @@ public final class WorldAwakenedProgressionStateEditor {
         return new RuleResetSummary(cooldowns, consumed);
     }
 
-    public static boolean clearRule(WorldAwakenedMutableRuleState state, ResourceLocation ruleId) {
+    public static boolean clearRule(WorldAwakenedMutableRuleState state, Identifier ruleId) {
         String key = ruleId.toString();
         boolean changed = state.ruleCooldowns().remove(key) != null;
         changed |= state.consumedRules().remove(key);

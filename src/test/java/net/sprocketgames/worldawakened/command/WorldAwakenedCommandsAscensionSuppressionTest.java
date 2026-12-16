@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 import com.mojang.authlib.GameProfile;
 
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.sprocketgames.worldawakened.ascension.WorldAwakenedAscensionService;
@@ -29,7 +29,7 @@ class WorldAwakenedCommandsAscensionSuppressionTest {
     @Test
     void suppressRewardCommandDelegatesToServiceAndReturnsSuccess() {
         TestContext context = context();
-        ResourceLocation rewardId = id("wa_test:grave_step");
+        Identifier rewardId = id("wa_test:grave_step");
         when(context.ascensionService().suppressReward(context.level(), context.player(), rewardId))
                 .thenReturn(new WorldAwakenedAscensionService.SuppressionMutationResult(
                         true,
@@ -48,7 +48,7 @@ class WorldAwakenedCommandsAscensionSuppressionTest {
     @Test
     void unsuppressRewardCommandDelegatesToServiceAndReturnsFailure() {
         TestContext context = context();
-        ResourceLocation rewardId = id("wa_test:grave_step");
+        Identifier rewardId = id("wa_test:grave_step");
         when(context.ascensionService().unsuppressReward(context.level(), context.player(), rewardId))
                 .thenReturn(new WorldAwakenedAscensionService.SuppressionMutationResult(
                         false,
@@ -67,7 +67,7 @@ class WorldAwakenedCommandsAscensionSuppressionTest {
     @Test
     void suppressComponentCommandDelegatesToServiceAndReturnsSuccess() {
         TestContext context = context();
-        ResourceLocation rewardId = id("wa_test:grave_step");
+        Identifier rewardId = id("wa_test:grave_step");
         String componentKey = "0|worldawakened:movement_speed_bonus";
         when(context.ascensionService().suppressComponent(context.level(), context.player(), rewardId, componentKey))
                 .thenReturn(new WorldAwakenedAscensionService.SuppressionMutationResult(
@@ -87,7 +87,7 @@ class WorldAwakenedCommandsAscensionSuppressionTest {
     @Test
     void unsuppressComponentCommandDelegatesToServiceAndReturnsFailure() {
         TestContext context = context();
-        ResourceLocation rewardId = id("wa_test:grave_step");
+        Identifier rewardId = id("wa_test:grave_step");
         String componentKey = "0|worldawakened:movement_speed_bonus";
         when(context.ascensionService().unsuppressComponent(context.level(), context.player(), rewardId, componentKey))
                 .thenReturn(new WorldAwakenedAscensionService.SuppressionMutationResult(
@@ -104,7 +104,7 @@ class WorldAwakenedCommandsAscensionSuppressionTest {
         verify(context.source()).sendFailure(any());
     }
 
-    private static int invokeRewardHandler(String methodName, TestContext context, ResourceLocation rewardId) {
+    private static int invokeRewardHandler(String methodName, TestContext context, Identifier rewardId) {
         try {
             Method method = WorldAwakenedCommands.class.getDeclaredMethod(
                     methodName,
@@ -112,7 +112,7 @@ class WorldAwakenedCommandsAscensionSuppressionTest {
                     WorldAwakenedDatapackService.class,
                     WorldAwakenedAscensionService.class,
                     ServerPlayer.class,
-                    ResourceLocation.class);
+                    Identifier.class);
             method.setAccessible(true);
             return (int) method.invoke(
                     null,
@@ -129,7 +129,7 @@ class WorldAwakenedCommandsAscensionSuppressionTest {
     private static int invokeComponentHandler(
             String methodName,
             TestContext context,
-            ResourceLocation rewardId,
+            Identifier rewardId,
             String componentKey) {
         try {
             Method method = WorldAwakenedCommands.class.getDeclaredMethod(
@@ -138,7 +138,7 @@ class WorldAwakenedCommandsAscensionSuppressionTest {
                     WorldAwakenedDatapackService.class,
                     WorldAwakenedAscensionService.class,
                     ServerPlayer.class,
-                    ResourceLocation.class,
+                    Identifier.class,
                     String.class);
             method.setAccessible(true);
             return (int) method.invoke(
@@ -158,7 +158,7 @@ class WorldAwakenedCommandsAscensionSuppressionTest {
         CommandSourceStack source = mock(CommandSourceStack.class);
         ServerLevel level = mock(ServerLevel.class);
         ServerPlayer player = mock(ServerPlayer.class);
-        when(player.serverLevel()).thenReturn(level);
+        when(player.level()).thenReturn(level);
         when(player.getGameProfile()).thenReturn(new GameProfile(UUID.fromString("12345678-1234-1234-1234-123456789012"), "CmdTest"));
 
         WorldAwakenedDatapackService datapackService = mock(WorldAwakenedDatapackService.class);
@@ -168,9 +168,9 @@ class WorldAwakenedCommandsAscensionSuppressionTest {
         return new TestContext(source, datapackService, ascensionService, player, level);
     }
 
-    private static ResourceLocation id(String value) {
+    private static Identifier id(String value) {
         String[] parts = value.split(":", 2);
-        return ResourceLocation.fromNamespaceAndPath(parts[0], parts[1]);
+        return Identifier.fromNamespaceAndPath(parts[0], parts[1]);
     }
 
     private record TestContext(
