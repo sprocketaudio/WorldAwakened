@@ -11,7 +11,8 @@ import net.minecraft.sounds.SoundEvent;
 record AscensionTheme(String id, Map<String, Sprite> textures, Map<String, Integer> colors,
         Layout layout, Typography text, Ambient ambient, Map<String, Treatment> states,
         Map<String, Treatment> rarities, Map<String, Motion> animations, Map<String, Cue> sounds,
-        Map<String, String> labels) {
+        Map<String, String> labels, Reader reader) {
+    record Reader(int width, float scale, int fade, int hold, int period, float intensity) {}
     record Sprite(Identifier id, int width, int height, int slice) {}
     record Layout(int width, int height, int gap, int padding, int columns, int footerGap, int icon,
             int frame, int iconOffset, int ornament, int buttonHeight) {}

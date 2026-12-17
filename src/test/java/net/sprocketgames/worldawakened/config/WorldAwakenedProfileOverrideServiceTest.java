@@ -183,7 +183,7 @@ class WorldAwakenedProfileOverrideServiceTest {
     }
 
     @Test
-    void nativeAscensionChoiceRejectsMoreThanThreeEffects() {
+    void nativeAscensionChoiceSupportsFourEffects() {
         ServerLevel level = mock(ServerLevel.class); MinecraftServer server = mock(MinecraftServer.class);
         when(level.getServer()).thenReturn(server); when(server.overworld()).thenReturn(level);
         when(level.getDataStorage()).thenReturn(null);
@@ -193,8 +193,27 @@ class WorldAwakenedProfileOverrideServiceTest {
         var result = WorldAwakenedProfileOverrideService.applyAuthoring(level, 0L, Map.of(), Map.of(), Map.of(),
                 Map.of(reward.id(), reward), Map.of(), snapshotWithoutPool());
 
-        assertFalse(result.accepted());
-        assertTrue(result.message().contains("between one and three"));
+        assertTrue(result.accepted(),result.message());
+    }
+
+    @Test
+    void nativeRegisteredAttributesRepeatWithinTheEditorBudget() {
+        for (int count : new int[]{12,13}) {
+            ServerLevel level = mock(ServerLevel.class);
+            MinecraftServer server = mock(MinecraftServer.class);
+            when(level.getServer()).thenReturn(server);
+            when(server.overworld()).thenReturn(level);
+            var component = """
+                    {"type":"worldawakened:attribute_modifier","parameters":{"attribute":"minecraft:luck","amount":0.5}}
+                    """;
+            var reward = AscensionRewardDefinition.CODEC.parse(JsonOps.INSTANCE,JsonParser.parseString("""
+                    {"id":"worldawakened:world/ascension_reward_many","display_name":"Many","components":[%s]}
+                    """.formatted(String.join(",",java.util.Collections.nCopies(count,component))))).getOrThrow();
+            var result = WorldAwakenedProfileOverrideService.applyAuthoring(level,0L,Map.of(),Map.of(),Map.of(),
+                    Map.of(reward.id(),reward),Map.of(),snapshotWithoutPool());
+            assertEquals(count==12,result.accepted(),result.message());
+            if (count>12) assertTrue(result.message().contains("between one and 12"));
+        }
     }
 
     @Test

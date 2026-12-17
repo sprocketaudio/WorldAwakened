@@ -258,4 +258,35 @@ class AscensionThemesTest {
         }
         throw new IllegalStateException("Could not find the World Awakened source tree");
     }
+
+    @Test void journalBonusColourFollowsBodyAndCanBeOverriddenSeparately() {
+        var reader = new ThemeReader(id -> true,id -> true);
+        var json = JsonParser.parseString("""
+                {"colors":{"description":"#EEECE9","positive":"#68FFAA","narrative":"#FEDCBA"}}
+                """).getAsJsonObject();
+        var theme = reader.read("body",json);
+        assertEquals(0xeeece9,theme.color("journal_bonus"));
+        json.getAsJsonObject("colors").addProperty("journal_bonus","#ABCDEF");
+        theme = reader.read("override",json);
+        assertEquals(0xabcdef,theme.color("journal_bonus"));
+        assertEquals(0x68ffaa,theme.color("positive"));
+        assertEquals(0xfedcba,theme.color("narrative"));
+    }
+
+    @Test void readerSettingsAreOptionalBoundedAndThemeable() {
+        var parser = new ThemeReader(id -> true,id -> true);
+        assertEquals(360,parser.read("old",new JsonObject()).reader().width());
+        var json = JsonParser.parseString("""
+                {"reader":{"width":280,"scale":1.3,"fade":350,"hold":2000,"period":4000,"intensity":0.6},
+                 "colors":{"flavour":"#66BBFF","narrative":"#DDEEFF","journal_pending":"#CB91FF"},
+                 "labels":{"prev":"test.prev","next":"test.next"}}
+                """).getAsJsonObject();
+        var theme = parser.read("custom",json);
+        assertEquals(280,theme.reader().width());
+        assertEquals(0x66bbff,theme.color("flavour"));
+        assertEquals("test.prev",theme.label("prev"));
+        json.getAsJsonObject("reader").addProperty("period",100);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,() -> parser.read("bad",json));
+    }
+
 }

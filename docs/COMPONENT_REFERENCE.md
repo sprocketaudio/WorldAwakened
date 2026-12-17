@@ -44,7 +44,7 @@ Terminology:
 
 Phase 4 runtime application note:
 - Ascension reward reconciliation now reapplies selected reward effects on login and respawn.
-- All 29 built-in Ascension and 38 built-in mutation components have runtime handlers. Registration alone does not enable extension IDs.
+- All 30 built-in Ascension and 38 built-in mutation components have runtime handlers. Registration alone does not enable extension IDs.
 - Reconciliation is additive-first and only clears World Awakened-owned attribute modifiers keyed under the `worldawakened:ascension/...` namespace/path contract.
 - Refreshable/revocable non-attribute effects must route through WA-owned runtime carriers keyed by stable WA-owned source keys; shared vanilla/modded effect carriers are not normalized or cleared during reconciliation.
 - `fire_resistance_passive` is backed by a WA-owned server runtime carrier; `night_vision_passive` is backed by a WA-owned client visual carrier driven from synced owned-carrier state and the client lightmap path.
@@ -2158,6 +2158,29 @@ Ascension suppression metadata (v1):
 - invalid partial suppression states are rejected
 
 ### Core stats
+
+## `attribute_modifier`
+
+**Status** implemented for Ascension rewards. Add as many compatible entries as the reward permits. Each enabled entry uses its own reward index for ownership and optional suppression.
+
+```json
+{
+  "type": "worldawakened:attribute_modifier",
+  "parameters": {
+    "attribute": "minecraft:block_interaction_range",
+    "operation": "add_multiplied_total",
+    "amount": 0.1,
+    "format": "percent",
+    "label": "my_pack.reach"
+  },
+  "suppressible_individually": true,
+  "suppression_policy": "independent"
+}
+```
+
+Supply a registered `attribute` ID and finite nonzero `amount`. Signed values are allowed. Optional `operation` defaults to `add_value`. Use `add_multiplied_base` for a fraction of the subtotal after additions or `add_multiplied_total` for a multiplicative factor of one plus the amount. Optional `format` accepts `flat` or `percent`. The default is flat for additions and percent for multipliers. Optional `label` is a client language key, such as `"my_pack.reach": "Building reach"`. Omitting it uses the attribute translation. Missing translations fall back to a readable name.
+
+See [examples and migration](DATAPACK_AUTHORING.md#registered-player-attributes).
 
 ## `max_health_bonus`
 

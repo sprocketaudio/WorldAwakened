@@ -43,7 +43,7 @@ import net.sprocketgames.worldawakened.rarity.RarityDefinition;
 
 public final class WorldAwakenedNetwork {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final String NETWORK_VERSION = "7";
+    private static final String NETWORK_VERSION = "9";
 
     private WorldAwakenedNetwork() {
     }
@@ -67,6 +67,15 @@ public final class WorldAwakenedNetwork {
         });
         registrar.playToClient(JournalStatus.TYPE, JournalStatus.CODEC,
                 (payload, context) -> dispatchAscension(payload, context, "handleJournalStatus"));
+        registrar.playToServer(ClaimInspection.Request.TYPE,ClaimInspection.Request.CODEC,(request,context) ->
+                context.enqueueWork(() -> {
+                    if (context.player() instanceof ServerPlayer player)
+                        WorldAwakenedMod.ASCENSION_SERVICE.inspectClaim(player,request.key()).ifPresent(snapshot ->
+                                PacketDistributor.sendToPlayer(player,new ClaimInspection(request.key(),
+                                        snapshot.display(WorldAwakenedConfigService.settings().ascensionTheme()))));
+                }));
+        registrar.playToClient(ClaimInspection.TYPE,ClaimInspection.CODEC,
+                (payload, context) -> dispatchAscension(payload,context,"handleClaim"));
         registrar.playToClient(JourneyPayload.TYPE, JourneyPayload.CODEC,
                 (payload, context) -> dispatchAscension(payload, context, "handleJourney"));
         registrar.playToClient(ProgressHudPayload.TYPE, ProgressHudPayload.CODEC,
@@ -510,9 +519,9 @@ public final class WorldAwakenedNetwork {
         root.addProperty("active_profile", profileName);
         root.addProperty("profile_kind", overrides.profileKind());
         root.addProperty("profile_revision", overrides.revision());
-        root.addProperty("profile_summary", datapack.data().stages().size() + " stages Ã¢â‚¬Â¢ "
-                + datapack.data().mutationPools().size() + " pools Ã¢â‚¬Â¢ " + datapack.data().mobMutators().size()
-                + " mutators Ã¢â‚¬Â¢ " + datapack.data().ascensionRewards().size() + " Ascension rewards Ã¢â‚¬Â¢ "
+        root.addProperty("profile_summary", datapack.data().stages().size() + " stages • "
+                + datapack.data().mutationPools().size() + " pools • " + datapack.data().mobMutators().size()
+                + " mutators • " + datapack.data().ascensionRewards().size() + " Ascension rewards • "
                 + datapack.data().invasionProfiles().size() + " pressure events");
 
         WorldAwakenedProgressionMode mode = settings.progressionMode();

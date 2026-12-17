@@ -22,6 +22,8 @@ final class WorldAwakenedAscensionStateEditor {
 
         state.pendingAscensionOfferInstances().clear();
         state.resolvedAscensionOfferInstances().clear();
+        state.claimHistory().clear();
+        state.viewedOffers().clear();
         state.pendingAscensionOffers().clear();
         state.resolvedAscensionOffers().clear();
         state.chosenAscensionRewards().clear();
@@ -63,6 +65,7 @@ final class WorldAwakenedAscensionStateEditor {
                 target.startsWith("component|" + rewardId + "|"));
 
         for (String instanceId : resolvedKeys) {
+            state.claimHistory().remove(instanceId);
             state.resolvedAscensionOfferInstances().remove(instanceId);
             state.forfeitedAscensionRewardsByOffer().remove(instanceId);
         }
@@ -87,6 +90,7 @@ final class WorldAwakenedAscensionStateEditor {
             return new OfferMutationSummary(false, "instance_already_pending");
         }
 
+        state.claimHistory().remove(instanceId);
         WorldAwakenedAscensionOfferRuntime resolved = state.resolvedAscensionOfferInstances().remove(instanceId);
         if (resolved == null) {
             return new OfferMutationSummary(false, "instance_not_found");
@@ -107,6 +111,8 @@ final class WorldAwakenedAscensionStateEditor {
         }
 
         boolean changed = state.pendingAscensionOfferInstances().remove(instanceId) != null;
+        state.viewedOffers().remove(instanceId);
+        state.claimHistory().remove(instanceId);
         WorldAwakenedAscensionOfferRuntime resolved = state.resolvedAscensionOfferInstances().remove(instanceId);
         if (resolved != null) {
             changed = true;

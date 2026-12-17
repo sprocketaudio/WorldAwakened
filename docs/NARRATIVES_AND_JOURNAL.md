@@ -1,5 +1,7 @@
 # Stories, recaps and the bestiary
 
+Current Phase shows the latest eligible active unlock. Set `journal_current` to false on a side objective to keep the main campaign in view. This does not change story gates. Use recaps for previous chapters. For one decision’s story, put the prose in the Ascension offer’s `description` and see [card text and inspection](DATAPACK_AUTHORING.md#card-text-and-inspection).
+
 Everything here is optional. Install the [river crossing example](../example_datapacks/journal) as a datapack in a test world and run `/reload`. The mod ships without a campaign. Use the same mod build on client and server.
 
 ## First story

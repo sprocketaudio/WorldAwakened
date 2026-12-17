@@ -84,6 +84,7 @@ public final class ProgressHud {
                 || (WorldAwakenedClientConfig.JOURNAL_PENDING.get() && next.pending()>(status==null ? 0 : status.pending()))) pulse=18;
         NarrativeClient.update(next);
         status = next;
+        if (Minecraft.getInstance().screen instanceof JourneyScreen journal) journal.updatePending(next.pending());
     }
 
     private static Component binding() {

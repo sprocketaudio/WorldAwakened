@@ -16,6 +16,8 @@ public final class WorldAwakenedAscensionComponentRegistry {
     private static final Map<Identifier, WorldAwakenedAscensionComponentType> TYPES = new LinkedHashMap<>();
 
     static {
+        register(type("attribute_modifier", true, true, Set.of(),
+                net.sprocketgames.worldawakened.ascension.AscensionAttribute::validate));
         register(type("max_health_bonus", WorldAwakenedAscensionComponentRegistry::requireAmount));
         register(type("armor_bonus", WorldAwakenedAscensionComponentRegistry::requireAmount));
         register(type("armor_toughness_bonus", WorldAwakenedAscensionComponentRegistry::requireAmount));

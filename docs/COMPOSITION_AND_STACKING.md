@@ -167,6 +167,10 @@ Order guarantees:
 
 ---
 
+## Registered Ascension attributes
+
+`worldawakened:attribute_modifier` permits repeated entries, including the same target. Each authored index is an intentional contribution. Reapplying a reward replaces its owned IDs. Flat contributions add first. Base multipliers sum against the resulting subtotal. Total multipliers compound, so 10% and 20% yield 32%. The journal groups compatible contributions by attribute, operation, display format and label. It reports contributions before attribute caps and other mods’ effects. Ordinary reward, independent and grouped suppression rules apply.
+
 ## 6A. Suppression Interaction Rules (Ascension)
 
 Ascension suppression requests must compose with the same shared component contracts.

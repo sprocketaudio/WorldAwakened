@@ -12,6 +12,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
@@ -20,6 +21,7 @@ import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.effect.MobEffect;
 import net.sprocketgames.worldawakened.data.definition.AscensionComponentDefinition;
 import net.sprocketgames.worldawakened.mutator.WorldAwakenedMutationCombatState;
+import net.sprocketgames.worldawakened.network.JourneyPayload.Bonus;
 
 /**
  * Server-only projection of chosen and unsuppressed passives. Replaced at reconciliation.
@@ -29,6 +31,7 @@ public final class AscensionPassiveState {
     static final double DEFAULT_DAMAGE_RESISTANCE = 0.25;
     record Hit(Holder<MobEffect> effect, int duration, int amplifier, double chance) {}
 
+    final Map<Identifier,AscensionAttribute> attributes = new HashMap<>();
     private final Set<Identifier> sources = new HashSet<>();
     private final Map<String, Double> bonuses = new HashMap<>();
     private final Map<ResourceKey<DamageType>, Double> resistance = new HashMap<>();
@@ -96,6 +99,43 @@ public final class AscensionPassiveState {
 
     List<Hit> hits() {
         return hits;
+    }
+
+    List<Bonus> displayBonuses() {
+        List<Bonus> result = new ArrayList<>();
+        for (String key : new java.util.TreeSet<>(bonuses.keySet())) {
+            if (key.equals("damage_type_resistance") || key.equals("on_hit_effect_passive")) continue;
+            Component hint = Component.translatableWithFallback("worldawakened.journal.hint."+key,"");
+            Component text = switch (key) {
+                case "fire_resistance_passive","night_vision_passive","hostile_wall_sense","elite_detection","loot_detection"
+                        -> Component.translatable("worldawakened.ascension.effect."+key);
+                default -> AscensionPresentation.amount(key,bonus(key)).text();
+            };
+            result.add(new Bonus(text,hint));
+        }
+        resistance.entrySet().stream().sorted(java.util.Comparator.comparing(e->e.getKey().identifier().toString()))
+                .forEach(e -> {
+                    var id=e.getKey().identifier();
+                    var name=Component.translatableWithFallback(id.toLanguageKey("damage_type"),
+                            AscensionPresentation.readable(id.getPath()));
+                    result.add(new Bonus(Component.translatable("worldawakened.journal.resistance",
+                            percent(Math.min(1,e.getValue())),name),Component.empty()));
+                });
+        for (var hit : hits) {
+            var text=Component.translatable("worldawakened.journal.on_hit",hit.effect().value().getDisplayName(),
+                    percent(hit.chance()));
+            var hint = hit.effect().value().isInstantenous()
+                    ? Component.translatable("worldawakened.journal.instant_hit",percent(hit.chance()),hit.amplifier()+1)
+                    : Component.translatable("worldawakened.journal.hit_details",percent(hit.chance()),
+                            hit.amplifier()+1,hit.duration()/20.0);
+            result.add(new Bonus(text,hint));
+        }
+        return result;
+    }
+
+    private static String percent(double value) {
+        return java.math.BigDecimal.valueOf(value).movePointRight(2)
+                .setScale(8,java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()+"%";
     }
 
     int boostedXp(int base) {

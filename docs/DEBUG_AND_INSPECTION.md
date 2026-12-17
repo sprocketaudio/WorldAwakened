@@ -485,6 +485,8 @@ For rule execution:
 
 ### 7.3 Ascension Provenance
 
+Owned modifier inspection includes registered Ascension attributes. Check the exact modifier ID, raw amount and operation when comparing against external scripts. A registered attribute missing from a player reports a missing surface.
+
 A player screen revision is temporary and scoped to its connection. The server acknowledges the matching attempt after selection validation. When data changes during a choice, reopen with `/wa ascension open`. Inspect persistent state by runtime instance as usual. Theme and missing texture warnings appear in the client log. [Preview](ASCENSION_THEMES.md) never creates a runtime instance.
 
 For ascension events:

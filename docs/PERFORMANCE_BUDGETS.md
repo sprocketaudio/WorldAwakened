@@ -36,7 +36,7 @@ The native World Phase view is compiled at publish time into the existing stage-
 
 - World Awakened must scale to large datapacks (including thousands of authored objects) without degrading server TPS.
 - Runtime evaluation must never perform unbounded scans across full rule sets for hot-path events.
-- Journal status updates coalesce changed players at tick end. An idle journal performs no player scan or network polling. The server compares counts before sending updates, with explicit invalidation for resets and ownership changes. Visible progress comes from unlocked IDs and registry lookups. Enabled starting stages are indexed during registry construction. A journal view carries at most 256 current name/description pairs and 512 historical names. Only included unread entries can be acknowledged.
+- Journal status updates coalesce changed players at tick end. An idle journal performs no player scan or network polling. The server compares counts before sending updates, with explicit invalidation for resets and ownership changes. Visible progress comes from unlocked IDs and registry lookups. Enabled starting stages are indexed during registry construction. A view carries one current name and description, up to 512 claim labels and 512 active bonus rows. Compute totals on open from applied modifiers and the reconciled passive state. Fetch one personal claim on demand. Only unread events from that snapshot can be acknowledged.
 - Hot-path evaluators must operate on precompiled structures produced during datapack reload.
 - Runtime performance protections must fail closed per object/branch rather than destabilizing unrelated systems.
 - Owned runtime carrier executors for damage, tick, render, or other hot-path surfaces must use keyed WA-owned state and typed handler logic; they must not parse raw JSON on every event.
@@ -215,6 +215,8 @@ Personal advancement catch-up guardrail:
 - consumed triggers are removed before advancement-state lookup
 - advancement IDs are deduplicated before replay
 - replay uses the normal compiled trigger matcher and does not enumerate or synthesize unrelated advancements
+
+Registered attribute modifiers track the affected attributes alongside the player’s reconciled passive state. Cleanup and journal inspection visit only fixed and applied targets. The editor builds its searchable list when opening the picker.
 
 Phase-linked Ascension reconciliation is also event-bounded: phase unlock evaluates the compiled offer set once for the currently online players, while login/respawn performs one eligibility pass for that player. Automatic grants use one stable per-offer source key, so reload/login reconciliation cannot create a new once-per-source identity on every pass. Pending/resolved once-per-player checks occur before candidate selection, avoiding repeated reward-pool work for already-owned offers.
 

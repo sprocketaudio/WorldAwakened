@@ -23,6 +23,11 @@ public final class WorldAwakenedClientAscensionPayloadHandler {
         net.sprocketgames.worldawakened.client.ascension.ProgressHud.status(payload);
     }
 
+    public static void handleClaim(net.sprocketgames.worldawakened.network.ClaimInspection payload) {
+        if (Minecraft.getInstance().screen instanceof net.sprocketgames.worldawakened.client.ascension.JourneyScreen screen)
+            screen.inspect(payload);
+    }
+
     public static void handleJourney(net.sprocketgames.worldawakened.network.JourneyPayload payload) {
         if (Minecraft.getInstance().player != null && Minecraft.getInstance().screen == null) {
             var screen = new net.sprocketgames.worldawakened.client.ascension.JourneyScreen(payload);

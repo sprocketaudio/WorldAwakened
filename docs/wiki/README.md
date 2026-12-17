@@ -34,7 +34,7 @@ The goal is not to restate every contract table. The goal is to make the contrac
 
 ## Start Here
 
-Players can [understand journal badges, move the indicator and claim a reward](QUICKSTARTS.md#checking-your-progress). Pack authors can [listen for a particular item or block](DATAPACK_COOKBOOK.md#matching-one-crafting-result-or-block). Server owners can [measure a busy encounter](OPERATOR_GUIDE.md#measuring-an-encounter).
+Players can [check active bonuses, inspect claimed rewards, move the indicator and claim a reward](QUICKSTARTS.md#checking-your-progress). Pack authors can [listen for a particular item or block](DATAPACK_COOKBOOK.md#matching-one-crafting-result-or-block). Server owners can [measure a busy encounter](OPERATOR_GUIDE.md#measuring-an-encounter).
 
 For permanent reward choices, read [First Ascension Choice Test](QUICKSTARTS.md#6-first-ascension-choice-test). Pack authors can [try a different theme](../ASCENSION_THEMES.md) or test a preview without granting a reward.
 
@@ -84,5 +84,7 @@ If a concept caused confusion during development or testing, document it here.
 See [Testing player and mob effects](DATAPACK_COOKBOOK.md#testing-player-and-mob-effects) for detection, resistance and capped summons.
 
 ## Stories and field guides
+
+For custom stats, see [registered player attributes](../DATAPACK_AUTHORING.md#registered-player-attributes).
 
 Start with [testing journal pages](QUICKSTARTS.md#testing-journal-pages). The [authoring guide](../NARRATIVES_AND_JOURNAL.md) covers illustrated chapters, timing and who sees each page.

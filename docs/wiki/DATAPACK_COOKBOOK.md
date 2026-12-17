@@ -494,6 +494,8 @@ To let an event start only at night, add `{"type":"worldawakened:time_of_day_ran
 
 ## Testing player and mob effects
 
+For a modded stat, follow the [attribute example and migration steps](../DATAPACK_AUTHORING.md#registered-player-attributes). Search by the mod namespace in the attribute picker. Check that two total multipliers of 10% and 20% show a combined 32% in the journal and that removing either reward leaves the other contribution intact.
+
 These are component lists. Copy one into the matching definition under `components`, then use `/reload` and `/wa reload validate`. Changing the component catalogue alone does not add rewards to offers or mobs to pools.
 
 ### Find a guarded chest

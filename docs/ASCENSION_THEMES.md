@@ -3,7 +3,7 @@
 Build a client resource pack for the reward screen and the clickable offer notification.
 
 - Document status: implemented
-- Last updated: 2026-12-15
+- Last updated: 2026-12-17
 - Scope: Minecraft 26.1.2, resource pack format 84.0
 
 ## Try Tideglass first
@@ -92,11 +92,13 @@ Reward definitions can provide `"icon":{"item":"minecraft:diamond"}` or `"icon":
 | --- | --- |
 | `layout` | Preferred `width` 112–260, `height` 160–340, `gap` 4–40, `padding` 6–24, `columns` 1–8, `footer_gap` 4–24, `button_height` 19–32. Set one column for a paged layout. |
 | `layout` | Square `icon` 16–64, `frame` 36–96, vertical `icon_offset` −8 to 12, heading `ornament` width 0–128. |
-| `colors` | `background`, `heading`, `title`, `name`, `description`, `positive`, `negative`, `neutral`, `accent`, `button`, `focus`, `particle`. |
+| `colors` | `background`, `heading`, `title`, `name`, `description`, `positive`, `negative`, `neutral`, `accent`, `button`, `focus`, `particle`, `narrative`, `flavour`, `journal_pending`, `journal_unread`, `journal_bonus`. |
 | `text` | `font` defaults to `minecraft:default`. For `my_pack:runes` supply `assets/my_pack/font/runes.json` with coverage for all supported languages. `shadow` is boolean. Card `alignment` is `left`, `center` or `right`. |
 | `text` | `heading_scale` 1–2.5, `name_scale` 1–1.6, `body_scale` 1–1.3. |
 | `ambient` | `darkness` for world tint strength, `opacity` for background texture, `vignette` and `overlay` for corresponding layer opacity, each 0–1. |
 | `ambient` | Integer `particles` and `burst` counts 0–64, horizontal `drift` 0–32, icon `bob` 0–3, `pulse` and `highlight` 0–1, integer `period` 1200–30000 ms. |
+
+Cards with three or more effects reserve extra room for mechanics by shrinking the icon frame. If effects overflow, focus the card for a summary or use Inspect to scroll through every effect.
 
 The renderer clamps dimensions to the viewport, centres the last page and keeps action buttons visible. **Details** (called **Inspect** in MainFrame) keeps the framed reward icon at the top. Card artwork surrounds the icon and the outer rim. The reading area uses the opaque `colors.background` behind the full text, so check its contrast against all text colours. Use a contrasting palette and verify small windows, translations, focused cards and disabled controls.
 
@@ -141,6 +143,61 @@ The `sounds` keys are `open`, `reveal`, `hover`, `select`, `change`, `confirm` a
 The client tries the offer theme, global theme, `worldawakened:default`, then basic controls that need no theme textures. Missing parents, loops, invalid settings, missing assets and malformed definitions are logged with their resource or theme ID. Fix the first bad definition and reload resources. If the pack is missing on one client, that player can still choose. Use the [operator guide](wiki/OPERATOR_GUIDE.md) for authoring and the [quickstart](wiki/QUICKSTARTS.md) for keyboard controls.
 
 In `worldawakened-client.toml` under `[client]`, choose `ascension_motion` of `"FULL"`, `"REDUCED"` or `"OFF"`. Toggle `ascension_particles` and `ascension_sounds` with booleans. Reduced motion removes movement and ambient effects. Off jumps to the end of each transition. Minecraft's minimal particles, reduced screen effects and high contrast settings also affect the display.
+
+## Offer introductions and pending choices
+
+All additions are optional. For example, put this child theme in `assets/my_pack/ascension/themes/reader.json` and select `my_pack:reader` globally for the journal. Offers can override the global theme for the cards and introduction.
+
+```json
+{
+  "parent": "worldawakened:default",
+  "reader": {
+    "width": 340,
+    "scale": 1.2,
+    "fade": 450,
+    "period": 3800,
+    "intensity": 0.75
+  },
+  "colors": {
+    "narrative": "#F5EEDB",
+    "flavour": "#BBCFE3",
+    "journal_pending": "#E5BC74"
+  },
+  "layout": { "columns": 2 },
+  "labels": {
+    "prev": "my_pack.previous",
+    "next": "my_pack.next",
+    "position": "my_pack.position",
+    "range": "my_pack.range",
+    "continue": "my_pack.continue"
+  }
+}
+```
+
+Navigation buttons and the choice count appear only when cards span multiple pages. Use short arrow labels for the small navigation buttons. Add these keys to `assets/my_pack/lang/en_us.json` and translate them for other locales.
+
+```json
+{
+  "my_pack.previous": "\u25c0",
+  "my_pack.next": "\u25b6",
+  "my_pack.position": "%1$s of %2$s",
+  "my_pack.range": "%1$s\u2013%2$s of %3$s",
+  "my_pack.continue": "Click or press Space to continue"
+}
+```
+
+| Reader setting | Default | Range and meaning |
+| --- | --- | --- |
+| `width` | 360 | 160 to 800 GUI pixels, constrained to the available reading area |
+| `scale` | 1.2 | 1 to 1.6 for the narrative font |
+| `fade` | 400 | 0 to 3000 ms per title or prose fade after `animations.background` |
+| `hold` | — | Accepted for older themes. Players control page advance. |
+| `period` | 3400 | 1600 to 30000 ms per pending button pulse |
+| `intensity` | 0.8 | 0 to 1 for maximum pending border opacity |
+
+The first opening shows the offer description before the reveal. Long passages wrap onto pages that wait for a click or Space. The prompt sits at the bottom right. The final page opens the cards. Returning to a deferred choice skips the introduction, as do empty descriptions. Use **Details** to read the whole passage at your own pace. The card uses the reward’s `flavour_text` when supplied. Details keeps both flavour and description. [Reward example](DATAPACK_AUTHORING.md#card-text-and-inspection).
+
+Set `ascension_motion = "REDUCED"` or `"OFF"` under `[client]` to show the prose immediately and keep the pending glow still. Setting `journal_animation = false` stops the pulse independently. The journal uses two independently scrolling columns. The left holds the phase preview and readable claims, while the right holds current bonuses. View Ascension glows along the button artwork while a decision is waiting. The glow uses `colors.journal_pending`, `reader.intensity` and `reader.period`. The artwork’s alpha channel supplies the edge by default. For custom artwork, supply `textures.journal_button_glow` as a colour-neutral edge mask with three pixels of padding on each side. Match the button silhouette and add three to its slice if it uses nine-slicing. The renderer also uses the mask for hover and keyboard focus. Set `colors.journal_bonus` to customise every Active Bonuses entry. By default it follows `colors.description`. Section headings, phase prose and card stats keep their own colours.
 
 ## Phase announcements and the journal
 

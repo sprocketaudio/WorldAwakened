@@ -11,17 +11,23 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.sprocketgames.worldawakened.WorldAwakenedConstants;
 import net.sprocketgames.worldawakened.config.WorldAwakenedEditorSettings;
 
-/** Marker positions use the current name index or -(history index + 1), never stage IDs. */
+/** Server projection. Claims carry personal lookup keys, never a selection revision. */
 public record JourneyPayload(
         String theme,
         String journalTitle,
         int pending,
         long token,
-        List<Integer> unread,
         List<Component> current,
-        List<Component> history,
-        List<Component> claimed,
-        List<Component> bonuses, Sections sections) implements CustomPacketPayload {
+        List<Claim> claimed,
+        List<Bonus> bonuses, Sections sections) implements CustomPacketPayload {
+    public record Claim(String key,Component name) {
+        static final StreamCodec<RegistryFriendlyByteBuf,Claim> CODEC = StreamCodec.composite(
+                ByteBufCodecs.stringUtf8(512),Claim::key,ComponentSerialization.STREAM_CODEC,Claim::name,Claim::new);
+    }
+    public record Bonus(Component text,Component hint) {
+        static final StreamCodec<RegistryFriendlyByteBuf,Bonus> CODEC = StreamCodec.composite(
+                ComponentSerialization.STREAM_CODEC,Bonus::text,ComponentSerialization.STREAM_CODEC,Bonus::hint,Bonus::new);
+    }
     public record Sections(List<NarrativeEntry> stories,boolean recap,boolean bestiary,List<NarrativeEntry> discoveries) {
         static final StreamCodec<RegistryFriendlyByteBuf,Sections> CODEC=StreamCodec.composite(
                 NarrativeEntry.CODEC.apply(ByteBufCodecs.list(512)), Sections::stories,
@@ -34,11 +40,9 @@ public record JourneyPayload(
             ByteBufCodecs.stringUtf8(WorldAwakenedEditorSettings.MAX_JOURNAL_TITLE), JourneyPayload::journalTitle,
             ByteBufCodecs.VAR_INT, JourneyPayload::pending,
             ByteBufCodecs.VAR_LONG, JourneyPayload::token,
-            ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list(768)), JourneyPayload::unread,
-            ComponentSerialization.STREAM_CODEC.apply(ByteBufCodecs.list(512)), JourneyPayload::current,
-            ComponentSerialization.STREAM_CODEC.apply(ByteBufCodecs.list(512)), JourneyPayload::history,
-            ComponentSerialization.STREAM_CODEC.apply(ByteBufCodecs.list(512)), JourneyPayload::claimed,
-            ComponentSerialization.STREAM_CODEC.apply(ByteBufCodecs.list(512)), JourneyPayload::bonuses,
+            ComponentSerialization.STREAM_CODEC.apply(ByteBufCodecs.list(2)), JourneyPayload::current,
+            Claim.CODEC.apply(ByteBufCodecs.list(512)), JourneyPayload::claimed,
+            Bonus.CODEC.apply(ByteBufCodecs.list(512)), JourneyPayload::bonuses,
             Sections.CODEC, JourneyPayload::sections,
             JourneyPayload::new);
 

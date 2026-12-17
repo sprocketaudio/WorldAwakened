@@ -17,11 +17,12 @@ final class AscensionPresentation {
     final AscensionLayout layout;
     final WorldAwakenedOpenAscensionOfferPayload offer;
     final Font font;
-    final Line heading, title, description, complete, preview, warning, waiting;
+    final Line heading, title, complete, preview, warning, waiting;
     final Map<Integer, Line> controls = new HashMap<>();
+    final Map<Integer, String> clippedLabels = new HashMap<>();
     final Map<Integer, RewardCard> cards = new HashMap<>();
     final AscensionAnimation.Channel enabled = new AscensionAnimation.Channel();
-    private Line status;
+    private Line status, position;
     private RewardDetails details;
     private int page;
     private final boolean sample;
@@ -38,7 +39,6 @@ final class AscensionPresentation {
         heading = label("heading",available,"heading",size);
         complete = label("complete",available,"heading",size);
         title = line(font,theme,offer.title(),w - (layout.pages()>1 ? 102 : 24),theme.color("title"),1.12f);
-        description = line(font,theme,offer.description(),w-24,theme.color("description"),1);
         preview = line(font,theme,I18n.get(PREFIX+"preview"),73,theme.color("focus"),1);
         warning = line(font,theme,I18n.get(PREFIX+"permanent"),w-12,theme.color("title"),1);
         waiting = label("waiting",w-20,"title",1);
@@ -53,6 +53,12 @@ final class AscensionPresentation {
 
     void page(int page) {
         this.page = page;
+        if (layout.pages()>1) {
+            int first = page*layout.columns()+1, last = layout.end(page);
+            String label = first==last ? translated("position",first,layout.count())
+                    : translated("range",first,last,layout.count());
+            position = line(font,theme,label,layout.width()-100,theme.color("heading"),1);
+        }
         cards.clear();
         for (int i = layout.columns()*page; i < layout.end(page); i++) {
             cards.put(i,new RewardCard(font,theme,layout,offer.choices().get(i)));
@@ -67,9 +73,9 @@ final class AscensionPresentation {
         else status = warning;
     }
 
-    String translated(String key) {
+    String translated(String key,Object... args) {
         String id = theme.label(key);
-        return I18n.get(I18n.exists(id) ? id : PREFIX+key);
+        return I18n.get(I18n.exists(id) ? id : PREFIX+key,args);
     }
 
     private Line label(String key, int width, String color, float scale) {
@@ -77,7 +83,11 @@ final class AscensionPresentation {
     }
 
     private Line control(int id, String key) {
-        return label(key,layout.button(id).w()-14,"button",1);
+        String text = translated(key);
+        int width = layout.button(id).w()-14;
+        if (font.width(styled(theme,text))>width) clippedLabels.put(id,text);
+        else clippedLabels.remove(id);
+        return line(font,theme,text,width,theme.color("button"),1);
     }
 
     void backdrop(AscensionCanvas c, long now, float alpha, boolean particles) {
@@ -95,8 +105,9 @@ final class AscensionPresentation {
             float alpha = motion.alpha(t)*(1-2*swap)*exit;
             begin(c,motion,animation.full ? 1-t : 0,layout.headingY()+6);
             heading(c,heading,layout.headingY(),alpha);
-            c.line(title,layout.center(),layout.titleY(),alpha);
-            c.line(description,layout.center(),layout.descriptionY(),alpha);
+            int titleY = position==null ? (layout.titleY()+layout.descriptionY())/2 : layout.titleY();
+            c.line(title,layout.center(),titleY,alpha);
+            if (position!=null) c.line(position,layout.center(),layout.descriptionY(),alpha);
             c.g.pose().popMatrix();
         }
         if (swap > .5f) {

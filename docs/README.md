@@ -36,7 +36,7 @@ Use three levels of intake. Read the smallest set that can safely govern the req
 | Ascension presentation, theme packs and preview | [ASCENSION_THEMES.md](ASCENSION_THEMES.md), [SPECIFICATION.md](SPECIFICATION.md) section 5A, [DATAPACK_AUTHORING.md](DATAPACK_AUTHORING.md) and [Quickstarts](wiki/QUICKSTARTS.md) |
 | Minecraft or NeoForge port | Target platform in [README.md](../README.md), [SPECIFICATION.md](SPECIFICATION.md), [DATAPACK_AUTHORING.md](DATAPACK_AUTHORING.md) and [Quickstarts](wiki/QUICKSTARTS.md) |
 | Datapack schema, codecs, authored definitions | [DATAPACK_AUTHORING.md](DATAPACK_AUTHORING.md) plus the relevant definition/reference document |
-| Mutation or Ascension component behavior | [COMPONENT_REFERENCE.md](COMPONENT_REFERENCE.md), [COMPOSITION_AND_STACKING.md](COMPOSITION_AND_STACKING.md), and the relevant specification section |
+| Mutation or Ascension component behavior, including [registered player attributes](DATAPACK_AUTHORING.md#registered-player-attributes) | [COMPONENT_REFERENCE.md](COMPONENT_REFERENCE.md), [COMPOSITION_AND_STACKING.md](COMPOSITION_AND_STACKING.md), and the relevant specification section |
 | Conditions, actions, scopes | [CONDITION_REFERENCE.md](CONDITION_REFERENCE.md), [ACTION_REFERENCE.md](ACTION_REFERENCE.md), [SCOPE_MATRIX.md](SCOPE_MATRIX.md) |
 | Runtime performance or validation | [PERFORMANCE_BUDGETS.md](PERFORMANCE_BUDGETS.md), [VALIDATION_AND_ERROR_CODES.md](VALIDATION_AND_ERROR_CODES.md) |
 | Bundled Standard content or balance | [DEFAULT_GAMEPLAY_SPEC.md](DEFAULT_GAMEPLAY_SPEC.md), [PRESET_CATALOG.md](PRESET_CATALOG.md), [SIMPLIFICATION_AND_DEFAULT_GAMEPLAY.md](SIMPLIFICATION_AND_DEFAULT_GAMEPLAY.md) |
@@ -59,7 +59,7 @@ Task execution rule:
 
 ## 2. Documentation Set Map
 
-For the player journal, phase banner, event timer and optional Jade details, start with [the player guide](wiki/QUICKSTARTS.md#checking-your-progress), [presentation settings](ASCENSION_THEMES.md#phase-announcements-and-the-journal) and [progression modes](SPECIFICATION.md#5-progression-modes). [Exact trigger targets](DATAPACK_AUTHORING.md) and [timing counters](PERFORMANCE_BUDGETS.md#7-debug-performance-tools) cover author and operator checks.
+For the player journal, claimed reward inspection, offer introductions, phase banner, event timer and optional Jade details, start with [the player guide](wiki/QUICKSTARTS.md#checking-your-progress), [presentation settings](ASCENSION_THEMES.md#phase-announcements-and-the-journal) and [progression modes](SPECIFICATION.md#5-progression-modes). [Exact trigger targets](DATAPACK_AUTHORING.md) and [timing counters](PERFORMANCE_BUDGETS.md#7-debug-performance-tools) cover author and operator checks.
 
 Core contracts:
 - [ASCENSION_THEMES.md](ASCENSION_THEMES.md) describes client presentation, pack assets, preview and fallback.

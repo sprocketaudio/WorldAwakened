@@ -5,7 +5,6 @@ import static net.sprocketgames.worldawakened.client.ascension.AscensionPresenta
 import static org.lwjgl.glfw.GLFW.*;
 
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 
 import com.mojang.logging.LogUtils;
@@ -16,20 +15,21 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ParticleStatus;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import net.sprocketgames.worldawakened.config.WorldAwakenedClientConfig;
 import net.sprocketgames.worldawakened.network.WorldAwakenedAscensionResultPayload;
 import net.sprocketgames.worldawakened.network.WorldAwakenedOpenAscensionOfferPayload;
 
 public final class AscensionScreen extends Screen {
-    private static final LinkedHashSet<String> SEEN = new LinkedHashSet<>();
     private static final int[] BUTTONS = {LATER,CONFIRM,DETAILS,PREVIOUS,NEXT,REPLAY};
     private final AscensionSession session;
     private final Screen parent;
     private AscensionPresentation view;
     private AscensionAnimation animation;
     private AscensionAudio audio;
+    private OfferIntro intro;
+    private boolean readOnly;
+    private int skipKey = GLFW_KEY_UNKNOWN;
     private int resourceGeneration, page, focus = NONE, pressed = NONE, detail = NONE, scroll;
     private int magnification = 1, lastCard = NONE;
     private int lastX = Integer.MIN_VALUE, lastY;
@@ -40,6 +40,14 @@ public final class AscensionScreen extends Screen {
         super(offer.titleText());
         this.parent = parent;
         session = new AscensionSession(offer,preview);
+    }
+
+    static void inspect(Screen parent, WorldAwakenedOpenAscensionOfferPayload offer) {
+        if (offer.choices().size()!=1) return;
+        var screen = new AscensionScreen(parent,offer,false);
+        screen.readOnly = true;
+        screen.detail = 0;
+        Minecraft.getInstance().setScreen(screen);
     }
 
     public static void preview(Screen parent, WorldAwakenedOpenAscensionOfferPayload offer) {
@@ -55,7 +63,6 @@ public final class AscensionScreen extends Screen {
         mc.setScreen(new AscensionScreen(null,offer,false));
     }
 
-    public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) { SEEN.clear(); }
     private static long now() { return System.nanoTime()/1_000_000L; }
 
     private WorldAwakenedClientConfig.Motion motion() {
@@ -89,11 +96,16 @@ public final class AscensionScreen extends Screen {
             }
             audio = new AscensionAudio(theme);
             if (animation == null || theme == AscensionThemes.SAFE) {
-                boolean reopened = !session.preview && !SEEN.add(session.offer.instanceId());
-                if (SEEN.size() > 128) SEEN.removeFirst();
+                boolean reopened = readOnly || session.offer.reopened();
                 animation = new AscensionAnimation(theme,now(),reopened,motion());
-                if (theme == AscensionThemes.SAFE) animation.skip();
+                intro = !reopened
+                        && !session.offer.description().isBlank() ? new OfferIntro(view) : null;
+                if (readOnly || theme == AscensionThemes.SAFE) animation.skip();
                 if (session.complete()) animation.success(now());
+            } else if (intro!=null) {
+                var previous = intro;
+                intro = new OfferIntro(view);
+                intro.restorePage(previous);
             }
         } catch (RuntimeException failure) {
             if (theme == AscensionThemes.SAFE) throw failure;
@@ -114,9 +126,11 @@ public final class AscensionScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
         if (resourceGeneration != AscensionThemes.generation()) {
             boolean won = session.complete();
+            var reading = intro;
             animation = null;
             init();
-            animation.skip();
+            if (reading!=null && intro!=null) intro.restorePage(reading);
+            if (intro==null) animation.skip();
             if (won) animation.success(now());
         }
         long time = now();
@@ -128,7 +142,7 @@ public final class AscensionScreen extends Screen {
         lastX = mx;
         lastY = my;
         if (moved) keyboard = false;
-        if (!keyboard && !session.complete() && !animation.opening(time,view.layout.columns())) {
+        if (intro==null && !keyboard && !session.complete() && !animation.opening(time,view.layout.columns())) {
             setFocus(hit(mx,my),false);
         }
         graphics.pose().pushMatrix();
@@ -141,6 +155,19 @@ public final class AscensionScreen extends Screen {
         } finally {
             graphics.pose().popMatrix();
         }
+        if (intro==null && detail<0 && view.cards.containsKey(focus)) {
+            var lines = view.cards.get(focus).extraEffects;
+            if (!lines.isEmpty() && lines.size()*10<height-32) {
+                var box = view.layout.card(focus,page);
+                graphics.setTooltipForNextFrame(font,lines,box.cx()*magnification,box.cy()*magnification);
+            }
+        }
+        if (intro==null && view.clippedLabels.containsKey(focus)) {
+            var box = view.layout.button(focus);
+            var full = AscensionCanvas.styled(view.theme,view.clippedLabels.get(focus));
+            graphics.setTooltipForNextFrame(font,font.split(full,Math.min(300,width-32)),
+                    box.cx()*magnification,box.y()*magnification);
+        }
     }
 
     private void draw(AscensionCanvas c, long time) {
@@ -150,6 +177,10 @@ public final class AscensionScreen extends Screen {
         view.backdrop(c,time,alpha,particles);
         if (detail >= 0) {
             view.drawDetails(c,scroll,focus,pressed);
+            return;
+        }
+        if (intro!=null) {
+            intro.draw(c,animation.elapsed(time),animation.full);
             return;
         }
         view.header(c,time,animation);
@@ -242,6 +273,10 @@ public final class AscensionScreen extends Screen {
     private void hideDetails() {
         // Back and Confirm share a position. A press must never carry across screens.
         pressed = NONE;
+        if (readOnly) {
+            minecraft.setScreen(parent);
+            return;
+        }
         int old = detail;
         detail = NONE;
         view.closeDetails();
@@ -249,7 +284,7 @@ public final class AscensionScreen extends Screen {
     }
 
     private void activate(int target) {
-        if (!available(target)) return;
+        if (!available(target) || readOnly && detail<0) return;
         if (detail >= 0) {
             if (target == CONFIRM) hideDetails();
             else scroll = Math.clamp(scroll + (target == LATER ? -1 : 1)*Math.max(1,view.visibleRows()-1),0,view.maxScroll());
@@ -294,7 +329,7 @@ public final class AscensionScreen extends Screen {
     }
 
     public void receive(WorldAwakenedAscensionResultPayload reply) {
-        if (!session.receive(reply)) return;
+        if (readOnly || !session.receive(reply)) return;
         view.refresh(session);
         if (reply.success()) success();
         else {
@@ -313,6 +348,14 @@ public final class AscensionScreen extends Screen {
         if (minecraft.player != null) minecraft.player.sendSystemMessage(Component.translatable(key));
     }
 
+    private void advanceIntro() {
+        pressed = NONE;
+        if (!intro.advance()) {
+            intro = null;
+            animation.beginCards(now());
+        }
+    }
+
     private boolean intercept() {
         if (session.complete()) {
             if (session.preview) replay();
@@ -320,6 +363,8 @@ public final class AscensionScreen extends Screen {
             return true;
         }
         if (animation.opening(now(),view.layout.columns())) {
+            intro = null;
+            pressed = NONE;
             animation.skip();
             return true;
         }
@@ -333,6 +378,10 @@ public final class AscensionScreen extends Screen {
 
     @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         if (event.button()!=0) return false;
+        if (intro!=null) {
+            advanceIntro();
+            return true;
+        }
         if (intercept()) return true;
         pressed = hit(event.x(),event.y());
         if (pressed >= 0) activate(pressed);
@@ -348,20 +397,33 @@ public final class AscensionScreen extends Screen {
     }
 
     @Override public boolean mouseScrolled(double x, double y, double dx, double dy) {
-        if (dy == 0 || session.locked()) return false;
+        if (intro!=null || dy == 0 || session.locked()) return false;
         int delta = dy > 0 ? -1 : 1;
         if (detail >= 0) scroll = Math.clamp(scroll + delta*2,0,view.maxScroll());
         else if (view.layout.pages()>1) showPage(page+delta);
         return true;
     }
 
+    @Override public boolean keyReleased(KeyEvent event) {
+        if (event.key()==skipKey) skipKey = GLFW_KEY_UNKNOWN;
+        return super.keyReleased(event);
+    }
+
     @Override public boolean keyPressed(KeyEvent event) {
         int key = event.key();
+        if (key==skipKey) return true;
         if (key == GLFW_KEY_ESCAPE) { onClose(); return true; }
         if (session.preview && key == GLFW_KEY_R) { replay(); return true; }
+        if (intro!=null) {
+            if (key==GLFW_KEY_SPACE || key==GLFW_KEY_ENTER || key==GLFW_KEY_KP_ENTER) {
+                skipKey = key;
+                advanceIntro();
+            }
+            return true;
+        }
         if (key != GLFW_KEY_TAB && (key < GLFW_KEY_RIGHT || key > GLFW_KEY_PAGE_DOWN)
                 && key != GLFW_KEY_SPACE && key != GLFW_KEY_ENTER && key != GLFW_KEY_KP_ENTER && key != GLFW_KEY_D) return false;
-        if (intercept()) return true;
+        if (intercept()) { skipKey = key; return true; }
         if (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER || key == GLFW_KEY_SPACE) {
             activate(focus);
         } else if (key == GLFW_KEY_TAB) {
@@ -396,7 +458,10 @@ public final class AscensionScreen extends Screen {
 
     @Override public Component getNarrationMessage() {
         if (view == null) return super.getNarrationMessage();
-        var text = Component.literal(view.translated(session.complete()?"complete":"heading")).append(". ")
+        if (intro!=null) return session.offer.titleText().copy().append(". ")
+                .append(session.offer.descriptionText()).append(". ").append(view.translated("continue"));
+        var text = (readOnly ? Component.empty() :
+                Component.literal(view.translated(session.complete()?"complete":"heading")).append(". "))
                 .append(session.offer.titleText()).append(". ").append(session.offer.descriptionText());
         if (session.preview) text.append(". ").append(Component.translatable(PREFIX+"preview"));
         if (session.waiting()) text.append(". ").append(Component.literal(view.translated("waiting")));
@@ -405,10 +470,10 @@ public final class AscensionScreen extends Screen {
         if (index >= 0) {
             var choice = session.offer.choices().get(index);
             text.append(". ").append(choice.nameText()).append(". ").append(choice.rarityText())
-                    .append(". ").append(choice.descriptionText());
+                    .append(". ").append(choice.descriptionText()).append(". ").append(choice.flavour());
             for (var effect : choice.effects()) text.append(". ").append(effect.text());
         }
-        if (!session.complete()) {
+        if (!session.complete() && !readOnly) {
             text.append(". ").append(Component.translatable(PREFIX+"permanent"));
             if (session.selected()>=0) text.append(". ").append(Component.translatable(PREFIX+"selection",
                     session.offer.choices().get(session.selected()).nameText()));
@@ -425,5 +490,5 @@ public final class AscensionScreen extends Screen {
         return text;
     }
 
-    @Override protected Component getUsageNarration() { return Component.translatable(PREFIX+"usage"); }
+    @Override protected Component getUsageNarration() { return readOnly ? Component.empty() : Component.translatable(PREFIX+"usage"); }
 }

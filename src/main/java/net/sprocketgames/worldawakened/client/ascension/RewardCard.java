@@ -7,6 +7,7 @@ import java.util.List;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import net.minecraft.network.chat.Component;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
@@ -22,6 +23,7 @@ final class RewardCard {
     private final Treatment rarity;
     private final int rgb, frame, iconY, iconSize, dividerY, contentWidth;
     private final List<Row> labels = new ArrayList<>();
+    final List<net.minecraft.util.FormattedCharSequence> extraEffects = new ArrayList<>();
     private final Sprite icon;
     private final ItemStack item;
     private float lift, scale = 1;
@@ -34,7 +36,8 @@ final class RewardCard {
         rgb = accent < 0 ? theme.color("accent") : accent;
         int w = layout.cardWidth(), h = layout.cardHeight();
         contentWidth = w - 2 * Math.min(w/7,theme.layout().padding());
-        frame = Math.min(Math.min(theme.layout().frame(),w-30),Math.max(32,h-125));
+        int preferredFrame = Math.min(Math.min(theme.layout().frame(),w-30),Math.max(32,h-125));
+        frame = choice.effects().size()>=3 ? Math.min(preferredFrame,Math.max(32,h-164)) : preferredFrame;
         iconSize = Math.min(theme.layout().icon(), Math.round(frame*0.59f));
         iconY = frame/2 + (h >= 180 ? 25 : 20) + Math.clamp(theme.layout().iconOffset(),-3,Math.max(0,(h-175)/3));
         if (!choice.rarityLabel().isBlank()) {
@@ -49,28 +52,39 @@ final class RewardCard {
         List<Line> benefits = new ArrayList<>();
         for (var effect : choice.effects()) {
             String key = effect.polarity() > 0 ? "positive" : effect.polarity() < 0 ? "negative" : "neutral";
-            wrap(benefits,font,theme,effect.text().getString(),contentWidth,theme.color(key),theme.text().bodyScale());
+            wrap(benefits,font,theme,effect.text(),contentWidth,theme.color(key),theme.text().bodyScale());
         }
         List<Line> description = new ArrayList<>();
-        wrap(description,font,theme,choice.description(),contentWidth,theme.color("description"),theme.text().bodyScale());
+        boolean flavour = !choice.flavour().getString().isBlank();
+        wrap(description,font,theme,flavour ? choice.flavour() : choice.descriptionText(),contentWidth,
+                theme.color(flavour ? "flavour" : "description"),theme.text().bodyScale());
         int needed = benefits.stream().mapToInt(Line::height).sum() + description.stream().mapToInt(Line::height).sum();
         if (needed > 0 && needed < maxY - y - 12) y += Math.min(6, (maxY - y - needed - 10)/3);
         int descriptionGap = h >= 180 ? 8 : 3;
         boolean overflow = y + needed + (description.isEmpty() ? 0 : descriptionGap) > maxY;
-        if (overflow) maxY -= 9;
+        boolean hiddenEffects = benefits.stream().mapToInt(Line::height).sum() + y > maxY;
+        if (hiddenEffects) {
+            for (var effect : choice.effects()) {
+                extraEffects.addAll(font.split(effect.text(),Math.min(270,layout.width()-44)));
+            }
+        }
+        if (hiddenEffects) maxY -= 10;
         for (Line benefit : benefits) {
             if (y + benefit.height() > maxY) break;
             labels.add(new Row(benefit,y));
             y += benefit.height();
         }
         y += descriptionGap;
-        for (Line detail : description) {
+        if (!hiddenEffects) for (Line detail : description) {
             if (y + detail.height() > maxY) break;
             labels.add(new Row(detail,y));
             y += detail.height();
         }
 
-        if (overflow) {
+        if (hiddenEffects) {
+            String more = Component.translatable("worldawakened.ascension.more_effects",choice.effects().size()).getString();
+            labels.add(new Row(line(font,theme,more,contentWidth,theme.color("heading"),1),maxY));
+        } else if (overflow && y<=maxY) {
             labels.add(new Row(line(font,theme,"…",contentWidth,theme.color("description"),1),maxY));
         }
 
@@ -94,8 +108,9 @@ final class RewardCard {
         icon = image;
     }
 
-    static void wrap(List<Line> dest, Font font, AscensionTheme theme, String text, int width, int rgb, float scale) {
-        if (!text.isBlank()) for (var row : font.split(styled(theme,text),(int)(width/scale))) {
+    static void wrap(List<Line> dest, Font font, AscensionTheme theme, Component text, int width, int rgb, float scale) {
+        var styled = text.copy().withStyle(style -> style.withFont(theme.text().font()));
+        if (!text.getString().isBlank()) for (var row : font.split(styled,(int)(width/scale))) {
             dest.add(new Line(row,font.width(row),rgb,scale));
         }
     }

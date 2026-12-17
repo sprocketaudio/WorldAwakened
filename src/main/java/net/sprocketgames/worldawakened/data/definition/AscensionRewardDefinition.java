@@ -19,13 +19,23 @@ public record AscensionRewardDefinition(
         RewardPresentation presentation,
         RewardWeights weights,
         RewardConstraints constraints) implements WorldAwakenedDataDefinition {
+    private static final Codec<JsonElement> FLAVOUR = WorldAwakenedJsonCodecs.JSON_ELEMENT.validate(value -> {
+        try {
+            if (value.toString().length() > 4096) throw new IllegalArgumentException("Maximum 4096 characters");
+            net.sprocketgames.worldawakened.narrative.NarrativeDefinition.text(value);
+            return com.mojang.serialization.DataResult.success(value);
+        } catch (RuntimeException invalid) {
+            return com.mojang.serialization.DataResult.error(() -> "Invalid flavour_text: " + invalid.getMessage());
+        }
+    });
     private static final MapCodec<RewardPresentation> PRESENTATION_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             WorldAwakenedJsonCodecs.JSON_ELEMENT.fieldOf("display_name").forGetter(RewardPresentation::displayName),
             WorldAwakenedJsonCodecs.JSON_ELEMENT.optionalFieldOf("description").forGetter(RewardPresentation::description),
             WorldAwakenedJsonCodecs.JSON_ELEMENT.optionalFieldOf("icon").forGetter(RewardPresentation::icon),
             Codec.STRING.optionalFieldOf("rarity").forGetter(RewardPresentation::rarity),
             WorldAwakenedJsonCodecs.STRING_LIST.optionalFieldOf("tags", List.of()).forGetter(RewardPresentation::tags),
-            WorldAwakenedJsonCodecs.JSON_ELEMENT.optionalFieldOf("ui_style").forGetter(RewardPresentation::uiStyle))
+            WorldAwakenedJsonCodecs.JSON_ELEMENT.optionalFieldOf("ui_style").forGetter(RewardPresentation::uiStyle),
+            FLAVOUR.optionalFieldOf("flavour_text").forGetter(RewardPresentation::flavourText))
             .apply(instance, RewardPresentation::new));
 
     private static final MapCodec<RewardWeights> WEIGHTS_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
@@ -111,7 +121,12 @@ public record AscensionRewardDefinition(
             Optional<JsonElement> icon,
             Optional<String> rarity,
             List<String> tags,
-            Optional<JsonElement> uiStyle) {
+            Optional<JsonElement> uiStyle,
+            Optional<JsonElement> flavourText) {
+        public RewardPresentation(JsonElement name, Optional<JsonElement> description, Optional<JsonElement> icon,
+                Optional<String> rarity, List<String> tags, Optional<JsonElement> uiStyle) {
+            this(name,description,icon,rarity,tags,uiStyle,Optional.empty());
+        }
     }
 
     public record RewardWeights(

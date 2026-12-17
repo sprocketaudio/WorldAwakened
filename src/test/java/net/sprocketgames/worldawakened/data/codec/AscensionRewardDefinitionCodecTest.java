@@ -70,5 +70,24 @@ class AscensionRewardDefinitionCodecTest {
         assertEquals(AscensionComponentSuppressionPolicy.REWARD_ONLY, component.suppressionPolicy());
         assertEquals(AscensionComponentSuppressionPolicy.REWARD_ONLY, component.effectiveSuppressionPolicy());
     }
-}
 
+    @Test void optionalFlavourIsStyledLocalisableAndValidated() {
+        var json = JsonParser.parseString("""
+                {"id":"test:study","display_name":"Study","components":[
+                  {"type":"worldawakened:xp_gain_bonus","parameters":{"amount":0.1}}],
+                 "flavour_text":{"translate":"test.memory","fallback":"A memory","italic":true}}
+                """).getAsJsonObject();
+        var codec = AscensionRewardDefinition.CODEC;
+        var reward = codec.parse(JsonOps.INSTANCE,json).getOrThrow();
+        var choice = net.sprocketgames.worldawakened.ascension.AscensionPresentation.choice(reward,"","",-1);
+        assertTrue(choice.flavour().getStyle().isItalic());
+        assertEquals("A memory",choice.flavour().getString());
+        assertEquals("",choice.description());
+        assertEquals("+10%",choice.effects().getFirst().value());
+        json.addProperty("flavour_text",false);
+        assertTrue(codec.parse(JsonOps.INSTANCE,json).error().isPresent());
+        json.addProperty("flavour_text","x".repeat(4097));
+        assertTrue(codec.parse(JsonOps.INSTANCE,json).error().isPresent());
+    }
+
+}

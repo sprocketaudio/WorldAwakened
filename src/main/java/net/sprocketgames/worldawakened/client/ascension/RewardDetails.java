@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import net.minecraft.client.gui.Font;
+import net.minecraft.network.chat.Component;
 import net.sprocketgames.worldawakened.client.ascension.AscensionLayout.Box;
 import net.sprocketgames.worldawakened.network.WorldAwakenedOpenAscensionOfferPayload;
 
@@ -50,24 +51,28 @@ final class RewardDetails {
         int width = Geometry.textWidth(layout);
         int center = layout.center();
         float nameScale = Math.clamp(theme.text().nameScale(),1.15f,1.3f);
-        append(font,theme,choice.name(),width,theme.color("name"),nameScale,center,false);
-        append(font,theme,choice.rarityLabel(),width,mix(card.accent(),0xffffff,.38f),1,center,false);
+        append(font,theme,choice.nameText(),width,theme.color("name"),nameScale,center,false);
+        append(font,theme,choice.rarityText(),width,mix(card.accent(),0xffffff,.38f),1,center,false);
         int headingRows = rows.size();
         if (!choice.effects().isEmpty()) {
             rows.add(DIVIDER);
             for (var effect : choice.effects()) {
                 String key = effect.polarity() < 0 ? "negative" : effect.polarity() > 0 ? "positive" : "neutral";
-                append(font,theme,effect.text().getString(),width,theme.color(key),1,center,false);
+                append(font,theme,effect.text(),width,theme.color(key),1,center,false);
             }
         }
         if (!choice.description().isBlank()) {
             if (!choice.effects().isEmpty()) rows.add(GAP);
-            append(font,theme,choice.description(),width,theme.color("description"),1,center,true);
+            append(font,theme,choice.descriptionText(),width,theme.color("description"),1,center,true);
+        }
+        if (!choice.flavour().getString().isBlank()) {
+            rows.add(GAP);
+            append(font,theme,choice.flavour(),width,theme.color("flavour"),1,center,true);
         }
         if (!offer.title().isBlank() || !offer.description().isBlank()) {
             rows.add(DIVIDER);
-            append(font,theme,offer.title(),width,theme.color("title"),1,center,false);
-            append(font,theme,offer.description(),width,theme.color("description"),1,center,true);
+            append(font,theme,offer.titleText(),width,theme.color("title"),1,center,false);
+            append(font,theme,offer.descriptionText(),width,theme.color("narrative"),1,center,true);
         }
         geometry = Geometry.fit(layout,theme.layout().frame(),headingRows,rows.size());
     }
@@ -75,7 +80,7 @@ final class RewardDetails {
     private static final Row GAP = new Row(null,0);
     private static final Row DIVIDER = new Row(null,1);
 
-    private void append(Font font, AscensionTheme theme, String text, int width, int rgb, float scale,
+    private void append(Font font, AscensionTheme theme, Component text, int width, int rgb, float scale,
             int center, boolean prose) {
         List<Line> lines = new ArrayList<>();
         RewardCard.wrap(lines,font,theme,text,width,rgb,scale);

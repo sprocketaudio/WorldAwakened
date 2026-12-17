@@ -80,7 +80,7 @@ class WorldAwakenedClientConfigPayloadHandlerTest {
 
     @Test
     void ascensionPickerShowsEveryRegisteredEffectButOnlyEnablesLiveHandlers() {
-        assertEquals(29, WorldAwakenedClientConfigPayloadHandler.ascensionChoiceEffectCount());
+        assertEquals(30, WorldAwakenedClientConfigPayloadHandler.ascensionChoiceEffectCount());
         assertTrue(WorldAwakenedClientConfigPayloadHandler.ascensionChoiceEffectIds().containsAll(
                 WorldAwakenedAscensionComponentRegistry.registeredIds().stream()
                         .filter(id -> id.getNamespace().equals("worldawakened"))

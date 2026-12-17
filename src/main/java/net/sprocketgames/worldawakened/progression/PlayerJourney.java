@@ -17,7 +17,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -143,64 +142,39 @@ public final class PlayerJourney {
         changed(player);
     }
 
+    static StageDefinition latest(java.util.Collection<StageDefinition> phases, Map<Identifier,Long> times) {
+        return phases.stream().filter(PlayerJourney::visible).filter(StageDefinition::journalCurrent)
+                .max(Comparator.comparingLong((StageDefinition p)->times.getOrDefault(p.id(),0L))
+                        .thenComparingInt(StageDefinition::sortIndex).thenComparing(p->p.id().toString()))
+                .orElse(null);
+    }
+
     public static int open(ServerPlayer player) {
         var data = snapshot(player);
-        var active = STAGE_SERVICE.getActiveStages(player.level(), player);
-        List<Component> current = new ArrayList<>(), history = new ArrayList<>();
-        List<Integer> markers = new ArrayList<>();
-        var shown = new HashMap<Identifier, Long>();
-        // Stable within each group, with unread entries first even at the packet limit.
         var registry = STAGE_SERVICE.stageRegistry();
-        var ordered = data.visible().keySet().stream().map(id -> registry.definition(id).orElseThrow())
-                .sorted(Comparator.comparing((StageDefinition p) -> !data.unread().containsKey(p.id()))
-                        .thenComparingInt(StageDefinition::sortIndex).thenComparing(p -> p.id().toString())).toList();
-        for (var phase : ordered) {
-            boolean selected = active.contains(phase.id());
-            var list = selected ? current : history;
-            if (list.size() >= 512) continue;
-            if (data.unread().containsKey(phase.id())) {
-                markers.add(selected ? list.size() : -1 - list.size());
-                shown.put(phase.id(), data.unread().get(phase.id()));
-            }
-            list.add(name(phase));
-            if (selected) list.add(description(phase));
-        }
-        long token = shown.isEmpty() ? 0 : ++sequence;
+        var active = STAGE_SERVICE.getActiveStages(player.level(),player);
+        var phase = latest(active.stream().map(id->registry.definition(id).orElse(null)).toList(),data.visible());
+        List<Component> current = phase==null ? List.of() : List.of(name(phase),description(phase));
+        long token = data.unread().isEmpty() ? 0 : ++sequence;
         views.remove(player);
-        if (token != 0) views.put(player, new View(token, data.owner(), shown));
+        // One current-phase panel replaces the history. Acknowledge only events in this exact snapshot.
+        if (token!=0) views.put(player,new View(token,data.owner(),Map.copyOf(data.unread())));
         changed(player);
+        List<JourneyPayload.Claim> claims = WorldAwakenedFeatureGates.ascensionEnabled()
+                ? ASCENSION_SERVICE.claimedLabels(player).entrySet().stream()
+                    .map(e -> new JourneyPayload.Claim(e.getKey(),e.getValue())).toList() : List.of();
         return send(player, new JourneyPayload(theme(), WorldAwakenedConfigService.settings().journalTitle(),
-                pending(player), token, markers, current, history,
-                WorldAwakenedFeatureGates.ascensionEnabled() ? bounded(ASCENSION_SERVICE.claimedNames(player)) : List.of(),
-                bonuses(player), new JourneyPayload.Sections(Narratives.archive(player),FieldNotes.recap(player)!=null,
+                pending(player), token, current, claims, bonuses(player),
+                new JourneyPayload.Sections(Narratives.archive(player),FieldNotes.recap(player)!=null,
                         FieldNotes.configured(),FieldNotes.list(player)))) ? 1 : 0;
     }
 
-    private static List<Component> bounded(List<Component> entries) {
-        return List.copyOf(entries.subList(0, Math.min(512, entries.size())));
-    }
-
-    private static List<Component> bonuses(ServerPlayer player) {
-        List<Component> result = new ArrayList<>();
-        // Sum only the permanent modifiers actually applied, including rolled values and suppression.
-        var attributes = WorldAwakenedAscensionRewardEffects.managedAttributes().stream()
-                .sorted(Comparator.comparing(a -> a.value().getDescriptionId())).toList();
-        for (var attribute : attributes) {
-            var instance = player.getAttribute(attribute);
-            if (instance == null) continue;
-            BigDecimal total = BigDecimal.ZERO;
-            for (var modifier : instance.getModifiers()) {
-                if (WorldAwakenedAscensionRewardEffects.isWorldAwakenedOwnedModifier(modifier.id())) {
-                    total = total.add(BigDecimal.valueOf(modifier.amount()));
-                }
-            }
-            if (total.signum() == 0) continue;
-            boolean percent = attribute.equals(Attributes.KNOCKBACK_RESISTANCE);
-            if (percent) total = total.movePointRight(2);
-            String value = (total.signum() > 0 ? "+" : "") + total.stripTrailingZeros().toPlainString() + (percent ? "%" : "");
-            result.add(Component.literal(value + " ").append(Component.translatable(attribute.value().getDescriptionId())));
-        }
-        return result;
+    private static List<JourneyPayload.Bonus> bonuses(ServerPlayer player) {
+        List<JourneyPayload.Bonus> result = new ArrayList<>();
+        if (!WorldAwakenedFeatureGates.ascensionEnabled()) return result;
+        result.addAll(WorldAwakenedAscensionRewardEffects.attributeBonuses(player));
+        result.addAll(WorldAwakenedAscensionRewardEffects.passiveBonuses(player));
+        return result.stream().limit(512).toList();
     }
 
     public void changedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {

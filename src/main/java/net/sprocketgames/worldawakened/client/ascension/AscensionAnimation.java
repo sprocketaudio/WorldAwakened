@@ -6,7 +6,8 @@ import net.sprocketgames.worldawakened.config.WorldAwakenedClientConfig;
 /** Absolute times use the monotonic render clock. Simulation ticks only handle screen lifetime. */
 final class AscensionAnimation {
     private final AscensionTheme theme;
-    private final long start;
+    private long start;
+    private boolean introduced;
     private final float speed;
     final boolean full;
     final boolean off;
@@ -21,12 +22,18 @@ final class AscensionAnimation {
         speed = full ? (reopened ? 2.4f : 1f) : 3;
     }
 
+    void beginCards(long now) {
+        introduced = true;
+        start = now;
+    }
+
     void skip() { skipped = true; }
     void success(long now) { completion = now; skipped = true; }
     boolean celebrating() { return completion >= 0; }
     long elapsed(long now) { return completion < 0 ? (long)((now - start) * speed) : (now - completion) * (full ? 1 : 2); }
 
     float phase(String stage, long now, int index) {
+        if (introduced && ("background".equals(stage) || "heading".equals(stage))) return 1;
         if (off) return "exit".equals(stage) ? 0 : 1;
         if ("exit".equals(stage) && theme.motion(stage).delay() + theme.motion(stage).duration() == 0) return 0;
         if (skipped && completion < 0) return 1;

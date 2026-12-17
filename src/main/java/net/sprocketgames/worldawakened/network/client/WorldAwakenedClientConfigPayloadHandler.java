@@ -388,7 +388,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         final Set<String> mutationDimensions = new LinkedHashSet<>();
         final List<UnlockConditionDraft> unlockConditions = new ArrayList<>();
         String name, description, group, target;
-        boolean enabled, dirty, requireAll = true, unlockEditable = true;
+        boolean enabled, dirty, journalCurrent, requireAll = true, unlockEditable = true;
         int unlockType, policy, sort;
 
         StageDraft(ClientModel model, StageModel source) {
@@ -397,6 +397,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             this.description = source.description();
             JsonObject definition = source.definition();
             this.enabled = !definition.has("enabled") || definition.get("enabled").getAsBoolean();
+            journalCurrent = !definition.has("journal_current") || definition.get("journal_current").getAsBoolean();
             boolean starting = definition.has("default_unlocked") && definition.get("default_unlocked").getAsBoolean();
             this.unlockType = inferUnlockType(model, source.id(), starting);
             this.group = read(definition, "progression_group", "custom_progression");
@@ -756,7 +757,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             detailSectionW = w - 10;
             int innerX = detailSectionX + 6, innerW = detailSectionW - 12, half = (innerW - 5) / 2;
             generalSectionY = y + 43;
-            mutationSectionY = generalSectionY + 74 + SECTION_GAP;
+            mutationSectionY = generalSectionY + 98 + SECTION_GAP;
             unlockSectionY = mutationSectionY + 62 + SECTION_GAP;
             unlockSectionHeight = 50;
 
@@ -795,6 +796,13 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                         draft.dirty = true;
                         rebuildWidgets();
                     }, policyExplanation(draft.policy));
+            button(innerX, generalSectionY + 68, innerW,
+                    Component.translatable("worldawakened.journal.eligible",
+                            Component.translatable(draft.journalCurrent ? "options.on" : "options.off")).getString(), ignored -> {
+                        draft.journalCurrent = !draft.journalCurrent;
+                        draft.dirty = true;
+                        rebuildWidgets();
+                    }, Component.translatable("worldawakened.journal.eligible_hint").getString());
 
             button(innerX, mutationSectionY + 20, innerW,
                     "Mob mutation dimensions (" + draft.mutationDimensions.size() + ")", ignored ->
@@ -1018,6 +1026,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             if (!draft.name.equals(selected.name())) definition.addProperty("display_name", draft.name);
             if (!draft.description.equals(selected.description())) definition.addProperty("description", draft.description);
             boolean starting = !draft.unlockConditions.isEmpty() && draft.unlockConditions.getFirst().type == 0;
+            definition.addProperty("journal_current", draft.journalCurrent);
             definition.addProperty("enabled", draft.enabled); definition.addProperty("default_unlocked", starting);
             definition.addProperty("sort_index", draft.sort); definition.addProperty("progression_group", draft.group);
             definition.addProperty("unlock_policy", draft.policy == 0 ? "cumulative" : draft.policy == 1 ? "exclusive_group" : "replace_group");
@@ -1092,7 +1101,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 drawMarqueeLeft(graphics, font, Component.literal(source), innerX, CONTENT_TOP + 18,
                         Math.max(30, innerW), 0xFFAAAAAA);
 
-                sectionOutline(graphics, detailSectionX, generalSectionY, detailSectionW, 74);
+                sectionOutline(graphics, detailSectionX, generalSectionY, detailSectionW, 98);
                 graphics.text(font, "GENERAL", innerX, generalSectionY + 5, 0xFFFFAA00);
                 sectionOutline(graphics, detailSectionX, mutationSectionY, detailSectionW, 62);
                 graphics.text(font, "MOB MUTATION DIMENSIONS", innerX, mutationSectionY + 5, 0xFFFFAA00);
@@ -2373,7 +2382,12 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             this(id, label, amount, defaultAmount, maximum, help, true);
         }
     }
+    private static final int MAX_CHOICE_EFFECTS =
+            net.sprocketgames.worldawakened.config.WorldAwakenedProfileOverrideService.MAX_NATIVE_REWARD_EFFECTS;
+    private static final String ATTRIBUTE_EFFECT = "worldawakened:attribute_modifier";
     private static final List<AscensionChoiceEffect> ASCENSION_CHOICE_EFFECTS = List.of(
+            new AscensionChoiceEffect(ATTRIBUTE_EFFECT, "Attribute Modifier", true, "1", Double.MAX_VALUE,
+                    "Choose a registered attribute, operation and display format. Enter a signed, nonzero raw amount."),
             new AscensionChoiceEffect("worldawakened:max_health_bonus", "Maximum Health", true, "2", 40, "Adds maximum health in half-heart points (maximum 40)."),
             new AscensionChoiceEffect("worldawakened:armor_bonus", "Armor", true, "1", 20, "Adds permanent armor points (maximum 20)."),
             new AscensionChoiceEffect("worldawakened:armor_toughness_bonus", "Armor Toughness", true, "1", 20, "Adds permanent armor toughness (maximum 20)."),
@@ -2425,7 +2439,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
 
     private static String ascensionChoiceEffectCategory(String id) {
         return switch (id) {
-            case "worldawakened:max_health_bonus", "worldawakened:armor_bonus",
+            case ATTRIBUTE_EFFECT, "worldawakened:max_health_bonus", "worldawakened:armor_bonus",
                     "worldawakened:armor_toughness_bonus", "worldawakened:attack_damage_bonus",
                     "worldawakened:movement_speed_bonus", "worldawakened:knockback_resistance_bonus",
                     "worldawakened:luck_bonus" -> "STATS";
@@ -2450,6 +2464,14 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             JsonObject component = raw.getAsJsonObject();
             String id = read(component, "type", "");
             AscensionChoiceEffect effect = ascensionChoiceEffect(id);
+            if (ATTRIBUTE_EFFECT.equals(id) && component.has("parameters")) {
+                var params = component.getAsJsonObject("parameters");
+                if (net.sprocketgames.worldawakened.ascension.AscensionAttribute.validate(params).isEmpty()) {
+                    effects.add(net.sprocketgames.worldawakened.ascension.AscensionAttribute.read(params)
+                            .summary(params.get("amount").getAsBigDecimal()).text().getString());
+                    continue;
+                }
+            }
             String label = effect == null ? readableId(id) : effect.label();
             if (effect != null && effect.amount() && component.has("parameters")
                     && component.get("parameters").isJsonObject()
@@ -2463,12 +2485,12 @@ public final class WorldAwakenedClientConfigPayloadHandler {
     private static boolean compactRewardEditable(JsonObject definition) {
         if (!definition.has("components") || !definition.get("components").isJsonArray()) return false;
         JsonArray components = definition.getAsJsonArray("components");
-        if (components.isEmpty() || components.size() > 3) return false;
+        if (components.isEmpty() || components.size()>MAX_CHOICE_EFFECTS) return false;
         Set<String> seen = new LinkedHashSet<>();
         for (JsonElement raw : components) {
             if (!raw.isJsonObject()) return false;
             String type = read(raw.getAsJsonObject(), "type", "");
-            if (ascensionChoiceEffect(type) == null || !seen.add(type)) return false;
+            if (ascensionChoiceEffect(type) == null || !ATTRIBUTE_EFFECT.equals(type) && !seen.add(type)) return false;
         }
         return true;
     }
@@ -2476,6 +2498,18 @@ public final class WorldAwakenedClientConfigPayloadHandler {
     private static final class ChoiceEffectDraft {
         int effectIndex;
         String amount;
+        JsonObject original = new JsonObject();
+        String attribute = "", operation = "add_value", format = "auto", label = "";
+        boolean generic() { return ATTRIBUTE_EFFECT.equals(ASCENSION_CHOICE_EFFECTS.get(effectIndex).id()); }
+        JsonObject parameters(double amount) {
+            var params = new JsonObject();
+            params.addProperty("amount",amount);
+            params.addProperty("attribute",attribute);
+            params.addProperty("operation",operation);
+            if (!format.equals("auto")) params.addProperty("format",format);
+            if (!label.isBlank()) params.addProperty("label",label);
+            return params;
+        }
         ChoiceEffectDraft(int effectIndex, String amount) { this.effectIndex = effectIndex; this.amount = amount; }
     }
 
@@ -2483,15 +2517,18 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         private final Screen parent; private final OfferDraft draft; private final RewardModel existing;
         private final List<ChoiceEffectDraft> effects = new ArrayList<>();
         private EditBox name, description;
-        private String choiceName = "", choiceDescription = "";
+        private int startRow, visibleRows;
+        private String choiceName = "", choiceDescription = "", choiceFlavour = "";
         private boolean enabled = true;
         AscensionChoiceEditorScreen(ClientModel model, Screen parent, OfferDraft draft, RewardModel existing) {
             super(existing == null ? "Create Ascension Choice" : "Edit Ascension Choice", model);
             this.parent = parent; this.draft = draft; this.existing = existing;
-            if (existing == null) effects.add(new ChoiceEffectDraft(0, ASCENSION_CHOICE_EFFECTS.getFirst().defaultAmount()));
+            if (existing == null) effects.add(new ChoiceEffectDraft(1, ASCENSION_CHOICE_EFFECTS.get(1).defaultAmount()));
             else {
                 choiceName = existing.name();
                 choiceDescription = jsonText(existing.definition().get("description"), "");
+                JsonElement flavour = existing.definition().get("flavour_text");
+                if (flavour != null) choiceFlavour = flavour.isJsonPrimitive() ? flavour.getAsString() : flavour.toString();
                 enabled = !existing.definition().has("enabled") || existing.definition().get("enabled").getAsBoolean();
                 for (JsonElement raw : existing.definition().getAsJsonArray("components")) {
                     JsonObject component = raw.getAsJsonObject();
@@ -2504,7 +2541,16 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     if (component.has("parameters") && component.get("parameters").isJsonObject()
                             && component.getAsJsonObject("parameters").has("amount"))
                         amount = component.getAsJsonObject("parameters").get("amount").getAsString();
-                    effects.add(new ChoiceEffectDraft(index, amount));
+                    var row = new ChoiceEffectDraft(index,amount);
+                    row.original = component.deepCopy();
+                    if (row.generic()) {
+                        var params = component.getAsJsonObject("parameters");
+                        row.attribute = read(params,"attribute","");
+                        row.operation = read(params,"operation","add_value");
+                        row.format = read(params,"format","auto");
+                        row.label = read(params,"label","");
+                    }
+                    effects.add(row);
                 }
             }
         }
@@ -2522,40 +2568,66 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             description.setValue(choiceDescription); description.setResponder(value -> choiceDescription = value);
             description.setTooltip(Tooltip.create(Component.literal("The player-facing explanation. Long text is preserved and scrolls in the field.")));
             addRenderableWidget(description);
-            button(innerX, top + 55, innerW, "Enabled: " + (enabled ? "On" : "Off"), ignored -> {
+            var label = Component.translatable("worldawakened.ascension.flavour");
+            var flavour = new EditBox(font, innerX + half + 6, top + 55, innerW - half - 6, 18, label);
+            flavour.setMaxLength(4096);
+            flavour.setHint(label.copy().withStyle(ChatFormatting.DARK_GRAY));
+            flavour.setTooltip(Tooltip.create(label));
+            flavour.setValue(choiceFlavour);
+            flavour.setResponder(value -> choiceFlavour = value);
+            addRenderableWidget(flavour);
+            button(innerX, top + 55, half, "Enabled: " + (enabled ? "On" : "Off"), ignored -> {
                 enabled = !enabled; rebuildWidgets();
             }, "Disabled choices remain authored but cannot be offered to players.");
-            int rowY = top + 120;
-            for (int row = 0; row < effects.size(); row++) {
+            int rowY = top + 116;
+            visibleRows = Math.max(1,(height-rowY-55)/25);
+            startRow = Math.clamp(startRow,0,Math.max(0,effects.size()-visibleRows));
+            for (int row = startRow; row < Math.min(effects.size(),startRow+visibleRows); row++) {
                 ChoiceEffectDraft effectDraft = effects.get(row); final int effectRow = row;
                 AscensionChoiceEffect effect = ASCENSION_CHOICE_EFFECTS.get(effectDraft.effectIndex);
                 int removeW = effects.size() > 1 ? 24 : 0;
                 int amountW = effect.amount() ? Math.max(72, innerW / 4) : 0;
                 int effectW = innerW - removeW - amountW - (removeW > 0 ? 5 : 0) - (amountW > 0 ? 5 : 0);
-                button(innerX, rowY, effectW, (row + 1) + ". " + effect.label(), ignored ->
+                int settings = effectDraft.generic() ? effectW/2 : 0;
+                if (settings>0) button(innerX+effectW-settings,rowY,settings,
+                        effectDraft.attribute.isBlank() ? "Choose attribute" : readableId(effectDraft.attribute),
+                        ignored -> minecraft.setScreen(new AttributePicker(model,this,effectDraft)),
+                        effectDraft.attribute+" "+effectDraft.operation+" / "+effectDraft.format);
+                button(innerX, rowY, effectW-(settings>0 ? settings+4 : 0), (row + 1) + ". " + effect.label(), ignored ->
                         minecraft.setScreen(new AscensionEffectPickerScreen(model, this, effectDraft.effectIndex,
-                                selected -> { effectDraft.effectIndex = selected;
-                                    effectDraft.amount = ASCENSION_CHOICE_EFFECTS.get(selected).defaultAmount(); })),
+                                selected -> {
+                                    if (selected!=effectDraft.effectIndex) {
+                                        effectDraft.effectIndex = selected;
+                                        effectDraft.amount = ASCENSION_CHOICE_EFFECTS.get(selected).defaultAmount();
+                                    }
+                                })),
                         ascensionEffectTooltip(effect));
                 if (effect.amount()) {
                     EditBox amount = new EditBox(font, innerX + effectW + 5, rowY, amountW, 20, Component.literal("Amount"));
-                    amount.setFilter(value -> value.matches("[0-9]{0,4}(\\.[0-9]{0,4})?"));
+                    if (!effectDraft.generic()) amount.setFilter(value -> value.matches("[0-9]{0,4}(\\.[0-9]{0,4})?"));
                     amount.setValue(effectDraft.amount);
                     amount.setResponder(value -> effectDraft.amount = value);
-                    amount.setTooltip(Tooltip.create(Component.literal(ascensionEffectTooltip(effect))));
+                    String amountHelp = effectDraft.generic() && !effectDraft.operation.equals("add_value")
+                            ? "Enter a fraction. 0.1 adds 10%, and 1 adds 100%." : ascensionEffectTooltip(effect);
+                    amount.setTooltip(Tooltip.create(Component.literal(amountHelp)));
                     addRenderableWidget(amount);
                 }
                 if (removeW > 0) button(innerX + innerW - removeW, rowY, removeW, "×", ignored -> {
                     effects.remove(effectRow); rebuildWidgets();
                 }, "Remove this effect from the choice.");
-                rowY += 28;
+                rowY += 25;
             }
-            Button add = button(innerX, rowY, Math.min(190, innerW), "+ Add Effect (" + effects.size() + "/3)", ignored -> {
+            button(innerX, rowY, Math.min(190,innerW-84), "+ Add Effect (" + effects.size() + "/" + MAX_CHOICE_EFFECTS + ")", ignored -> {
                 int next = firstUnusedEffect();
                 AscensionChoiceEffect effect = ASCENSION_CHOICE_EFFECTS.get(next);
-                effects.add(new ChoiceEffectDraft(next, effect.defaultAmount())); rebuildWidgets();
-            }, "Combine up to three different permanent effects in this reward choice.");
-            add.active = effects.size() < 3;
+                effects.add(new ChoiceEffectDraft(next, effect.defaultAmount()));
+                startRow = effects.size()-visibleRows;
+                rebuildWidgets();
+            }, "Combine permanent effects in this choice.").active=effects.size()<MAX_CHOICE_EFFECTS;
+            if (effects.size()>visibleRows) {
+                button(innerX+innerW-80,rowY,36,"<",b->{startRow-=visibleRows;rebuildWidgets();},"Previous effects").active=startRow>0;
+                button(innerX+innerW-40,rowY,36,">",b->{startRow+=visibleRows;rebuildWidgets();},"Next effects").active=startRow+visibleRows<effects.size();
+            }
             button(left, height - 25, 92, "Cancel", ignored -> minecraft.setScreen(parent),
                     "Return without saving this choice.");
             button(left + width - 130, height - 25, 130, "Create Choice", ignored -> create(),
@@ -2564,7 +2636,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             setInitialFocus(name); setFocused(name); name.setFocused(true);
         }
         private int firstUnusedEffect() {
-            for (int candidate = 0; candidate < ASCENSION_CHOICE_EFFECTS.size(); candidate++) {
+            for (int candidate = 1; candidate < ASCENSION_CHOICE_EFFECTS.size(); candidate++) {
                 int value = candidate;
                 if (ASCENSION_CHOICE_EFFECTS.get(candidate).simpleForm()
                         && effects.stream().noneMatch(effect -> effect.effectIndex == value)) return candidate;
@@ -2579,7 +2651,22 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     + UUID.randomUUID().toString().replace("-", "").substring(0, 8) : existing.id();
             JsonObject reward = existing == null ? new JsonObject() : existing.definition().deepCopy();
             reward.addProperty("schema_version", 1); reward.addProperty("id", id);
-            reward.addProperty("display_name", finalName); reward.addProperty("description", description.getValue());
+            if (existing == null || !finalName.equals(existing.name())) reward.addProperty("display_name", finalName);
+            if (existing == null || !choiceDescription.equals(jsonText(existing.definition().get("description"), "")))
+                reward.addProperty("description", choiceDescription);
+            if (choiceFlavour.isBlank()) reward.remove("flavour_text");
+            else {
+                try {
+                    JsonElement value = choiceFlavour.stripLeading().startsWith("{")
+                            ? com.google.gson.JsonParser.parseString(choiceFlavour) : new com.google.gson.JsonPrimitive(choiceFlavour);
+                    if (value.toString().length()>4096) throw new IllegalArgumentException();
+                    net.sprocketgames.worldawakened.narrative.NarrativeDefinition.text(value);
+                    reward.add("flavour_text", value);
+                } catch (RuntimeException invalid) {
+                    showLocalError(Component.translatable("worldawakened.ascension.invalid_flavour").getString());
+                    return;
+                }
+            }
             reward.addProperty("enabled", enabled); JsonArray components = new JsonArray();
             for (ChoiceEffectDraft effectDraft : effects) {
                 AscensionChoiceEffect effect = ASCENSION_CHOICE_EFFECTS.get(effectDraft.effectIndex);
@@ -2591,17 +2678,25 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 if (effect.amount()) {
                     try { numericAmount = Double.parseDouble(effectDraft.amount); }
                     catch (NumberFormatException exception) { showLocalError("Enter a valid amount for " + effect.label() + "."); return; }
-                    if (!Double.isFinite(numericAmount) || numericAmount <= 0 || numericAmount > effect.maximum()) {
+                    if (!Double.isFinite(numericAmount) || !effectDraft.generic() && (numericAmount <= 0 || numericAmount > effect.maximum())) {
                         showLocalError(effect.label() + " must be greater than 0 and no more than " + effect.maximum() + "."); return;
                     }
                 }
-                JsonObject component = new JsonObject(); component.addProperty("type", effect.id());
-                JsonObject parameters = new JsonObject(); if (effect.amount()) parameters.addProperty("amount", numericAmount);
+                JsonObject component = effectDraft.original.deepCopy();
+                component.addProperty("type", effect.id());
+                JsonObject parameters = new JsonObject();
+                if (effectDraft.generic()) {
+                    parameters = effectDraft.parameters(numericAmount);
+                    var error = net.sprocketgames.worldawakened.ascension.AscensionAttribute.validate(parameters);
+                    if (error.isPresent()) { showLocalError(error.get()); return; }
+                } else if (effect.amount()) parameters.addProperty("amount", numericAmount);
                 component.add("parameters", parameters); components.add(component);
             }
             reward.add("components", components);
-            reward.add("tags", new JsonArray()); reward.addProperty("offer_weight", 1D);
-            reward.add("requires_conditions", new JsonArray()); reward.add("forbidden_conditions", new JsonArray());
+            if (existing == null) {
+                reward.add("tags", new JsonArray()); reward.addProperty("offer_weight", 1D);
+                reward.add("requires_conditions", new JsonArray()); reward.add("forbidden_conditions", new JsonArray());
+            }
             reward.addProperty("max_rank", 1);
             draft.deletedRewardIds.remove(id); draft.newRewards.put(id, reward); draft.rewardIds.add(id); draft.dirty = true;
             minecraft.setScreen(parent);
@@ -2611,16 +2706,102 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             int left = panelLeft(), width = panelWidth(), top = 52;
             panel(graphics, left, top, width, height - top - 31);
             ascensionChoiceSection(graphics, left + 6, top + 6, width - 12, 84, "GENERAL");
-            int effectHeight = 58 + effects.size() * 28;
+            int effectHeight = 45 + Math.min(visibleRows,effects.size()) * 25;
             ascensionChoiceSection(graphics, left + 6, top + 96, width - 12, effectHeight, "PERMANENT EFFECTS");
-            graphics.text(font, "A choice may combine up to three different live effects.",
-                    left + 12, top + 96 + effectHeight + 6, 0xFFBEBEBE);
             renderWidgets(graphics, mx, my, tick);
         }
         private void ascensionChoiceSection(GuiGraphicsExtractor graphics, int x, int y, int w, int h, String title) {
             graphics.fill(x, y, x + w, y + h, 0x50101010); graphics.fill(x, y, x + w, y + 1, 0xFF666666);
             graphics.fill(x, y + h - 1, x + w, y + h, 0xFF333333); graphics.fill(x, y, x + 1, y + h, 0xFF666666);
             graphics.fill(x + w - 1, y, x + w, y + h, 0xFF333333); graphics.text(font, title, x + 6, y + 6, 0xFFFFAA00);
+        }
+    }
+
+    private static final class AttributePicker extends EditorScreen {
+        private final Screen parent;
+        private final ChoiceEffectDraft draft;
+        private final ScrollableRows rows = new ScrollableRows();
+        private final List<RegistryPickerEntry> attributes;
+        private String query = "", operation, format, label, selected;
+
+        AttributePicker(ClientModel model, Screen parent, ChoiceEffectDraft draft) {
+            super("Attribute Modifier",model);
+            this.parent = parent;
+            this.draft = draft;
+            operation = draft.operation;
+            format = draft.format;
+            label = draft.label;
+            selected = draft.attribute;
+            var registry = net.minecraft.core.registries.BuiltInRegistries.ATTRIBUTE;
+            attributes = registry.keySet().stream().sorted().map(id -> new RegistryPickerEntry(
+                    Component.translatableWithFallback(registry.get(id).orElseThrow().value().getDescriptionId(),
+                            readableId(id.toString())).getString(),id.toString())).toList();
+        }
+
+        @Override protected void init() {
+            clearWidgets();
+            int x = panelLeft()+6, w = panelWidth()-12;
+            var search = new EditBox(font,x,48,w,18,Component.literal("Search attributes"));
+            search.setMaxLength(256);
+            search.setHint(Component.literal("Search attribute name or ID"));
+            search.setValue(query);
+            search.setResponder(value -> { query=value; rows.offset=0; rebuildWidgets(); });
+            addRenderableWidget(search);
+            setInitialFocus(search);
+            setFocused(search);
+            var matches = attributes.stream().filter(e -> (e.label()+" "+e.id()).toLowerCase(Locale.ROOT)
+                    .contains(query.toLowerCase(Locale.ROOT))).toList();
+            rows.configure(x,71,w,height-154,32,matches.size());
+            for (int i=0;i<rows.visible && i+rows.offset<matches.size();i++) {
+                var entry = matches.get(i+rows.offset);
+                addRenderableWidget(new SelectionRowButton(x,rows.y+32*i,rows.rowWidth(),30,
+                        entry.label(),entry.id(),entry.id().equals(selected),b->{
+                            selected=entry.id(); rebuildWidgets();
+                        },false));
+            }
+            String operationName = switch(operation) {
+                case "add_multiplied_base" -> "Multiply base";
+                case "add_multiplied_total" -> "Multiply total";
+                default -> "Add value";
+            };
+            button(x,height-78,w*2/3-3,"Operation: "+operationName,b->{
+                operation = switch(operation) {
+                    case "add_value" -> "add_multiplied_base";
+                    case "add_multiplied_base" -> "add_multiplied_total";
+                    default -> "add_value";
+                };
+                rebuildWidgets();
+            },"Add points, a fraction of the base, or multiply the total. Use 0.1 for 10%.");
+            button(x+w*2/3,height-78,w/3,"Format: "+format,b->{
+                format = format.equals("auto") ? "flat" : format.equals("flat") ? "percent" : "auto";
+                rebuildWidgets();
+            },"Display only. Auto uses percentages for multipliers.");
+            var key = new EditBox(font,x,height-53,w,18,Component.literal("Translation key"));
+            key.setMaxLength(256);
+            key.setHint(Component.literal("Optional label translation key"));
+            key.setValue(label);
+            key.setResponder(v -> label=v);
+            addRenderableWidget(key);
+            button(x,height-25,70,"Cancel",b->minecraft.setScreen(parent),null);
+            button(x+w-100,height-25,100,"Done",b->{
+                draft.attribute=selected;
+                draft.operation=operation;
+                draft.format=format;
+                draft.label=label;
+                minecraft.setScreen(parent);
+            },selected).active=!selected.isBlank();
+        }
+
+        @Override public boolean mouseScrolled(double x,double y,double dx,double dy) {
+            if (rows.contains(x,y) && rows.scroll(dy)) { rebuildWidgets(); return true; }
+            return super.mouseScrolled(x,y,dx,dy);
+        }
+
+        @Override public void extractRenderState(GuiGraphicsExtractor g,int x,int y,float tick) {
+            header(g,"Attribute Modifier","Ascension > Reward Choice");
+            panel(g,panelLeft(),40,panelWidth(),height-70);
+            rows.render(g);
+            renderWidgets(g,x,y,tick);
         }
     }
 
@@ -2693,7 +2874,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
     private record AscensionPickerEntry(String heading, AscensionChoiceEffect effect) { }
 
     private static String ascensionEffectTooltip(AscensionChoiceEffect effect) {
-        if (!effect.amount()) return effect.help();
+        if (!effect.amount() || ATTRIBUTE_EFFECT.equals(effect.id())) return effect.help();
         return effect.help() + "\nEnter a value greater than 0 and no more than "
                 + formatEditorNumber(effect.maximum()) + ". Default: " + effect.defaultAmount() + ".";
     }
@@ -2717,7 +2898,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             setInitialFocus(search); setFocused(search); search.setFocused(true);
             button(left + width - 106, top + 17, 101, "+ Choice", ignored ->
                     minecraft.setScreen(new AscensionChoiceEditorScreen(model, this, draft, null)),
-                    "Create a reward choice with up to three permanent effects.");
+                    "Create a reward choice with permanent effects.");
             String needle = query.toLowerCase(Locale.ROOT);
             LinkedHashMap<String, RewardModel> available = new LinkedHashMap<>();
             model.rewards().forEach(reward -> available.put(reward.id(), reward));

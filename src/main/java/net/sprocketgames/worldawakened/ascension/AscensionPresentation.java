@@ -69,7 +69,8 @@ public final class AscensionPresentation {
                 .toList();
         return new Choice(reward.id().toString(), component(reward.displayName(), readable(reward.id().getPath())),
                 reward.description().map(value -> component(value, "")).orElse(Component.empty()),
-                reward.icon().flatMap(AscensionPresentation::icon).orElse(""), rarityId, rarityLabel, rarityColor, effects);
+                reward.icon().flatMap(AscensionPresentation::icon).orElse(""), rarityId, rarityLabel, rarityColor, effects,
+                reward.presentation().flavourText().map(value -> component(value, "")).orElse(Component.empty()));
     }
 
     /** Match the resolved runtime values, including the default for typed resistance. */
@@ -81,6 +82,8 @@ public final class AscensionPresentation {
                         .parameterValidator().validate(parameters).isPresent()) {
             return new Effect(EFFECT + "inactive", "", 0);
         }
+        if (component.type().equals(AscensionAttribute.TYPE))
+            return AscensionAttribute.read(parameters).summary(BigDecimal.valueOf(parameters.get("amount").getAsDouble()));
         if (type.equals("on_hit_effect_passive")) {
             var hit = WorldAwakenedMutationCombatState.parseOnHitEffect(parameters).orElseThrow();
             String chance = hit.chance() < 1 ? percent(hit.chance()) + " " : "";
@@ -98,6 +101,11 @@ public final class AscensionPresentation {
         }
         if (!parameters.has("amount")) return new Effect(EFFECT + type, "", 1);
         double amount = parameters.get("amount").getAsDouble();
+        return amount(type,amount);
+    }
+
+    static Effect amount(String type,double amount) {
+        amount=java.math.BigDecimal.valueOf(amount).setScale(10,java.math.RoundingMode.HALF_UP).doubleValue();
         boolean ratio = switch (type) {
             case "knockback_resistance_bonus", "fall_damage_reduction", "debuff_resistance",
                     "healing_efficiency_bonus", "sprint_efficiency", "water_mobility_bonus", "crit_bonus",
@@ -171,6 +179,23 @@ public final class AscensionPresentation {
         } else {
             line = component(object.get("text"), fallback, depth + 1);
         }
+        var style = line.getStyle();
+        for (String key : List.of("italic","bold","underlined","strikethrough","obfuscated")) {
+            if (!object.has(key) || !object.get(key).isJsonPrimitive() || !object.getAsJsonPrimitive(key).isBoolean()) continue;
+            boolean flag = object.get(key).getAsBoolean();
+            style = switch (key) {
+                case "italic" -> style.withItalic(flag);
+                case "bold" -> style.withBold(flag);
+                case "underlined" -> style.withUnderlined(flag);
+                case "strikethrough" -> style.withStrikethrough(flag);
+                default -> style.withObfuscated(flag);
+            };
+        }
+        if (object.has("color") && object.get("color").isJsonPrimitive()) {
+            var color = net.minecraft.network.chat.TextColor.parseColor(object.get("color").getAsString()).result();
+            if (color.isPresent()) style = style.withColor(color.get());
+        }
+        line.setStyle(style);
         if (object.has("extra") && object.get("extra").isJsonArray()) {
             for (JsonElement part : object.getAsJsonArray("extra")) line.append(component(part, "", depth + 1));
         }

@@ -8,7 +8,6 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 import net.sprocketgames.worldawakened.client.ascension.AscensionThemes;
-import net.sprocketgames.worldawakened.client.ascension.AscensionScreen;
 import net.sprocketgames.worldawakened.client.ascension.ProgressHud;
 import net.sprocketgames.worldawakened.client.render.WorldAwakenedClientGlowStyleEventHandlers;
 import net.sprocketgames.worldawakened.carrier.WorldAwakenedOwnedClientVisualCarrierEventHandlers;
@@ -22,7 +21,6 @@ public final class WorldAwakenedClient {
         modEventBus.addListener(ProgressHud::layers);
         NeoForge.EVENT_BUS.addListener(ProgressHud::tick);
         NeoForge.EVENT_BUS.addListener(ProgressHud::logout);
-        NeoForge.EVENT_BUS.addListener(AscensionScreen::onLogout);
         WorldAwakenedOwnedClientVisualCarrierEventHandlers visualCarrierHandlers = new WorldAwakenedOwnedClientVisualCarrierEventHandlers();
         WorldAwakenedClientGlowStyleEventHandlers glowStyleHandlers = new WorldAwakenedClientGlowStyleEventHandlers();
         NeoForge.EVENT_BUS.addListener(visualCarrierHandlers::onComputeFogColor);

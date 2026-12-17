@@ -25,7 +25,16 @@ public record StageDefinition(
         Optional<JsonElement> style,
         Optional<String> progressionGroup,
         StageUnlockPolicy unlockPolicy,
-        boolean defaultUnlocked) implements WorldAwakenedDataDefinition {
+        boolean defaultUnlocked,
+        boolean journalCurrent) implements WorldAwakenedDataDefinition {
+    public StageDefinition(int schemaVersion, Identifier id, List<Identifier> aliases, JsonElement displayName,
+            Optional<JsonElement> shortName, Optional<JsonElement> description, Optional<JsonElement> icon,
+            int sortIndex, boolean visibleToPlayers, boolean enabled, List<String> tags, Optional<JsonElement> style,
+            Optional<String> progressionGroup, StageUnlockPolicy unlockPolicy, boolean defaultUnlocked) {
+        this(schemaVersion,id,aliases,displayName,shortName,description,icon,sortIndex,visibleToPlayers,enabled,
+                tags,style,progressionGroup,unlockPolicy,defaultUnlocked,true);
+    }
+
     public static final Codec<StageDefinition> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             Codec.INT.optionalFieldOf("schema_version", 1).forGetter(StageDefinition::schemaVersion),
             WorldAwakenedJsonCodecs.RESOURCE_LOCATION.fieldOf("id").forGetter(StageDefinition::id),
@@ -42,7 +51,8 @@ public record StageDefinition(
             Codec.STRING.optionalFieldOf("progression_group").forGetter(StageDefinition::progressionGroup),
             WorldAwakenedJsonCodecs.enumCodec(StageUnlockPolicy.class).optionalFieldOf("unlock_policy", StageUnlockPolicy.CUMULATIVE)
                     .forGetter(StageDefinition::unlockPolicy),
-            Codec.BOOL.optionalFieldOf("default_unlocked", false).forGetter(StageDefinition::defaultUnlocked))
+            Codec.BOOL.optionalFieldOf("default_unlocked", false).forGetter(StageDefinition::defaultUnlocked),
+            Codec.BOOL.optionalFieldOf("journal_current",true).forGetter(StageDefinition::journalCurrent))
             .apply(instance, StageDefinition::new));
 }
 

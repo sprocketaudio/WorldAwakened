@@ -27,13 +27,13 @@ final class AscensionSession {
     boolean locked() { return waiting() || complete || stale; }
 
     void select(int index) {
-        if (locked() || index < 0 || index >= offer.choices().size()) return;
+        if (offer.instanceId().isEmpty() || locked() || index < 0 || index >= offer.choices().size()) return;
         selected = index;
         failure = "";
     }
 
     WorldAwakenedSelectAscensionRewardPayload confirm() {
-        if (locked() || selected < 0) return null;
+        if (offer.instanceId().isEmpty() || locked() || selected < 0) return null;
         if (preview) {
             complete = true;
             return null;

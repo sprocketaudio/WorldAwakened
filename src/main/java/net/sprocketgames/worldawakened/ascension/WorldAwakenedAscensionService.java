@@ -144,26 +144,53 @@ public final class WorldAwakenedAscensionService {
         return automaticOffers;
     }
 
-    /** Resolve the same frozen choices as reconciliation, without changing any offer state. */
-    public List<Component> claimedNames(ServerPlayer player) {
-        var state = playerState(player.level(), player);
+    /** Only labels travel with the journal. An inspect request must still match this player's claim. */
+    public Map<String,Component> claimedLabels(ServerPlayer player) {
+        var state = playerState(player.level(),player);
         var snapshot = datapackService.currentSnapshot();
-        List<Component> names = new ArrayList<>();
-        for (Identifier id : state.chosenAscensionRewards()) {
-            var reward = resolveRewardDefinition(snapshot, state, id);
-            if (reward == null) {
-                names.add(Component.translatable("worldawakened.journal.missing"));
-                continue;
-            }
-            Component name = AscensionPresentation.component(reward.displayName(), AscensionPresentation.readable(id.toString()));
-            var live = resolveRewardSuppression(snapshot, state, id).liveState();
-            if (live == RewardLiveState.SUPPRESSED || live == RewardLiveState.PARTIALLY_SUPPRESSED) {
+        var labels = new LinkedHashMap<String,Component>();
+        var remaining = new LinkedHashSet<>(state.chosenAscensionRewards());
+        for (var runtime : state.resolvedAscensionOfferInstances().values()) {
+            var id = runtime.chosenRewardId().orElse(null);
+            if (id==null || !state.chosenAscensionRewards().contains(id)) continue;
+            remaining.remove(id);
+            var saved = state.claimHistory().get(runtime.instanceId());
+            var reward = runtime.resolvedChoice(id).orElse(snapshot.data().ascensionRewards().get(id));
+            Component name = saved != null ? saved.choice().nameText() : reward==null ?
+                    Component.translatable("worldawakened.journal.missing") :
+                    AscensionPresentation.component(reward.displayName(),"");
+            var live = resolveRewardSuppression(snapshot,state,id).liveState();
+            if (live == RewardLiveState.SUPPRESSED || live == RewardLiveState.PARTIALLY_SUPPRESSED)
                 name = Component.translatable(live == RewardLiveState.SUPPRESSED
-                        ? "worldawakened.journal.suppressed" : "worldawakened.journal.partial", name);
-            }
-            names.add(name);
+                        ? "worldawakened.journal.suppressed" : "worldawakened.journal.partial",name);
+            labels.put(runtime.instanceId(),name);
+            if (labels.size()==512) return labels;
         }
-        return List.copyOf(names);
+        for (var id : remaining) {
+            var reward = resolveRewardDefinition(snapshot,state,id);
+            labels.put("reward/"+id,reward==null ? Component.translatable("worldawakened.journal.missing")
+                    : AscensionPresentation.component(reward.displayName(),""));
+            if (labels.size()==512) break;
+        }
+        return labels;
+    }
+
+    public Optional<ClaimSnapshot> inspectClaim(ServerPlayer player,String key) {
+        if (!WorldAwakenedFeatureGates.ascensionEnabled()) return Optional.empty();
+        var state = playerState(player.level(),player);
+        var runtime = state.resolvedAscensionOfferInstances().get(key);
+        var id = runtime!=null ? runtime.chosenRewardId().orElse(null)
+                : key.startsWith("reward/") ? Identifier.tryParse(key.substring(7)) : null;
+        if (id==null || !state.chosenAscensionRewards().contains(id)) return Optional.empty();
+        var frozen = state.claimHistory().get(key);
+        if (runtime!=null && frozen!=null && frozen.choice().id().equals(id.toString())) return Optional.of(frozen);
+        var data = datapackService.currentSnapshot().data();
+        var reward = runtime==null ? data.ascensionRewards().get(id)
+                : runtime.resolvedChoice(id).orElse(data.ascensionRewards().get(id));
+        var choice = reward==null ? new Choice(id.toString(),Component.translatable("worldawakened.journal.missing"),
+                Component.translatable("worldawakened.journal.history_missing"),"","",Component.empty(),-1,List.of(),Component.empty())
+                : AscensionPresentation.choice(reward,data.rarities());
+        return Optional.of(ClaimSnapshot.capture(runtime==null ? null : data.ascensionOffers().get(runtime.offerId()),choice));
     }
 
     public int grantEligibleOffersForStageUnlock(ServerLevel level, ServerPlayer player, Identifier stageId) {
@@ -241,6 +268,9 @@ public final class WorldAwakenedAscensionService {
         }
         if (choices.isEmpty()) return Optional.empty();
 
+        var state = playerState(level,player);
+        boolean reopened = !state.viewedOffers().add(runtime.instanceId());
+        if (!reopened) state.markDirty();
         long revision = ++nextRevision;
         screens.put(player, new ScreenSession(revision, snapshot.generation(), runtime));
         return Optional.of(new OpenOfferView(runtime.offerId(), new WorldAwakenedOpenAscensionOfferPayload(
@@ -249,7 +279,7 @@ public final class WorldAwakenedAscensionService {
                 offer.description().map(value -> AscensionPresentation.component(value, "")).orElse(Component.empty()),
                 offer.theme().map(Identifier::toString).orElse(""),
                 WorldAwakenedConfigService.settings().ascensionTheme(),
-                choices, revision)));
+                choices, revision, reopened)));
     }
 
     /** A delayed click must never apply a different definition or a subsequently reopened instance. */
@@ -594,9 +624,12 @@ public final class WorldAwakenedAscensionService {
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         long now = System.currentTimeMillis();
 
+        var presentation = ClaimSnapshot.capture(offer,AscensionPresentation.choice(reward,snapshot.data().rarities()));
         state.pendingAscensionOfferInstances().remove(instanceId);
+        state.viewedOffers().remove(instanceId);
         PlayerJourney.changed(player);
         state.resolvedAscensionOfferInstances().put(instanceId, runtime.resolve(rewardId, now));
+        state.claimHistory().put(instanceId,presentation);
         state.chosenAscensionRewards().add(rewardId);
         state.forfeitedAscensionRewards().addAll(forfeitedRewards);
         state.forfeitedAscensionRewardsByOffer().put(instanceId, forfeitedRewards);

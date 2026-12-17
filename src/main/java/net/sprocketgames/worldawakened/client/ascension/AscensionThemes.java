@@ -98,6 +98,7 @@ public final class AscensionThemes extends SimplePreparableReloadListener<Map<St
         ThemeReader reader = new ThemeReader(id -> manager.getResource(id).isPresent(), id -> sounds.getSoundEvent(id) != null);
         current = compile(source, reader, (id,error) -> LOG.warn("Skipping Ascension theme {}. Check ascension/themes JSON. {}",id,error));
         WARNED.clear();
+        JournalButtonGlow.reload(current.values(),manager,Minecraft.getInstance().getTextureManager());
         generation++;
         for (var theme : current.values()) {
             for (String key : theme.labels().values()) if (!I18n.exists(key)) warnMissing(theme.id() + " translation " + key);

@@ -656,6 +656,7 @@ Field defaults:
 - `icon`: absent
 - `sort_index`: `0`
 - `visible_to_players`: `true`
+- `journal_current` defaults to `true`. Set it to `false` for an optional challenge or integration milestone to keep it out of Current Phase. The latest eligible active unlock wins, then highest `sort_index` and canonical ID. Visibility, unlock banners and gameplay are independent of this setting. You can also toggle **Show as current journal phase** in the phase editor.
 - `enabled`: `true`
 - `tags`: `[]`
 - `style`: absent
@@ -1880,12 +1881,69 @@ Field defaults:
 - `ui_style`: `{}`
 - `max_rank`: `1`
 
+### Registered player attributes
+
+Use `worldawakened:attribute_modifier` in a reward. This example uses vanilla IDs so it can run without other mods. Save it as `data/my_pack/ascension_rewards/ranger.json` and reference `my_pack:ranger` from a test offer.
+
+```json
+{
+  "id": "my_pack:ranger",
+  "display_name": "Ranger",
+  "components": [
+    {
+      "type": "worldawakened:attribute_modifier",
+      "parameters": { "attribute": "minecraft:block_interaction_range", "amount": 1.5 }
+    },
+    {
+      "type": "worldawakened:attribute_modifier",
+      "parameters": { "attribute": "minecraft:movement_speed", "operation": "add_multiplied_base", "amount": 0.1 }
+    },
+    {
+      "type": "worldawakened:attribute_modifier",
+      "parameters": { "attribute": "minecraft:attack_damage", "operation": "add_multiplied_total", "amount": 0.2 }
+    },
+    {
+      "type": "worldawakened:attribute_modifier",
+      "parameters": { "attribute": "minecraft:knockback_resistance", "operation": "add_value", "amount": 0.05, "format": "percent" }
+    }
+  ]
+}
+```
+
+In the reward editor, select **Stats → Attribute Modifier**, then **Choose attribute**. Search the translated name or registry ID. Choose the operation and display format, optionally enter a translation key and click Done. Enter the raw amount in the effect row. Preview, then apply the offer. The picker lists registered attributes. The attribute provider must also attach the attribute to players for it to work. The server validates every entry.
+
+#### Migrating scripted rewards
+
+1. Back up a test world. Inventory each script's reward ID, attribute ID, operation, raw amount and modifier ID. Check the installed registry in the picker. Separate mod-dependent definitions in packs that also run without those mods.
+2. Keep existing reward and offer IDs. Append components to preserve existing suppression indices. Map addition to `add_value`, multiply base to `add_multiplied_base`, and multiply total to `add_multiplied_total`. A 10% multiplier takes `0.1`. For a flat attribute expressed as a fraction, keep the original raw amount and set `"format": "percent"`. Formatting never rescales the applied amount. See the [label example](COMPONENT_REFERENCE.md#attribute_modifier).
+3. Disable the corresponding script grants and clean up persistent script-owned modifiers by their exact IDs, including returning players. World Awakened leaves other modifiers alone. Avoid granting the same effect twice through a fixed bonus, a generic component or a script.
+4. Reload and test on the copy. Verify the actual attribute value, the journal and a fresh choice, then repeat after death, reconnect and suppression. Existing named claims reconcile against current definitions. Historical inspection snapshots retain the original card text. Frozen generated rewards retain their stored definitions.
+
+### Card text and inspection
+
+The server generates the mechanical summary from the resolved components. Add optional `flavour_text` as a string or a styled text or translation object. Keep it short enough for a card. Without it, the card uses `description`. Inspect always includes the full description, flavour, effects and the original offer's `description`. The choice editor accepts plain text or a JSON object in the flavour field. Clear it to remove the field. The limit is 4096 characters including JSON syntax.
+
+```json
+{
+  "id": "my_pack:quick_study",
+  "display_name": "Quick Study",
+  "icon": { "item": "minecraft:book" },
+  "components": [
+    { "type": "worldawakened:xp_gain_bonus", "parameters": { "amount": 0.1 } }
+  ],
+  "flavour_text": { "translate": "my_pack.study.memory", "fallback": "The answer came before the question.", "italic": true },
+  "description": "Collect experience orbs to benefit. Fractions carry over to later orbs."
+}
+```
+
+Use `text` or `translate` with optional `fallback`, `with`, `extra`, `color`, `bold` or `italic` for formatted prose. The client resolves language keys. Click actions are ignored. The [theme guide](ASCENSION_THEMES.md#offer-introductions-and-pending-choices) covers timings and colours.
+
 Component entry defaults for `ascension_rewards.components[]`:
 - `suppressible_individually`: `false`
 - `suppression_policy`: `reward_only`
 - `suppression_group`: absent
 
-All 29 built-in player components are supported. The [catalogue](COMPONENT_REFERENCE.md#4-ascension-components) describes each effect. Use `damage_type` with an ID or a tag such as `#minecraft:is_fire`. Use `effect` with a registered status effect for `on_hit_effect_passive`. Omit parameters on detection flags. Values such as 0.25 on resistance, XP and loot components represent fractions.
+All 30 built-in player components are supported. The [catalogue](COMPONENT_REFERENCE.md#4-ascension-components) describes each effect. Use `damage_type` with an ID or a tag such as `#minecraft:is_fire`. Use `effect` with a registered status effect for `on_hit_effect_passive`. Omit parameters on detection flags. Values such as 0.25 on resistance, XP and loot components represent fractions.
 
 Recommended v1 ascension component types:
 - `worldawakened:max_health_bonus`
@@ -2180,7 +2238,7 @@ Recommended log format:
 - `/wa config` never rewrites external datapack JSON. Its runtime scalars remain bounded layers over every compiled pool, including external pools.
 - Start Empty candidate-compiles the same `worldawakened:defaults/...` filter used by `general.enable_builtin_gameplay`; other namespaces and non-default World Awakened IDs remain loaded. The bundled named-mutator library remains available as inactive authoring material and has no effect until a pool selects it.
 - source-backed stage/pool edits are world overrides; Revert reveals the current datapack source. Newly created stages, trigger rules, mutation pools, and Phase Mutation Configurations are explicitly world-owned and may be deleted only when dependency checks pass.
-- Ascension authoring uses the same canonical `ascension_offers` and `ascension_rewards` codecs. The native screen orders General, Ascension Choices, then When to Offer. Its reward selector can create or edit a compact choice containing one to three distinct live implemented components, and saves reward changes atomically with the referencing offer. Phase-linked availability writes `stage_filters`, while custom conditions compile to ordinary player-scoped triggers with `grant_ascension_offer`. Copy from World Phase copies conditions rather than retaining a live link.
+- Ascension authoring uses the same canonical `ascension_offers` and `ascension_rewards` codecs. The native screen orders General, Ascension Choices, then When to Offer. Its reward selector can create or edit a compact choice containing one to twelve live components, and saves reward changes atomically with the referencing offer. Phase-linked availability writes `stage_filters`, while custom conditions compile to ordinary player-scoped triggers with `grant_ascension_offer`. Copy from World Phase copies conditions rather than retaining a live link.
 - The native editor presents this metadata as World Phase -> dimension -> named mob configuration. It is not a new datapack gameplay type or runtime engine: every configuration remains a canonical mutation pool. Specialised configurations require explicit eligible mobs; during publication those mobs are subtracted from Default Mobs so the specialised definition wins without another selection pass. If Default Mobs uses an empty eligible-entity list as a wildcard, the compiled runtime pool materializes the current living-entity registry minus enabled specialised selections while retaining the authored wildcard. The editor adds stage gates, while ungrouped external pools keep their authored behavior and are never automatically grouped by matching dimensions. World-authored `phase_mutation_configurations` preserve the old advanced assignment capability without accepting the retired track/tier schema.
 - Copy Standard materializes the bundled `worldawakened:defaults/...` authored graph into world storage and disables the bundled source. External datapacks remain additive by normal compiled-ID precedence.
 - a local pool override follows its source across reloads while that source ID exists; Revert reveals the currently loaded bundled/external definition, and an absent source disables the orphaned override rather than creating a new pool
@@ -2291,7 +2349,7 @@ Before shipping a pack:
 - debug commands confirm expected behavior in-game
 
 
-- Native editor note: reward choices support up to three distinct live components, and an offer can present up to five choices.
+- Native editor note: reward choices support up to twelve live components, and an offer can present up to five choices.
 
 ## Stories and journal pages
 

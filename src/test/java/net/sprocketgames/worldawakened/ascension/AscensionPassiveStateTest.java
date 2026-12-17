@@ -69,7 +69,7 @@ class AscensionPassiveStateTest {
     void everyBuiltInHasAHandlerButMatchingPathsInOtherNamespacesCannotBorrowIt() {
         var ids = WorldAwakenedAscensionComponentRegistry.registeredIds().stream()
                 .filter(type -> type.getNamespace().equals("worldawakened")).toList();
-        assertEquals(29, ids.size());
+        assertEquals(30, ids.size());
         for (var id : ids) {
             assertTrue(WorldAwakenedAscensionRewardEffects.hasLiveRuntimeHandler(id), id.toString());
             assertFalse(WorldAwakenedAscensionRewardEffects.hasLiveRuntimeHandler(
@@ -133,6 +133,66 @@ class AscensionPassiveStateTest {
         verify(player).removeData(WorldAwakenedOwnedCarrierAttachments.PASSIVE_STATS);
         assertTrue(carriers.snapshot().isEmpty());
         assertEquals(before, step.getValue());
+    }
+
+    @Test
+    void registeredModifiersStackByOperationAndCleanUpOnlyOwnedKeys() {
+        var reward = AscensionRewardDefinition.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("""
+                {"id":"demo:reach","display_name":"Reach","components":[
+                  {"type":"worldawakened:attribute_modifier","parameters":{"attribute":"minecraft:block_interaction_range","amount":1.5}},
+                  {"type":"worldawakened:attribute_modifier","parameters":{"attribute":"minecraft:block_interaction_range","operation":"add_multiplied_base","amount":0.1}},
+                  {"type":"worldawakened:attribute_modifier","parameters":{"attribute":"minecraft:block_interaction_range","operation":"add_multiplied_total","amount":0.2}},
+                  {"type":"worldawakened:attribute_modifier","parameters":{"attribute":"minecraft:block_interaction_range","operation":"add_multiplied_total","amount":0.1}}]}
+                """)).getOrThrow();
+        assertTrue(WorldAwakenedAscensionComponentValidation.validate(reward.components()).issues().isEmpty());
+        var attr = Attributes.BLOCK_INTERACTION_RANGE;
+        var range = new AttributeInstance(attr,v -> {});
+        range.setBaseValue(4.5);
+        range.addTransientModifier(new net.minecraft.world.entity.ai.attributes.AttributeModifier(
+                Identifier.parse("other:reach"),0.5,net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_VALUE));
+        when(player.getAttribute(attr)).thenReturn(range);
+        when(player.getData(WorldAwakenedOwnedCarrierAttachments.ACTIVE_CARRIERS)).thenReturn(new WorldAwakenedOwnedCarrierState());
+        when(player.getData(WorldAwakenedOwnedCarrierAttachments.PASSIVE_STATS)).thenReturn(state);
+        when(player.getExistingDataOrNull(WorldAwakenedOwnedCarrierAttachments.PASSIVE_STATS)).thenReturn(state);
+        var effects = new WorldAwakenedAscensionRewardEffects();
+        effects.apply(player,reward,Set.of());
+        effects.apply(player,reward,Set.of());
+        assertEquals(9.438,range.getValue(),1e-9);
+        assertEquals(5,range.getModifiers().size());
+        assertEquals(4,AscensionPresentation.choice(reward,"","",-1).effects().size());
+        try (var gates = mockStatic(WorldAwakenedFeatureGates.class)) {
+            gates.when(WorldAwakenedFeatureGates::modEnabled).thenReturn(true);
+            gates.when(WorldAwakenedFeatureGates::ascensionEnabled).thenReturn(true);
+            var rows = WorldAwakenedAscensionRewardEffects.attributeBonuses(player);
+            assertEquals(3,rows.size());
+            assertTrue(rows.stream().anyMatch(row -> row.text().toString().contains("+32%")));
+        }
+        effects.clear(player);
+        assertEquals(5,range.getValue());
+        effects.apply(player,reward,Set.of("0|worldawakened:attribute_modifier"));
+        assertEquals(7.26,range.getValue(),1e-9);
+        effects.clear(player);
+        assertEquals(1,range.getModifiers().size());
+    }
+
+    @Test
+    void invalidAttributesFailClosedAndDisplayFormattingDoesNotRescaleTheModifier() {
+        for (String params : List.of("{}", "{\"attribute\":\"missing:magic\",\"amount\":1}",
+                "{\"attribute\":\"minecraft:luck\",\"amount\":0}",
+                "{\"attribute\":\"minecraft:luck\",\"operation\":\"typo\",\"amount\":1}",
+                "{\"attribute\":\"minecraft:luck\",\"format\":\"bad\",\"amount\":1}")) {
+            var bad = component("worldawakened:attribute_modifier",params);
+            assertFalse(WorldAwakenedAscensionComponentValidation.validate(List.of(bad)).issues().isEmpty());
+            assertEquals(0,AscensionPresentation.effect(bad).polarity());
+        }
+        var value = component("worldawakened:attribute_modifier","""
+                {"attribute":"minecraft:luck","amount":-0.05,"format":"percent","label":"demo.luck"}
+                """);
+        var effect = AscensionPresentation.effect(value);
+        assertEquals("-5%",effect.value());
+        assertEquals(-1,effect.polarity());
+        assertTrue(effect.label().toString().contains("demo.luck"));
+        assertEquals(-0.05,value.parameters().get("amount").getAsDouble());
     }
 
     @Test
@@ -213,4 +273,19 @@ class AscensionPassiveStateTest {
             verify(target).addEffect(any(MobEffectInstance.class), eq(player));
         }
     }
+
+    @Test void journalCombinesCappedPassivesAndDeduplicatesDetection() {
+        grant("xp_gain_bonus","{\"amount\":0.1}");
+        state.project(player,id("second"),component("worldawakened:xp_gain_bonus","{\"amount\":0.2}"));
+        grant("elite_detection","{}");
+        state.project(player,id("third"),component("worldawakened:elite_detection","{}"));
+        grant("fall_damage_reduction","{\"amount\":0.75}");
+        state.project(player,id("fourth"),component("worldawakened:fall_damage_reduction","{\"amount\":0.5}"));
+        var entries = state.displayBonuses();
+        assertEquals(3,entries.size());
+        assertEquals(1.0,state.bonus("fall_damage_reduction"));
+        assertTrue(entries.get(1).text().toString().contains("+100%"));
+        assertTrue(entries.get(2).text().toString().contains("+30%"));
+    }
+
 }

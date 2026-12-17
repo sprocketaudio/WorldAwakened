@@ -1,6 +1,9 @@
 package net.sprocketgames.worldawakened.ascension;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
@@ -11,6 +14,7 @@ import org.slf4j.Logger;
 import com.mojang.logging.LogUtils;
 
 import net.minecraft.core.Holder;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.ai.attributes.Attribute;
@@ -27,6 +31,7 @@ import net.sprocketgames.worldawakened.debug.WorldAwakenedLog;
 import net.sprocketgames.worldawakened.debug.WorldAwakenedLogCategory;
 import net.sprocketgames.worldawakened.data.definition.AscensionComponentDefinition;
 import net.sprocketgames.worldawakened.data.definition.AscensionRewardDefinition;
+import net.sprocketgames.worldawakened.network.JourneyPayload.Bonus;
 
 public final class WorldAwakenedAscensionRewardEffects {
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -45,10 +50,11 @@ public final class WorldAwakenedAscensionRewardEffects {
 
     void clear(ServerPlayer player) {
         WorldAwakenedOwnedCarrierService.clearOwnedCarriers(player);
+        var managed = managedAttributes(player);
         if (player.hasData(WorldAwakenedOwnedCarrierAttachments.PASSIVE_STATS)) {
             player.removeData(WorldAwakenedOwnedCarrierAttachments.PASSIVE_STATS);
         }
-        for (Holder<Attribute> attribute : MANAGED_ATTRIBUTES) {
+        for (Holder<Attribute> attribute : managed) {
             AttributeInstance instance = player.getAttribute(attribute);
             if (instance == null) {
                 continue;
@@ -87,9 +93,9 @@ public final class WorldAwakenedAscensionRewardEffects {
                         WorldAwakenedDiagnosticCodes.ASCENSION_RECONCILE_COMPONENT_PARAM_INVALID, error.get());
                 continue;
             }
-            var attribute = managedAttributeForComponent(component.type());
+            var attribute = attributeFor(component);
             if (attribute.isPresent()) {
-                applyFlatModifier(player, attribute.get(), component, reward.id(), index);
+                applyModifier(player, attribute.get(), component, reward.id(), index);
                 continue;
             }
             var key = stableOwnedKey(reward.id(), index);
@@ -110,6 +116,11 @@ public final class WorldAwakenedAscensionRewardEffects {
         return state == null ? 0 : state.bonus(type);
     }
 
+    public static List<Bonus> passiveBonuses(ServerPlayer player) {
+        var state = passives(player);
+        return state == null ? List.of() : state.displayBonuses();
+    }
+
     static AscensionPassiveState passives(ServerPlayer player) {
         if (player == null) return null;
         var state = player.getExistingDataOrNull(WorldAwakenedOwnedCarrierAttachments.PASSIVE_STATS);
@@ -117,7 +128,7 @@ public final class WorldAwakenedAscensionRewardEffects {
                 && WorldAwakenedFeatureGates.ascensionEnabled() ? state : null;
     }
 
-    private static void applyFlatModifier(
+    private static void applyModifier(
             ServerPlayer player,
             Holder<Attribute> attribute,
             AscensionComponentDefinition component,
@@ -137,7 +148,12 @@ public final class WorldAwakenedAscensionRewardEffects {
         double amount = component.parameters().get("amount").getAsDouble();
         Identifier modifierId = stableOwnedKey(rewardId, index);
         instance.removeModifier(modifierId);
-        instance.addPermanentModifier(new AttributeModifier(modifierId, amount, AttributeModifier.Operation.ADD_VALUE));
+        if (component.type().equals(AscensionAttribute.TYPE)) {
+            var spec = AscensionAttribute.read(component.parameters());
+            // Claims survive saves. Rebuild transient modifiers and their display metadata together.
+            player.getData(WorldAwakenedOwnedCarrierAttachments.PASSIVE_STATS).attributes.put(modifierId,spec);
+            instance.addTransientModifier(new AttributeModifier(modifierId,amount,spec.operation()));
+        } else instance.addPermanentModifier(new AttributeModifier(modifierId,amount,AttributeModifier.Operation.ADD_VALUE));
     }
 
     private static Identifier stableOwnedKey(Identifier rewardId, int index) {
@@ -146,8 +162,41 @@ public final class WorldAwakenedAscensionRewardEffects {
                 "ascension/" + rewardId.getNamespace() + "/" + rewardId.getPath() + "/" + index);
     }
 
-    public static Set<Holder<Attribute>> managedAttributes() {
-        return MANAGED_ATTRIBUTES;
+    public static Optional<Holder<Attribute>> attributeFor(AscensionComponentDefinition component) {
+        if (!component.type().equals(AscensionAttribute.TYPE)) return managedAttributeForComponent(component.type());
+        return AscensionAttribute.validate(component.parameters()).isPresent() ? Optional.empty()
+                : Optional.of(AscensionAttribute.read(component.parameters()).attribute());
+    }
+
+    public static Set<Holder<Attribute>> managedAttributes(ServerPlayer player) {
+        var state = player.getExistingDataOrNull(WorldAwakenedOwnedCarrierAttachments.PASSIVE_STATS);
+        if (state==null || state.attributes.isEmpty()) return MANAGED_ATTRIBUTES;
+        var attributes = new LinkedHashSet<>(MANAGED_ATTRIBUTES);
+        state.attributes.values().forEach(spec -> attributes.add(spec.attribute()));
+        return attributes;
+    }
+
+    public static List<Bonus> attributeBonuses(ServerPlayer player) {
+        var state = passives(player);
+        var totals = new LinkedHashMap<AscensionAttribute,BigDecimal>();
+        for (var attribute : managedAttributes(player).stream()
+                .sorted(Comparator.comparing(a -> a.value().getDescriptionId())).toList()) {
+            var instance = player.getAttribute(attribute);
+            if (instance==null) continue;
+            for (var modifier : instance.getModifiers()) {
+                if (!isWorldAwakenedOwnedModifier(modifier.id())) continue;
+                var spec = state==null ? null : state.attributes.get(modifier.id());
+                if (spec==null) spec = new AscensionAttribute(attribute,modifier.operation(),
+                        attribute.equals(Attributes.KNOCKBACK_RESISTANCE) || attribute.equals(Attributes.WATER_MOVEMENT_EFFICIENCY),"");
+                totals.merge(spec,BigDecimal.valueOf(modifier.amount()),spec::combine);
+            }
+        }
+        var result = new ArrayList<Bonus>();
+        totals.forEach((spec,total) -> {
+            if (total.signum()!=0) result.add(new Bonus(
+                    spec.summary(total).text(),Component.empty()));
+        });
+        return result;
     }
 
     public static Optional<Holder<Attribute>> managedAttributeForComponent(Identifier componentType) {
@@ -183,7 +232,7 @@ public final class WorldAwakenedAscensionRewardEffects {
 
     /** Schema registration alone does not imply a supported projection. */
     public static boolean hasLiveRuntimeHandler(Identifier componentType) {
-        return componentType != null && (managedAttributeForComponent(componentType).isPresent()
+        return componentType != null && (AscensionAttribute.TYPE.equals(componentType) || managedAttributeForComponent(componentType).isPresent()
                 || ownedCarrierForComponent(componentType).isPresent());
     }
 

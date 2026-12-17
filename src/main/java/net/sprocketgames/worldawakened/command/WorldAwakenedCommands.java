@@ -5730,7 +5730,7 @@ public final class WorldAwakenedCommands {
 
     private static List<OwnedModifierView> collectOwnedModifierViews(ServerPlayer target) {
         List<OwnedModifierView> views = new ArrayList<>();
-        for (Holder<Attribute> attribute : WorldAwakenedAscensionRewardEffects.managedAttributes()) {
+        for (Holder<Attribute> attribute : WorldAwakenedAscensionRewardEffects.managedAttributes(target)) {
             AttributeInstance instance = target.getAttribute(attribute);
             if (instance == null) {
                 continue;
@@ -5751,7 +5751,7 @@ public final class WorldAwakenedCommands {
 
     private static List<ForeignModifierView> collectForeignModifierViews(ServerPlayer target) {
         List<ForeignModifierView> views = new ArrayList<>();
-        for (Holder<Attribute> attribute : WorldAwakenedAscensionRewardEffects.managedAttributes()) {
+        for (Holder<Attribute> attribute : WorldAwakenedAscensionRewardEffects.managedAttributes(target)) {
             AttributeInstance instance = target.getAttribute(attribute);
             if (instance == null) {
                 continue;
@@ -5798,7 +5798,7 @@ public final class WorldAwakenedCommands {
                     continue;
                 }
                 Identifier componentType = component.type();
-                Optional<Holder<Attribute>> attribute = WorldAwakenedAscensionRewardEffects.managedAttributeForComponent(componentType);
+                Optional<Holder<Attribute>> attribute = WorldAwakenedAscensionRewardEffects.attributeFor(component);
                 if (attribute.isPresent()) {
                     if (!component.parameters().has("amount")
                             || !component.parameters().get("amount").isJsonPrimitive()

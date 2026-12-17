@@ -377,17 +377,24 @@ public final class WorldAwakenedProfileOverrideService {
         return List.copyOf(errors);
     }
 
+    public static final int MAX_NATIVE_REWARD_EFFECTS = 12;
+
     private static void validateNativeAscensionChoice(
             net.sprocketgames.worldawakened.data.definition.AscensionRewardDefinition reward,
             List<String> errors) {
         if (!reward.id().getNamespace().equals("worldawakened")
                 || !reward.id().getPath().startsWith("world/ascension_reward_")) return;
-        if (reward.components().isEmpty() || reward.components().size() > 3) {
-            errors.add("Native Ascension choice " + reward.id() + " must contain between one and three supported effects.");
+        if (reward.components().isEmpty() || reward.components().size() > MAX_NATIVE_REWARD_EFFECTS) {
+            errors.add("Native Ascension choice " + reward.id() + " must contain between one and " + MAX_NATIVE_REWARD_EFFECTS + " supported effects.");
             return;
         }
         Set<net.minecraft.resources.Identifier> seen = new java.util.LinkedHashSet<>();
         for (var component : reward.components()) {
+            if (net.sprocketgames.worldawakened.ascension.AscensionAttribute.TYPE.equals(component.type())) {
+                net.sprocketgames.worldawakened.ascension.AscensionAttribute.validate(component.parameters())
+                        .ifPresent(error -> errors.add("Native Ascension choice " + reward.id() + " " + error));
+                continue;
+            }
             if (!seen.add(component.type())) {
                 errors.add("Native Ascension choice " + reward.id() + " repeats effect " + component.type() + ".");
                 continue;

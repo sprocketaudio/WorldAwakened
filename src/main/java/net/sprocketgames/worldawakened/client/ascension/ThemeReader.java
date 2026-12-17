@@ -19,13 +19,13 @@ import net.sprocketgames.worldawakened.client.ascension.AscensionTheme.*;
 final class ThemeReader {
     private static final Set<String> SLOTS = Set.of("background", "overlay", "vignette", "card", "trim",
             "border", "frame", "halo", "fallback", "heading", "divider", "marker", "button", "spark", "focus",
-            "journal_icon", "journal_unread", "journal_pending", "journal_panel", "journal_banner");
+            "journal_button_glow", "journal_icon", "journal_unread", "journal_pending", "journal_panel", "journal_banner");
     private static final Set<String> STAGES = Set.of("background", "heading", "reveal", "controls", "hover",
             "select", "depart", "ascend", "completion", "exit");
     private static final Set<String> STATES = Set.of("normal", "hovered", "selected", "disabled", "confirmed", "pressed");
     private static final Set<String> CUES = Set.of("open", "reveal", "hover", "select", "change", "confirm", "success");
     private static final Set<String> LABELS = Set.of("available", "queued", "heading", "confirm", "later",
-            "complete", "waiting", "details", "back", "replay", "recap", "bestiary");
+            "complete", "waiting", "details", "back", "replay", "recap", "bestiary", "prev", "next", "skip", "continue", "position", "range");
     private final Predicate<Identifier> exists;
     private final Predicate<Identifier> sound;
 
@@ -35,7 +35,7 @@ final class ThemeReader {
     }
 
     AscensionTheme read(String id, JsonObject root) {
-        keys(root, Set.of("parent","textures","colors","layout","text","ambient","states","rarities","animations","sounds","labels"));
+        keys(root, Set.of("parent","textures","colors","layout","text","ambient","states","rarities","animations","sounds","labels","reader"));
         JsonObject l = object(root, "layout");
         keys(l,Set.of("width","height","gap","padding","columns","footer_gap","icon","frame","icon_offset","ornament","button_height"));
         Layout layout = new Layout(integer(l,"width",148,112,260), integer(l,"height",200,160,340),
@@ -55,14 +55,21 @@ final class ThemeReader {
                 number(a,"vignette",0.85f,0,1), number(a,"overlay",0.3f,0,1), integer(a,"particles",0,0,64),
                 number(a,"drift",0,0,32), number(a,"pulse",0,0,1), number(a,"bob",0,0,3),
                 number(a,"highlight",0,0,1), integer(a,"burst",0,0,64), integer(a,"period",5200,1200,30000));
+        JsonObject r = object(root,"reader");
+        keys(r,Set.of("width","scale","fade","hold","period","intensity"));
+        Reader reader = new Reader(integer(r,"width",360,160,800), number(r,"scale",1.2f,1,1.6f),
+                integer(r,"fade",400,0,3000), integer(r,"hold",1800,0,15000),
+                integer(r,"period",3400,1600,30000), number(r,"intensity",.8f,0,1));
         JsonObject c = object(root, "colors");
         Map<String,Integer> colors = new HashMap<>();
         Map.ofEntries(Map.entry("journal_unread",0xffce45), Map.entry("journal_pending",0xd197ff),
+                Map.entry("narrative",0xeee6d5), Map.entry("flavour",0xc3bada),
                 Map.entry("background",0x070912), Map.entry("heading",0xffda8a), Map.entry("title",0xfff2cd),
                 Map.entry("name",0xfff0cd), Map.entry("description",0xe0d7c5), Map.entry("positive",0x98edbc),
                 Map.entry("negative",0xff9988), Map.entry("neutral",0xe6e5fc), Map.entry("accent",0xe6b969),
                 Map.entry("button",0xffedc1), Map.entry("focus",0xffeb9c), Map.entry("particle",0xffd68d))
                 .forEach((key, value) -> colors.put(key, color(c,key,value)));
+        colors.put("journal_bonus",color(c,"journal_bonus",colors.get("description")));
         keys(c,colors.keySet());
         Map<String,Motion> animations = new HashMap<>();
         JsonObject animationsJson = object(root,"animations");
@@ -95,7 +102,7 @@ final class ThemeReader {
         keys(states,STATES);
         return new AscensionTheme(id, textures(object(root,"textures")), Map.copyOf(colors), layout,
                 text,ambient,treatments(states,false),treatments(object(root,"rarities"),true),
-                Map.copyOf(animations),Map.copyOf(sounds),Map.copyOf(labels));
+                Map.copyOf(animations),Map.copyOf(sounds),Map.copyOf(labels),reader);
     }
 
     private Map<String,Treatment> treatments(JsonObject source, boolean rarity) {

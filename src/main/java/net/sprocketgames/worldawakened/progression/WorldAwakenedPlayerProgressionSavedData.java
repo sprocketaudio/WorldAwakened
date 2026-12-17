@@ -11,9 +11,11 @@ import java.util.UUID;
 import java.util.WeakHashMap;
 
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.Identifier;
+import net.sprocketgames.worldawakened.ascension.ClaimSnapshot;
 import net.sprocketgames.worldawakened.data.WorldAwakenedNbt;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
@@ -138,6 +140,10 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
         public final net.sprocketgames.worldawakened.narrative.NarrativeInbox narratives =
                 new net.sprocketgames.worldawakened.narrative.NarrativeInbox(this::markDirty);
         final Set<Identifier> discoveries=new LinkedHashSet<>(),readDiscoveries=new LinkedHashSet<>(),journalFlags=new LinkedHashSet<>();
+        private final Set<String> viewedOffers = new LinkedHashSet<>();
+        public Set<String> viewedOffers() { return viewedOffers; }
+        private final Map<String,ClaimSnapshot> claimHistory = new LinkedHashMap<>();
+        public Map<String,ClaimSnapshot> claimHistory() { return claimHistory; }
         final JournalReads journal = new JournalReads();
         private final Set<Identifier> unlockedStages = new LinkedHashSet<>();
         private final Map<Identifier, Long> unlockTimestamps = new LinkedHashMap<>();
@@ -181,6 +187,14 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
             readDiscoveries.retainAll(discoveries);
             journalFlags.addAll(WorldAwakenedProgressionNbt.readIdentifierSet(tag,"journal_flags"));
             journal.load(tag);
+            claimHistory.clear();
+            var history = tag.getCompoundOrEmpty("claim_history");
+            for (String instance : history.keySet()) {
+                ClaimSnapshot.CODEC.parse(NbtOps.INSTANCE,history.get(instance))
+                        .resultOrPartial(error -> com.mojang.logging.LogUtils.getLogger().warn(
+                                "Cannot load Ascension display {}. Using current definitions. {}",instance,error))
+                        .ifPresent(value -> claimHistory.put(instance,value));
+            }
             narratives.load(tag);
             unlockedStages.clear();
             unlockTimestamps.clear();
@@ -236,6 +250,10 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
                 WorldAwakenedAscensionOfferRuntime.fromTag(entry)
                         .ifPresent(runtime -> pendingAscensionOfferInstances.put(runtime.instanceId(), runtime));
             }
+
+            viewedOffers.clear();
+            viewedOffers.addAll(WorldAwakenedProgressionNbt.readStringSet(tag,"viewed_offers"));
+            viewedOffers.retainAll(pendingAscensionOfferInstances.keySet());
 
             ListTag resolvedRuntime = tag.getListOrEmpty(KEY_RESOLVED_ASCENSION_OFFER_INSTANCES);
             for (Tag raw : resolvedRuntime) {
@@ -420,6 +438,16 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
             WorldAwakenedProgressionNbt.writeIdentifierSet(tag,"read_mutators",readDiscoveries);
             WorldAwakenedProgressionNbt.writeIdentifierSet(tag,"journal_flags",journalFlags);
             journal.save(tag);
+            WorldAwakenedProgressionNbt.writeStringSet(tag,"viewed_offers",viewedOffers);
+            var history = new CompoundTag();
+            claimHistory.forEach((instance,claim) -> {
+                if (resolvedAscensionOfferInstances.containsKey(instance))
+                    ClaimSnapshot.CODEC.encodeStart(NbtOps.INSTANCE,claim)
+                            .resultOrPartial(error -> com.mojang.logging.LogUtils.getLogger().warn(
+                                    "Cannot save Ascension display {}. Using current definitions. {}",instance,error))
+                            .ifPresent(value -> history.put(instance,value));
+            });
+            tag.put("claim_history",history);
             narratives.save(tag);
             rebuildAscensionSummarySets();
             WorldAwakenedProgressionNbt.writeIdentifierSet(tag, KEY_UNLOCKED_STAGES, unlockedStages);

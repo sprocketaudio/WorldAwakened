@@ -106,7 +106,7 @@ Advanced mode still allows full condition editing when you intentionally need br
 
 ## Are All Ascension Reward Components Live Runtime Effects?
 
-All 29 built-in player effects have gameplay handlers. The simple choice form covers amounts and toggles. Use a datapack for a specific damage type or an on-hit effect. Check [the examples](DATAPACK_COOKBOOK.md#testing-player-and-mob-effects) for the required fields.
+All 30 built-in player effects have gameplay handlers. The choice form covers amounts, toggles and registered attribute modifiers. Use a datapack for a specific damage type or an on-hit effect. Check [the examples](DATAPACK_COOKBOOK.md#testing-player-and-mob-effects) for the required fields.
 
 A reward acts only when its trigger occurs. For example, Extra Revival Buffer gives more health when a totem saves you. It cannot revive you on its own. Loot Quality raises the chance of a World Awakened bonus item, so a guaranteed item stays guaranteed.
 

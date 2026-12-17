@@ -58,6 +58,8 @@ class AscensionScreenAuthorityTest {
         state.pendingAscensionOfferInstances().put(INSTANCE, frozen);
         var first = service.activeOfferView(level, player).orElseThrow().payload();
         var reopened = service.activeOfferView(level, player).orElseThrow().payload();
+        assertFalse(first.reopened());
+        assertTrue(reopened.reopened());
         assertEquals(first.choices(), reopened.choices());
         assertNotEquals(first.revision(), reopened.revision());
         assertEquals("demo:eclipse", first.theme());
@@ -111,6 +113,16 @@ class AscensionScreenAuthorityTest {
             assertEquals(before + 2.375, health.getValue());
             assertEquals(ChooseStatus.REJECTED, service.chooseFromScreen(first, INSTANCE, OTHER, screen.revision()).status());
             assertEquals(before + 2.375, health.getValue());
+            var inspected = service.inspectClaim(first,INSTANCE).orElseThrow();
+            assertEquals("Wind",inspected.choice().name());
+            assertEquals(screen.choices().getFirst(),inspected.choice());
+            assertTrue(service.inspectClaim(second,INSTANCE).isEmpty());
+            assertTrue(service.inspectClaim(first,"unrelated").isEmpty());
+            assertEquals(0L,inspected.display("").revision());
+            assertTrue(inspected.display("").instanceId().isEmpty());
+            assertTrue(state.viewedOffers().isEmpty());
+            state.claimHistory().clear();
+            assertEquals(inspected,service.inspectClaim(first,INSTANCE).orElseThrow());
             assertEquals(Set.of(FROZEN), state.chosenAscensionRewards());
             assertTrue(state.forfeitedAscensionRewards().contains(OTHER));
             assertTrue(state.pendingAscensionOfferInstances().isEmpty());

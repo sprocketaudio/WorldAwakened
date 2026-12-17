@@ -20,6 +20,17 @@ class AscensionInteractionTest {
             new Choice("two","Two","","","","",-1,List.of())));
 
     @Test
+    void inspectionHasNoSelectableChoiceOrRequestEvenIfActivated() {
+        var display = new WorldAwakenedOpenAscensionOfferPayload("",offer.titleText(),offer.descriptionText(),
+                offer.theme(),offer.globalTheme(),List.of(offer.choices().getFirst()),0);
+        var review = new AscensionSession(display,false);
+        review.select(0);
+        assertEquals(-1,review.selected());
+        assertNull(review.confirm());
+        assertFalse(review.waiting());
+    }
+
+    @Test
     void previewsNeverGenerateRequestsEvenAfterSelection() {
         var preview = new AscensionSession(offer,true);
         assertNull(preview.confirm());

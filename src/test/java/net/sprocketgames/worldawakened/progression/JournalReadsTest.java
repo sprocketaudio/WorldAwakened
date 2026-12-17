@@ -66,4 +66,54 @@ class JournalReadsTest {
         reads.unlocked("team",A,CLEAN);
         assertEquals(visible,reads.unread("team",visible,CLEAN));
     }
+
+    @Test void latestEligibleUnlockWinsWithoutChangingCumulativeStages() {
+        var codec = net.sprocketgames.worldawakened.data.definition.StageDefinition.CODEC;
+        var ops = com.mojang.serialization.JsonOps.INSTANCE;
+        var first = codec.parse(ops,com.google.gson.JsonParser.parseString("""
+                {"id":"test:a","display_name":"Start","sort_index":90}
+                """)).getOrThrow();
+        var second = codec.parse(ops,com.google.gson.JsonParser.parseString("""
+                {"id":"test:b","display_name":"Next"}
+                """)).getOrThrow();
+        var optional = codec.parse(ops,com.google.gson.JsonParser.parseString("""
+                {"id":"test:optional","display_name":"Challenge","journal_current":false}
+                """)).getOrThrow();
+        var active = java.util.List.of(optional,first,second);
+        assertTrue(first.journalCurrent());
+        assertTrue(PlayerJourney.visible(optional));
+        assertEquals(second,PlayerJourney.latest(active,Map.of(A,10L,B,20L,optional.id(),30L)));
+        assertEquals(first,PlayerJourney.latest(active,Map.of(A,10L,B,10L)));
+        assertNull(PlayerJourney.latest(java.util.List.of(optional),Map.of()));
+        assertEquals(3,active.size());
+    }
+
+    @Test void claimHistoryAndDeferredIntroSurviveSaveAndOldRecordsStillLoad() {
+        var data = new WorldAwakenedPlayerProgressionSavedData();
+        var owner = UUID.randomUUID();
+        var state = data.getOrCreate(owner);
+        var offer = net.sprocketgames.worldawakened.ascension.WorldAwakenedAscensionOfferRuntime.pending(
+                "wao_abcdefgh",A,"test",1L,java.util.List.of(B),java.util.List.of());
+        state.resolvedAscensionOfferInstances().put(offer.instanceId(),offer.resolve(B,2L));
+        state.chosenAscensionRewards().add(B);
+        var old = WorldAwakenedPlayerProgressionSavedData.fromTag(data.toTag()).getOrCreate(owner);
+        assertTrue(old.claimHistory().isEmpty());
+        assertTrue(old.chosenAscensionRewards().contains(B));
+
+        var deferred = offer.withInstanceId("wao_12345678");
+        state.pendingAscensionOfferInstances().put(deferred.instanceId(),deferred);
+        state.viewedOffers().add(deferred.instanceId());
+        var text = net.minecraft.network.chat.Component.literal("Old signal").withStyle(net.minecraft.ChatFormatting.ITALIC);
+        var choice = new net.sprocketgames.worldawakened.network.WorldAwakenedOpenAscensionOfferPayload.Choice(
+                B.toString(),text,text,"item:minecraft:book","rare",text,123,
+                java.util.List.of(new net.sprocketgames.worldawakened.network.WorldAwakenedOpenAscensionOfferPayload.Effect(
+                        "worldawakened.ascension.effect.xp_gain_bonus","+10%",1)),text);
+        var claim = new net.sprocketgames.worldawakened.ascension.ClaimSnapshot(text,text,"test:theme",choice);
+        state.claimHistory().put(offer.instanceId(),claim);
+        var restored = WorldAwakenedPlayerProgressionSavedData.fromTag(data.toTag()).getOrCreate(owner);
+        assertEquals(claim,restored.claimHistory().get(offer.instanceId()));
+        assertTrue(restored.viewedOffers().contains(deferred.instanceId()));
+        assertTrue(restored.chosenAscensionRewards().contains(B));
+    }
+
 }
