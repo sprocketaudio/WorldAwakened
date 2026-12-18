@@ -18,17 +18,29 @@ final class JournalButtonGlow {
     private JournalButtonGlow() {}
 
     static AscensionTheme.Sprite forTheme(AscensionTheme theme) {
-        var custom = theme.textures().get("journal_button_glow");
-        var button = theme.textures().get("button");
-        return custom != null ? custom : button == null ? null : masks.get(button);
+        return forButton(theme,theme.textures().get("button"));
+    }
+
+    static AscensionTheme.Sprite forButton(AscensionTheme theme, AscensionTheme.Sprite button) {
+        if (java.util.Objects.equals(button,theme.textures().get("button"))) {
+            var custom = theme.textures().get("journal_button_glow");
+            if (custom != null) return custom;
+        }
+        return button == null ? null : masks.get(button);
     }
 
     static void reload(Iterable<AscensionTheme> themes, ResourceManager resources, TextureManager textures) {
         masks.values().forEach(mask -> textures.release(mask.id()));
         var next = new HashMap<AscensionTheme.Sprite, AscensionTheme.Sprite>();
+        var buttons = new java.util.LinkedHashSet<AscensionTheme.Sprite>();
         for (var theme : themes) {
-            var button = theme.textures().get("button");
-            if (button == null || next.containsKey(button) || theme.textures().containsKey("journal_button_glow")) continue;
+            if (!theme.textures().containsKey("journal_button_glow")) buttons.add(theme.textures().get("button"));
+            for (String state : java.util.List.of("normal","hovered","pressed")) {
+                buttons.add(theme.state(state).textures().get("button"));
+            }
+        }
+        for (var button : buttons) {
+            if (button == null || next.containsKey(button)) continue;
             // Bound work for unusually large textures. Packs can supply a dedicated glow.
             if ((long) button.width() * button.height() > 262_144) continue;
             try (var input = resources.open(button.id()); var source = NativeImage.read(input)) {

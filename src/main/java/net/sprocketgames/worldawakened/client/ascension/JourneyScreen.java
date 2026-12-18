@@ -145,8 +145,8 @@ public final class JourneyScreen extends Screen {
         phases.heading("current");
         if (payload.current().isEmpty()) phases.empty();
         else {
-            phases.add(payload.current().getFirst(),"title",null,-1,Integer.MAX_VALUE);
-            if (payload.current().size()>1) phases.add(payload.current().get(1),"description",null,-1,4);
+            phases.add(payload.current().getFirst(),"title",null,-1);
+            if (payload.current().size()>1) phases.add(payload.current().get(1),"description",null,-1);
         }
         phases.height += 8;
         phases.heading("claimed");
@@ -154,12 +154,12 @@ public final class JourneyScreen extends Screen {
         for (int i=0;i<payload.claimed().size();i++) {
             var claim = payload.claimed().get(i);
             phases.add(claim.name().copy().withStyle(style -> style.withUnderlined(true)),
-                    "title",Component.translatable(KEY+"inspect",claim.name()),i,Integer.MAX_VALUE);
+                    "title",Component.translatable(KEY+"inspect",claim.name()),i);
         }
         bonuses.heading("bonuses");
         if (payload.bonuses().isEmpty()) bonuses.empty();
         for (var bonus : payload.bonuses()) {
-            bonuses.add(bonus.text(),"journal_bonus",bonus.hint(),-1,Integer.MAX_VALUE);
+            bonuses.add(bonus.text(),"journal_bonus",bonus.hint(),-1);
         }
         phases.scroll(0);
         bonuses.scroll(0);
@@ -186,14 +186,12 @@ public final class JourneyScreen extends Screen {
             height += 4;
         }
 
-        void empty() { add(Component.translatable(KEY+"none"),"description",null,-1,1); }
+        void empty() { add(Component.translatable(KEY+"none"),"description",null,-1); }
 
-        void add(Component text,String color,Component hint,int claim,int limit) {
+        void add(Component text,String color,Component hint,int claim) {
             if (text.getString().isBlank()) return;
-            var lines = font.split(text,w);
-            if (lines.size()>limit) hint = text;
-            for (int i=0;i<Math.min(lines.size(),limit);i++) {
-                rows.add(new Row(lines.get(i),height,theme.color(color),false,hint,claim));
+            for (var line : font.split(text,w)) {
+                rows.add(new Row(line,height,theme.color(color),false,hint,claim));
                 height += 11;
             }
             height += 4;
@@ -349,7 +347,7 @@ public final class JourneyScreen extends Screen {
             var sprite = theme.state(focus || hover ? "hovered" : active ? "normal" : "disabled").textures()
                     .getOrDefault("button",theme.textures().get("button"));
             c.panel(sprite,x,y,w,h,0xffffff,active ? 1 : .55f);
-            var edge = JournalButtonGlow.forTheme(theme);
+            var edge = JournalButtonGlow.forButton(theme,sprite);
             if (pendingGlow) {
                 var reader = theme.reader();
                 boolean motion = WorldAwakenedClientConfig.JOURNAL_PULSE.get()

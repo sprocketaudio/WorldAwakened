@@ -149,8 +149,9 @@ final class AscensionPresentation {
         begin(c,controlsMotion,animation.full ? 1-t : 0,layout.footer()+layout.buttonHeight()/2);
         if (alpha > .01f && !detail) {
             c.line(status,layout.center(),layout.footer() - (layout.height()<300 ? 13 : 17),alpha);
-            float ready = enabled.value(now,session.selected()>=0 && !session.locked(),theme.motion("hover"),!animation.full);
-            button(c,CONFIRM,focus,pressed,ready,alpha);
+            boolean confirmEnabled = session.selected()>=0 && !session.locked();
+            float ready = enabled.value(now,confirmEnabled,theme.motion("hover"),!animation.full);
+            button(c,CONFIRM,confirmEnabled ? focus : NONE,confirmEnabled ? pressed : NONE,ready,alpha);
             button(c,LATER,focus,pressed,1,alpha);
             button(c,DETAILS,focus,pressed,session.locked()?0:1,alpha);
         }
@@ -172,7 +173,11 @@ final class AscensionPresentation {
                 mix(0,0xffffff,disabled.light()),alpha);
         if (ready > 0) c.panel(state.textures().getOrDefault("button",base),b.x(),b.y(),b.w(),b.h(),
                 mix(0,0xffffff,state.light()),ready*alpha);
-        if (over) c.outline(b.x()-1,b.y()-1,b.w()+2,b.h()+2,color(theme.color("focus"),alpha));
+        if (over) {
+            var artwork = state.textures().getOrDefault("button",base);
+            JournalButtonGlow.draw(c,JournalButtonGlow.forButton(theme,artwork),b.x(),b.y(),b.w(),b.h(),
+                    theme.color("focus"),alpha);
+        }
         Line label = controls.get(id);
         int rgb = mix(disabled.buttonText() < 0 ? 0xa5a5a5 : disabled.buttonText(),
                 state.buttonText() < 0 ? label.color() : state.buttonText(),ready);

@@ -301,7 +301,7 @@ Global Settings covers intensity, bundled gameplay, mutation enablement/frequenc
 
 ## Checking your progress
 
-Press **J** or type `/wa journal`. You can rebind **Open progression journal** in Controls. The left column shows your latest eligible phase and claimed rewards. Hover over a four-line phase preview to read a longer description. Check **The Story So Far** for campaign history when the pack provides it. Scroll over either column independently, or choose a column with Left or Right and use Page Up or Page Down.
+Press **J** or type `/wa journal`. You can rebind **Open progression journal** in Controls. The left column shows your latest eligible phase and claimed rewards. Scroll the left column to read the full phase description. Check **The Story So Far** for campaign history when the pack provides it. Scroll over either column independently, or choose a column with Left or Right and use Page Up or Page Down.
 
 Watch for a small book beside the hotbar. Its **gold !** points to new entries. Opening the journal acknowledges your phase updates together. Your teammates keep their own markers. A **purple diamond** means one or more rewards are waiting. Both symbols can appear together. Rejoining restores outstanding reminders. Existing progress starts quietly when you upgrade or first join a team.
 

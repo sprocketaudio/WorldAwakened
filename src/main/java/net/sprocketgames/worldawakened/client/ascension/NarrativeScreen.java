@@ -203,7 +203,10 @@ public final class NarrativeScreen extends Screen {
                 var canvas=new AscensionCanvas(g,theme,font,minecraft.options.highContrast().get(),getX()+getWidth()/2);
                 float opacity=!active?.35f:ready()?1:.72f;
                 canvas.panel(theme.textures().get("button"),getX(),getY(),getWidth(),getHeight(),0xffffff,opacity);
-                if (isHoveredOrFocused()) canvas.outline(getX()-1,getY()-1,getWidth()+2,getHeight()+2,color(theme.color("heading"),1));
+                if (active && isHoveredOrFocused()) {
+                    JournalButtonGlow.draw(canvas,JournalButtonGlow.forTheme(theme),getX(),getY(),getWidth(),getHeight(),
+                            theme.color(isFocused() ? "focus" : "heading"),opacity*(isFocused() ? .9f : .55f));
+                }
                 canvas.line(AscensionCanvas.line(font,theme,getMessage().getString(),getWidth()-14,theme.color("title"),1),getX()+getWidth()/2,getY()+7,1);
             }
         });
