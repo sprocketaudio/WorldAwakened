@@ -6797,9 +6797,9 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 update(obj,key,v);
             });
         }
-        void number(int y,String label,JsonObject obj,String key,int fallback) {
+        EditBox number(int y,String label,JsonObject obj,String key,int fallback) {
             String id=tab+"/"+page+"/"+line+"/"+key;
-            input(y,label,numbers.getOrDefault(id,read(obj,key,String.valueOf(fallback))),v->{
+            return input(y,label,numbers.getOrDefault(id,read(obj,key,String.valueOf(fallback))),v->{
                 numbers.put(id,v);
                 try {obj.addProperty(key,Integer.parseInt(v));} catch (NumberFormatException ex) {obj.addProperty(key,v);}
             });
@@ -6817,9 +6817,9 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         }
         @Override protected void init() {
             x=(width-Math.min(520,width-20))/2;w=width-2*x;labels.clear();
-            String[] tabs={"Sequence","Page","Text","Delivery"};
-            for (int i=0;i<4;i++) {
-                int n=i;button(x+i*w/4,36,w/4-2,tabs[i],b->{tab=n;rebuildWidgets();},null).active=i!=tab;
+            String[] tabs={"Sequence","Page","Text","Delivery","Artwork"};
+            for (int i=0;i<tabs.length;i++) {
+                int n=i;button(x+i*w/tabs.length,36,w/tabs.length-2,tabs[i],b->{tab=n;rebuildWidgets();},null).active=i!=tab;
             }
             var p=current();
             if (tab==0) {
@@ -6838,7 +6838,6 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 button(x+w/2+41,61,w/2-42,"Remove",b->{pages().remove(page);page=Math.max(0,page-1);line=0;rebuildWidgets();},null).active=pages().size()>1;
                 field(85,"Title",p,"title");field(106,"Subtitle",p,"subtitle");field(127,"Speaker",p,"speaker");
                 number(148,"Fade ms",p,"fade_ms",450);number(169,"Auto next ms",p,"advance_ms",0);
-                toggle(190,0,"Panel",p,"panel",true);toggle(190,1,"Particles",p,"particles",true);
             } else if (tab==2) {
                 var lines=p.has("lines") ? p.getAsJsonArray("lines") : new JsonArray();
                 button(x,61,35,"<",b->{line--;rebuildWidgets();},null).active=line>0;
@@ -6854,13 +6853,26 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     number(130,"Delay ms",part,"delay_ms",200);number(151,"Speed ms",part,"speed_ms",36);
                     toggle(173,0,"Emphasis",part,"emphasis",false);
                 }
-            } else {
+            } else if (tab==3) {
                 cycle(61,"Opening",draft,"presentation","automatic","manual");
                 cycle(84,"Audience",draft,"audience","player","progression_group","server");
                 number(107,"Delay ms",draft,"delay_ms",1000);number(128,"Priority",draft,"priority",0);
                 field(149,"On stage",draft,"on_stage");
                 input(170,"Advancement",advancement,v->advancement=v);
                 toggle(191,0,"Enabled",draft,"enabled",true);
+                boolean allowed = draft.has("allow_while_ascension_pending")
+                        && draft.get("allow_while_ascension_pending").getAsBoolean();
+                button(x+w/2,191,w/2-2,"With pending choices: " + (allowed ? "On" : "Off"),b->{
+                    draft.addProperty("allow_while_ascension_pending",!allowed);
+                    rebuildWidgets();
+                },"Lets automatic playback start while choices are waiting, once the player is safe and all screens are closed.")
+                        .active = "automatic".equals(read(draft,"presentation","automatic"));
+            } else {
+                input(62,"Image PNG",read(p,"image",""),v->update(p,"image",v));
+                number(84,"Max image size",p,"image_size",40).setTooltip(Tooltip.create(
+                        Component.literal("Longest edge in GUI pixels, 16 to 512. Large images fit the available space.")));
+                toggle(110,0,"Panel",p,"panel",true);
+                toggle(110,1,"Particles",p,"particles",true);
             }
             button(x,height-25,w/3-2,"Preview",b->apply(false),null);
             button(x+w/3,height-25,w/3-2,"Apply",b->apply(true),null).active=model.editable();

@@ -34,7 +34,7 @@ See the [two-page lantern story](../example_datapacks/journal/data/fieldguide/na
 ```
 
 * Definitions use `schema_version` 1 and `enabled` true by default. IDs match the resource path. Each narrative has up to 16 pages, 64 lines per page and 48,000 characters of encoded JSON.
-* The optional `theme` overrides the world default. Existing Ascension artwork, fonts, panel, colours, particles and buttons are reused. Missing themes fall back through the theme resolver. A page may set `image` to a square texture such as `fieldguide:textures/gui/bell.png`, `artwork`, `panel`, `particles` or `dim` (0 to 100, default 80).
+* The optional `theme` overrides the world default. Existing Ascension artwork, fonts, panel, colours, particles and buttons are reused. Missing themes fall back through the theme resolver. A page may set `image` to a resource-pack PNG such as `fieldguide:textures/gui/bell.png`. Use `image_size` to set the longest edge in GUI pixels, from 16 to 512. It defaults to 40. The reader preserves the image’s proportions and fits it above the navigation controls at smaller GUI sizes. A page may contain an image on its own. In the narrative editor, open **Artwork** to set the PNG and size. Other options include `artwork`, `panel`, `particles` or `dim` (0 to 100, default 80).
 * Times are milliseconds. Page `fade_ms` defaults to 450 (0 to 3,000). `advance_ms` waits after the reveal, up to 60,000. Zero, a scrollable page, skipped reveal, motion off or the final page waits for input. Up to 32 `pulses_ms` markers run from page start within 30 seconds, at least 250 ms apart.
 * Lines default to a fade after a 200 ms delay. Use `content` to add `reveal` (instant, fade or typewriter), `delay_ms` (0 to 10,000), `speed_ms` (5 to 200 per glyph, default 36) or `emphasis`. Page and line `sound` take a theme cue such as `open` or a namespaced sound event. Omit for silence. Client sound, particle and motion preferences apply. Motion off reveals everything immediately. Set `dismiss` on the story for custom button text.
 
@@ -50,7 +50,15 @@ Delivery uses `audience`. The default `player` means the actor. `progression_gro
 
 Server scripts can load `net.sprocketgames.worldawakened.narrative.Narratives`. Call `grant(player, id)`, `grantGroup(level, javaCollectionOfUUIDs, id)` or `received(player, id)` on the server thread with Minecraft Identifier values. Explicit recipients bypass audience expansion. A saved UUID inbox handles offline recipients. Default `repeat_policy` is `once_per_player`. `repeatable` accepts a new grant only after completion. Unfinished stories sort first, then descending `priority` (−10000 to 10000), then ascending ID. Up to 512 entries are listed at once.
 
-`presentation` defaults to `automatic`. The client waits for a free screen, stable footing and three quiet seconds plus `delay_ms` (default 1000, maximum 600000). Pending choices take priority. Combat, movement and unsafe conditions can delay or interrupt playback. Players remain vulnerable. An interrupted viewed story stays in Stories for manual reopening. `manual` uses only the journal and existing unread indicator. For private reveals, use a neutral archive name and require personal completion before mentioning the contents elsewhere.
+`presentation` defaults to `automatic`. The client waits for a free screen, stable footing and three quiet seconds plus `delay_ms` (default 1000, maximum 600000). Pending choices take priority by default. To let a particular automatic story play while choices are waiting, add this top-level setting to its narrative JSON.
+
+```json
+{
+  "allow_while_ascension_pending": true
+}
+```
+
+In the editor, open **Narratives → Delivery** and turn **With pending choices** on. The setting defaults to false. Even with it on, playback waits until the choice screen and other screens are closed and the player is safe. Deferred offers keep their original cards and reminders. Combat, movement and unsafe conditions can delay or interrupt playback. Players remain vulnerable. An interrupted viewed story stays in Stories for manual reopening. `manual` uses only the journal and existing unread indicator. For private reveals, use a neutral archive name and require personal completion before mentioning the contents elsewhere.
 
 ## The Story So Far
 

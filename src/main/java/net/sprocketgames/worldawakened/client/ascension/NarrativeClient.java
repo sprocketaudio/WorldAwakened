@@ -29,11 +29,9 @@ public final class NarrativeClient {
     static void tick(boolean clear) {
         if (next.isEmpty()) return;
         var mc=Minecraft.getInstance();
-        var p=mc.player;
         if (mc.level!=level) { level=mc.level; idle=0; }
         if (cooldown>0) cooldown--;
-        if (!clear || danger() || p.tickCount<60 || p.isUsingItem() || p.getDeltaMovement().horizontalDistanceSqr()>.002
-                || mc.options.keyAttack.isDown() || mc.options.keyUse.isDown()) {
+        if (!clear || !readyForAutomaticPlayback(mc)) {
             idle=0;
             return;
         }
@@ -41,6 +39,13 @@ public final class NarrativeClient {
             request(next,"auto",0);
             cooldown=200;
         }
+    }
+
+    private static boolean readyForAutomaticPlayback(Minecraft mc) {
+        var player = mc.player;
+        return mc.screen==null && mc.getOverlay()==null && !mc.options.hideGui && !danger()
+                && player.tickCount>=60 && !player.isUsingItem() && player.getDeltaMovement().horizontalDistanceSqr()<=.002
+                && !mc.options.keyAttack.isDown() && !mc.options.keyUse.isDown();
     }
 
     static void request(String id,String operation,long token) {
@@ -54,7 +59,8 @@ public final class NarrativeClient {
         boolean reading=packet.mode().equals("field") || packet.mode().equals("recap");
         boolean manual=reading || packet.mode().equals("manual") || packet.mode().equals("replay");
         if (manual ? !(mc.screen instanceof JourneyScreen) : mc.screen!=null) return;
-        if (automatic && (danger() || mc.options.hideGui || idle<60 || mc.getOverlay()!=null)) return;
+        // The player may have moved, attacked or opened a screen while the request was in flight.
+        if (automatic && (idle<60 || !readyForAutomaticPlayback(mc))) return;
         var story=NarrativeDefinition.parse(JsonParser.parseString(packet.json()).getAsJsonObject());
         if (automatic && !story.id().toString().equals(next)) return;
         var screen=new NarrativeScreen(mc.screen,story,packet.theme(),packet.mode(),reading?0:packet.token());

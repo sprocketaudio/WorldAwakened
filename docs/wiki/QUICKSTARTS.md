@@ -323,6 +323,10 @@ Close an offer and reopen it after a restart. The same cards should appear in th
 
 ## Testing journal pages
 
+To test a large ending image, open the narrative page’s **Artwork** tab. Enter a resource-pack PNG and set **Max image size** to 384. Preview at both a low and a high GUI scale to check the image, text and Done button.
+
+To test a story that can play while Ascensions are deferred, enable **With pending choices** on its Narrative Delivery tab. Leave two offers pending, close the choice screen and wait in a safe spot. The story should play and both offers should remain in the Journal. With the setting off, the story waits for the offers to be resolved.
+
 Install the [river example](../../example_datapacks/journal) in a test world and run `/reload`. Press J and choose The Story So Far. Choose Full story to read both chapters. Switch to Quick recap and back to check your place. Close the reader and preview `/wa narrative preview fieldguide:lantern` and check that your recap stays the same. Grant it with `/wa narrative grant @s fieldguide:lantern`, open Stories and finish both pages. Open J again to see the later recap.
 
 With Standard enabled, fight a creature carrying Bulwark. Look for the small exclamation mark inside Bestiary. Open the page and return to the list. Walking past a creature alone leaves it undiscovered.

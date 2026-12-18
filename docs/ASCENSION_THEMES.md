@@ -246,4 +246,4 @@ In `worldawakened-client.toml` under `[client]`, `journal_position` accepts `LEF
 
 ## Journal and story reader
 
-Optional `labels.recap` and `labels.bestiary` point to translation keys. Defaults are `worldawakened.journal.recap` and `worldawakened.journal.bestiary`. The reader reuses the theme font, background, border, divider, spark, colours, cues and button. See [timing and controls](NARRATIVES_AND_JOURNAL.md). Recaps and bestiary pages show text immediately. Long recaps and illustrated chapters use the theme font for page breaks and the theme buttons for navigation.
+Optional `labels.recap` and `labels.bestiary` point to translation keys. Defaults are `worldawakened.journal.recap` and `worldawakened.journal.bestiary`. The reader reuses the theme font, background, border, divider, spark, colours, cues and button. See [timing and controls](NARRATIVES_AND_JOURNAL.md). Recaps and bestiary pages show text immediately. Narrative artwork sizes are set per page in the narrative definition. Long recaps and illustrated chapters use the theme font for page breaks and the theme buttons for navigation.

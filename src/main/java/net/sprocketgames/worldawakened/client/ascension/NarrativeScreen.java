@@ -30,6 +30,32 @@ public final class NarrativeScreen extends Screen {
     private AscensionTheme theme;
     private AscensionAudio audio;
     private AscensionTheme.Sprite image;
+    private ImageSize imageSize;
+
+    record ImageSize(int width,int height) {
+        static ImageSize fit(int sourceWidth,int sourceHeight,int requested,int widthLimit,int heightLimit) {
+            double scale = Math.min((double)requested/Math.max(sourceWidth,sourceHeight),
+                    Math.min((double)widthLimit/sourceWidth,(double)heightLimit/sourceHeight));
+            return new ImageSize(Math.max(1,(int)(sourceWidth*scale)),Math.max(1,(int)(sourceHeight*scale)));
+        }
+    }
+
+    private AscensionTheme.Sprite loadImage(Identifier id) {
+        var resource = minecraft.getResourceManager().getResource(id);
+        if (resource.isPresent()) {
+            // The PNG header gives the aspect ratio without decoding the texture.
+            try (var stream = new java.io.DataInputStream(resource.get().open())) {
+                if (stream.readLong()==0x89504E470D0A1A0AL && stream.readInt()==13 && stream.readInt()==0x49484452) {
+                    int width = stream.readInt(), height = stream.readInt();
+                    if (width>0 && height>0) return new AscensionTheme.Sprite(id,width,height,0);
+                }
+            } catch (java.io.IOException ignored) {
+                // An unreadable resource uses the same fallback as a missing image.
+            }
+        }
+        AscensionThemes.warnMissing(id.toString());
+        return theme.textures().get("fallback");
+    }
     private NarrativeDefinition.Page page;
     private int index,scroll,maxScroll,content,w,h,left,top,generation,cue,fade;
     private long started,finish,exit;
@@ -76,13 +102,18 @@ public final class NarrativeScreen extends Screen {
         rows.clear();cues.clear();image=null;
         prose = recap() && (index > 0 || page.lines().size() > 1 ||
                 page.lines().stream().anyMatch(l -> font.width(l.text()) > 1200));
-        w=Math.min(width-28,prose ? 620 : 430);
+        w=Math.min(width-28,prose || !page.image().isEmpty() && page.imageSize()>40 ? 620 : 430);
         content=0;
         if (!page.image().isEmpty()) {
-            Identifier id=Identifier.parse(page.image());
-            image=minecraft.getResourceManager().getResource(id).isPresent()
-                    ? new AscensionTheme.Sprite(id,1,1,0) : theme.textures().get("fallback");
-            if (image!=null) content+=48;
+            image = loadImage(Identifier.parse(page.image()));
+            if (image!=null) {
+                boolean hasText = !page.title().getString().isBlank() || !page.subtitle().getString().isBlank()
+                        || !page.speaker().getString().isBlank() || !page.lines().isEmpty();
+                int textReserve = hasText ? 48 : 0;
+                imageSize = ImageSize.fit(image.width(),image.height(),page.imageSize(),w-48,
+                        Math.max(1,height-106-textReserve));
+                content += imageSize.height()+8;
+            }
         }
         long time=fade;
         cues.add(new Cue(0,page.sound()));
@@ -311,7 +342,9 @@ public final class NarrativeScreen extends Screen {
         int start=y+21,span=h-82;
         int origin=start+Math.max(0,(span-content)/2)-scroll;
         g.enableScissor(left+8,start,left+w-8,start+span);
-        if (image!=null && (!recap() || sheet==0)) c.sprite(image,width/2-20,origin,40,40,color(0xffffff,opacity));
+        if (image!=null && (!recap() || sheet==0)) {
+            c.sprite(image,width/2-imageSize.width()/2,origin,imageSize.width(),imageSize.height(),color(0xffffff,opacity));
+        }
         for (var row:rows) {
             if (recap() && row.y()>=sheets.end(sheet)) break;
             if (recap() && row.y()<scroll) continue;

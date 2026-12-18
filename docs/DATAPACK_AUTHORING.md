@@ -2353,4 +2353,6 @@ Before shipping a pack:
 
 ## Stories and journal pages
 
+Automatic narratives can set `"allow_while_ascension_pending": true` at the top level to play while choices are deferred. Playback still waits until the player is safe and free of open screens. The default is false. Set `image` and `image_size` on a narrative page to show larger artwork from a resource pack.
+
 Use `data/<namespace>/narratives/<path>.json` for a sequence and `data/<namespace>/journal_entries/<path>.json` for a recap or bestiary page. Both use schema 1. Recap bodies accept one text component or a paragraph array. Optional chapters share the recap’s gates and add titles, images and their own paragraphs. Match bestiary IDs to the mutator. The [complete format](NARRATIVES_AND_JOURNAL.md) includes timings, receipt gates, script hooks and examples.

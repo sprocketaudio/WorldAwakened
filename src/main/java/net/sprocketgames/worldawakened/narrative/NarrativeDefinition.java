@@ -13,11 +13,11 @@ import net.sprocketgames.worldawakened.data.definition.WorldAwakenedDataDefiniti
 
 /** Only bounded, validated presentation data crosses the network. No executable text events. */
 public record NarrativeDefinition(int schemaVersion, Identifier id, boolean enabled, Component name,
-        String theme, int priority, boolean automatic, int delay, boolean archive, boolean replay,
+        String theme, int priority, boolean automatic, boolean allowWhileAscensionPending, int delay, boolean archive, boolean replay,
         boolean repeatable, String audience, Identifier stage, Component dismiss, List<Page> pages,
         String json) implements WorldAwakenedDataDefinition {
     public record Page(Component title, Component subtitle, Component speaker, List<Line> lines,
-            String image, String sound, int dim, boolean artwork, boolean panel, boolean particles,
+            String image, int imageSize, String sound, int dim, boolean artwork, boolean panel, boolean particles,
             int fade, int advance, List<Integer> pulses) {}
     public record Line(Component text, String reveal, int speed, int delay, boolean emphasis, String sound) {}
     public static final Codec<NarrativeDefinition> CODEC = WorldAwakenedJsonCodecs.JSON_OBJECT.comapFlatMap(
@@ -27,7 +27,7 @@ public record NarrativeDefinition(int schemaVersion, Identifier id, boolean enab
             }, value -> JsonParser.parseString(value.json()).getAsJsonObject());
 
     public static NarrativeDefinition parse(JsonObject obj) {
-        keys(obj,"schema_version id enabled display_name theme priority presentation delay_ms archive replay repeat_policy audience on_stage dismiss pages");
+        keys(obj,"schema_version id enabled display_name theme priority presentation allow_while_ascension_pending delay_ms archive replay repeat_policy audience on_stage dismiss pages");
         String json = obj.toString();
         require(json.length() <= 48000, "Definition exceeds 48000 characters");
         Identifier id = identifier(string(obj,"id",""));
@@ -37,7 +37,7 @@ public record NarrativeDefinition(int schemaVersion, Identifier id, boolean enab
         List<Page> pages = new ArrayList<>();
         for (var value : array(obj,"pages",16)) {
             var page = value.getAsJsonObject();
-            keys(page,"title subtitle speaker lines image sound dim artwork panel particles fade_ms advance_ms pulses_ms");
+            keys(page,"title subtitle speaker lines image image_size sound dim artwork panel particles fade_ms advance_ms pulses_ms");
             var lines = new ArrayList<Line>();
             if (page.has("lines")) for (var entry : array(page,"lines",64)) {
                 JsonObject line = entry.isJsonObject() && entry.getAsJsonObject().has("content") ? entry.getAsJsonObject() : new JsonObject();
@@ -47,9 +47,10 @@ public record NarrativeDefinition(int schemaVersion, Identifier id, boolean enab
                         number(line,"speed_ms",36,5,200),number(line,"delay_ms",200,0,10000),
                         bool(line,"emphasis",false),sound(line)));
             }
-            require(page.has("title") || !lines.isEmpty(),"Page needs a title or lines");
             String image = string(page,"image","");
             if (!image.isEmpty()) require(identifier(image).getPath().endsWith(".png"),"Image must be a PNG");
+            require(page.has("title") || !lines.isEmpty() || !image.isEmpty(),"Page needs a title, lines or an image");
+            int imageSize = number(page,"image_size",40,16,512);
             List<Integer> pulses = new ArrayList<>();
             if (page.has("pulses_ms")) for (var pulse : array(page,"pulses_ms",32)) {
                 int time = integer(pulse,0,30000);
@@ -57,14 +58,14 @@ public record NarrativeDefinition(int schemaVersion, Identifier id, boolean enab
                 pulses.add(time);
             }
             pages.add(new Page(optional(page,"title"),optional(page,"subtitle"),optional(page,"speaker"),List.copyOf(lines),
-                    image,sound(page),number(page,"dim",80,0,100),bool(page,"artwork",true),bool(page,"panel",true),
+                    image,imageSize,sound(page),number(page,"dim",80,0,100),bool(page,"artwork",true),bool(page,"panel",true),
                     bool(page,"particles",true),number(page,"fade_ms",450,0,3000),
                     number(page,"advance_ms",0,0,60000),List.copyOf(pulses)));
         }
         return new NarrativeDefinition(number(obj,"schema_version",1,1,1),id,bool(obj,"enabled",true),
                 obj.has("display_name") ? text(obj.get("display_name")) : Component.literal(id.getPath().replace('_',' ')),
                 theme,number(obj,"priority",0,-10000,10000),choice(obj,"presentation","automatic","manual").equals("automatic"),
-                number(obj,"delay_ms",1000,0,600000),bool(obj,"archive",true),bool(obj,"replay",true),
+                bool(obj,"allow_while_ascension_pending",false),number(obj,"delay_ms",1000,0,600000),bool(obj,"archive",true),bool(obj,"replay",true),
                 choice(obj,"repeat_policy","once_per_player","repeatable").equals("repeatable"),
                 choice(obj,"audience","player","progression_group","server"),
                 obj.has("on_stage") ? identifier(string(obj,"on_stage","")) : null,

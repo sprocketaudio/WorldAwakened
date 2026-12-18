@@ -566,6 +566,8 @@ Enabled components with a registered schema and no runtime implementation fail w
 
 ## Narrative and journal definitions
 
+`allow_while_ascension_pending` is an optional boolean on narrative definitions. It defaults to false and affects only automatic playback. The optional narrative page image size accepts integers from 16 to 512. A string such as `"true"` fails definition decoding.
+
 Stage `journal_current` is an optional boolean. Reward `flavour_text` accepts nonblank text or a text or translation object up to 4096 serialised JSON characters. Invalid input uses the definition decode error path. A missing display snapshot falls back to available claim records without altering progression. Invalid theme options use the normal theme fallback.
 
 Use existing object decode and reference diagnostics. Empty paragraphs, more than 15 chapters, unknown fields, bad IDs, invalid timings and unsupported gates fail locally. Missing references exclude the affected page from selection. Check the ID in server logs, correct the referenced definition and reload. A stale session cannot acknowledge a reloaded entry.

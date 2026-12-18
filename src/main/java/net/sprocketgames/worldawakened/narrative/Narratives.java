@@ -100,15 +100,32 @@ public final class Narratives {
 
     public static JournalStatus status(ServerPlayer player, String theme, int unread, int pending) {
         if (!WorldAwakenedFeatureGates.modEnabled()) return new JournalStatus(theme,0,0,false,0,"",0);
-        var box=inbox(player);
+        return status(inbox(player),definitions(),theme,unread,pending);
+    }
+
+    static JournalStatus status(NarrativeInbox box, Map<Identifier,NarrativeDefinition> definitions,
+            String theme, int unread, int pending) {
         int stories=0;
         NarrativeDefinition next=null;
-        for (var n:box.available(definitions())) {
-            if (box.state(n.id())==COMPLETED) break;
+        for (var n:box.available(definitions)) {
+            var state = box.state(n.id());
+            if (state==COMPLETED) break;
             stories++;
-            if (pending==0 && next==null && n.automatic() && box.state(n.id())==PENDING) next=n;
+            if (next==null && canAutoPlay(n,state,pending>0)) next=n;
         }
         return new JournalStatus(theme,unread,pending,false,stories,next==null?"":next.id().toString(),next==null?0:next.delay());
+    }
+
+    static boolean canAutoPlay(NarrativeDefinition story, NarrativeInbox.State state, boolean ascensionPending) {
+        return story.enabled() && story.automatic() && state==PENDING
+                && (!ascensionPending || story.allowWhileAscensionPending());
+    }
+
+    static boolean safeFromCombat(ServerPlayer player) {
+        int hurtBy = player.getLastHurtByMobTimestamp();
+        int hurtOther = player.getLastHurtMobTimestamp();
+        return (hurtBy<=0 || player.tickCount-hurtBy>=100)
+                && (hurtOther<=0 || player.tickCount-hurtOther>=100);
     }
 
     public static boolean preview(ServerPlayer player,Identifier id) {
@@ -139,10 +156,12 @@ public final class Narratives {
         long generation=DATAPACK_SERVICE.currentSnapshot().generation();
         switch (request.operation()) {
             case "manual","auto" -> {
-                if (request.operation().equals("auto") && (!story.automatic() || state!=PENDING
-                        || (player.getLastHurtByMobTimestamp()>0 && player.tickCount-player.getLastHurtByMobTimestamp()<100)
-                        || (player.getLastHurtMobTimestamp()>0 && player.tickCount-player.getLastHurtMobTimestamp()<100)
-                        || (WorldAwakenedFeatureGates.ascensionEnabled() && !ASCENSION_SERVICE.pendingOffers(player.level(),player).isEmpty()))) return;
+                if (request.operation().equals("auto")) {
+                    if (!safeFromCombat(player)) return;
+                    boolean ascensionPending = WorldAwakenedFeatureGates.ascensionEnabled()
+                            && !ASCENSION_SERVICE.pendingOffers(player.level(),player).isEmpty();
+                    if (!canAutoPlay(story,state,ascensionPending)) return;
+                }
                 if (state==COMPLETED) {
                     if (story.archive() && story.replay()) send(player,story,"replay",0);
                     return;
