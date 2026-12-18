@@ -505,7 +505,18 @@ public final class WorldAwakenedProfileOverrideService {
         LinkedHashMap<Identifier, net.sprocketgames.worldawakened.data.definition.MobMutatorDefinition> mutators =
                 new LinkedHashMap<>(source.data().mobMutators());
         mutators.putAll(authoredMutators);
+        var stageIndex = net.sprocketgames.worldawakened.progression.WorldAwakenedStageRegistry.from(stages);
         for (var mutator : authoredMutators.values()) {
+            for (var component : mutator.components()) {
+                if (!component.enabled()) continue;
+                try {
+                    for (var variant : net.sprocketgames.worldawakened.mutator.component.MutationScaling.variants(component.parameters()))
+                        if (stageIndex.resolveCanonicalId(variant.stage()).isEmpty())
+                            errors.add("Mutator " + mutator.id() + " references missing stage " + variant.stage());
+                } catch (IllegalArgumentException invalid) {
+                    errors.add("Mutator " + mutator.id() + " " + invalid.getMessage());
+                }
+            }
             if (mutator.displayName() == null || mutator.displayName().isJsonNull())
                 errors.add("Mutator " + mutator.id() + " needs a display name.");
             if (mutator.weight() < 1) errors.add("Mutator " + mutator.id() + " needs a positive weight.");

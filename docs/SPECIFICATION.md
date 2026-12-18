@@ -2665,7 +2665,7 @@ Examples:
 - `effect_particles`
 - `ambient_particles`
 
-All 38 built-in mob components are implemented, including two reinforcement modifiers that require a named mutation containing `reinforcement_summon`. The [component reference](COMPONENT_REFERENCE.md) defines their parameters. AI, summon and combat traits persist on the mob and run only when the mutation system is enabled. No retroactive mutation occurs on reload.
+All 41 built-in mob components are implemented, including two reinforcement modifiers that require a named mutation containing `reinforcement_summon`. The [component reference](COMPONENT_REFERENCE.md) defines their parameters. AI, summon and combat traits persist on the mob and run only when the mutation system is enabled. No retroactive mutation occurs on reload.
 
 A summon requires a valid mob type, loaded site, spawn permission and non-recursive origin. It cannot summon bosses. Wall sense uses normal navigation. Anti-kite and burst movement cannot teleport the owner. Area damage requires a warning and a second visibility and range check. Thorns and aura damage cannot chain attacks.
 
@@ -4830,3 +4830,7 @@ Phase 3 completion confirmation:
 - completed Phase 1-3 contracts were audited to ensure mutation/reward references remain authored-ID driven and are not coupled to hardcoded preset behavior identities
 
 - Native Ascension editor capacity: an offer may present up to five choices; each compact world-authored choice may contain one to twelve live effects.
+
+## Mutation stage overrides
+
+Resolve the last matching authored stage override against the attributed player or server's unlocked stage snapshot at application. Compile numeric alternatives during reload. Persist resolved parameters and permanent modifiers or combat state with the original mutation identity. Existing spawn eligibility, rarity, power, Field Notes and previously applied mobs remain unchanged. See [component details](COMPONENT_REFERENCE.md#mutation-scaling-and-penetration) and [stacking](COMPOSITION_AND_STACKING.md#mob-attribute-stacking).

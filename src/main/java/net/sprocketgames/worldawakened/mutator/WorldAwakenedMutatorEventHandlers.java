@@ -4,6 +4,8 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.WeakHashMap;
 
+import net.neoforged.neoforge.common.damagesource.DamageContainer.Reduction;
+import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
@@ -21,6 +23,17 @@ import net.sprocketgames.worldawakened.config.WorldAwakenedFeatureGates;
 import net.sprocketgames.worldawakened.network.WorldAwakenedNetwork;
 
 public final class WorldAwakenedMutatorEventHandlers {
+    public static void penetration(LivingIncomingDamageEvent event) {
+        if (!(event.getSource().getEntity() instanceof net.minecraft.world.entity.Mob attacker)
+                || attacker.level().isClientSide() || !WorldAwakenedFeatureGates.modEnabled()
+                || !WorldAwakenedFeatureGates.mutatorsEnabled()) return;
+        var data = attacker.getPersistentData();
+        float armor = data.getFloatOr("worldawakened:armor_penetration", 0F);
+        float protection = data.getFloatOr("worldawakened:protection_penetration", 0F);
+        if (armor > 0) event.addReductionModifier(Reduction.ARMOR, (container, reduction) -> reduction * (1 - armor));
+        if (protection > 0) event.addReductionModifier(Reduction.ENCHANTMENTS, (container, reduction) -> reduction * (1 - protection));
+    }
+
     private static final ThreadLocal<Boolean> DEATH_EXPLOSION_ACTIVE = ThreadLocal.withInitial(() -> false);
     private final WorldAwakenedMutatorService mutatorService;
     private final Map<LivingEntity, Float> preDamageHealth = Collections.synchronizedMap(new WeakHashMap<>());

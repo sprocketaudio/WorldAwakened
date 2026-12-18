@@ -5225,6 +5225,8 @@ public final class WorldAwakenedClientConfigPayloadHandler {
     private static final class MutatorComponentSettingsScreen extends EditorScreen {
         private final MutatorEditorScreen parent;
         private final MutatorEffectDraft effect;
+        private final JsonArray overrides;
+        private boolean highest;
         private final Map<MutatorParameter, String> values = new LinkedHashMap<>();
         private EditBox powerContribution;
         private String error = "";
@@ -5233,11 +5235,17 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             super("Configure " + effect.name(), model);
             this.parent = parent;
             this.effect = effect;
+            var p = effect.raw.getAsJsonObject("parameters");
+            overrides = p.has("stage_overrides") ? p.getAsJsonArray("stage_overrides").deepCopy() : new JsonArray();
+            highest = "highest".equals(read(p, "stacking", "add"));
         }
 
         @Override protected void init() {
             clearWidgets();
             int left = panelLeft(), w = panelWidth(), y = 72;
+            if (mutatorParameterSpecs(effect.type).stream().anyMatch(p -> p.kind() == ParameterKind.NUMBER))
+                button(left + w - 144, 44, 136, "Stage overrides (" + overrides.size() + ")", b ->
+                        minecraft.setScreen(new MutationScalingScreen(model, this)), "Configure scaling and stacking");
             JsonObject parameters = effect.raw.getAsJsonObject("parameters");
             for (MutatorParameter parameter : mutatorParameterSpecs(effect.type)) {
                 String value = values.containsKey(parameter) ? values.get(parameter)
@@ -5266,11 +5274,12 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                 y += 28;
             }
             int dataY = y + 8;
+            String previousPower = powerContribution == null ? null : powerContribution.getValue();
             powerContribution = new EditBox(font, left + w / 3, dataY + 23, w * 2 / 3 - 8, 20,
                     Component.literal("Power contribution"));
             powerContribution.setMaxLength(10);
             powerContribution.setFilter(value -> value.isEmpty() || value.chars().allMatch(Character::isDigit));
-            powerContribution.setValue(Integer.toString(effect.powerContribution()));
+            powerContribution.setValue(previousPower == null ? Integer.toString(effect.powerContribution()) : previousPower);
             powerContribution.setTooltip(Tooltip.create(Component.literal(
                     "Used to calculate the mutation's total power, which determines its rarity.")));
             addRenderableWidget(powerContribution);
@@ -5300,7 +5309,11 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         }
 
         private void save() {
-            JsonObject parameters = effect.raw.getAsJsonObject("parameters");
+            JsonObject parameters = effect.raw.getAsJsonObject("parameters").deepCopy();
+            parameters.remove("stage_overrides");
+            parameters.remove("stacking");
+            if (!overrides.isEmpty()) parameters.add("stage_overrides", overrides);
+            if (highest) parameters.addProperty("stacking", "highest");
             for (Map.Entry<MutatorParameter, String> entry : values.entrySet()) {
                 MutatorParameter parameter = entry.getKey();
                 String value = entry.getValue().trim();
@@ -5312,14 +5325,19 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                             if (!value.equalsIgnoreCase("true") && !value.equalsIgnoreCase("false")) throw new IllegalArgumentException();
                             parameters.addProperty(parameter.key(), Boolean.parseBoolean(value));
                         }
-                        case TEXT, MOB_EFFECT, PARTICLE, ITEM, ENTITY, EQUIPMENT_SLOT -> parameters.addProperty(parameter.key(), value);
+                        case TEXT, ATTRIBUTE, MOB_EFFECT, PARTICLE, ITEM, ENTITY, EQUIPMENT_SLOT -> parameters.addProperty(parameter.key(), value);
                     }
                 } catch (IllegalArgumentException exception) { error = parameter.label() + " is not valid."; return; }
             }
             if (parameters.has("entity_tag")) parameters.remove("entity");
             try {
+                var issue = net.sprocketgames.worldawakened.mutator.component.WorldAwakenedMutationComponentRegistry
+                        .lookup(Identifier.fromNamespaceAndPath("worldawakened", effect.type))
+                        .flatMap(type -> type.parameterValidator().validate(parameters));
+                if (issue.isPresent()) { error = issue.get(); return; }
                 int contribution = Integer.parseInt(powerContribution.getValue());
                 if (contribution < 0) throw new NumberFormatException();
+                effect.raw.add("parameters", parameters);
                 effect.raw.addProperty("power_contribution", contribution);
             } catch (NumberFormatException exception) {
                 error = "Power Contribution must be a non-negative whole number.";
@@ -5346,9 +5364,78 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         }
     }
 
+    private static final class MutationScalingScreen extends EditorScreen {
+        private final MutatorComponentSettingsScreen parent;
+        private final List<String> keys;
+        private int row, field;
+        private String error = "";
+
+        MutationScalingScreen(ClientModel model, MutatorComponentSettingsScreen parent) {
+            super("Stage overrides", model);
+            this.parent = parent;
+            keys = parent.values.keySet().stream().filter(p -> p.kind() == ParameterKind.NUMBER)
+                    .map(MutatorParameter::key).toList();
+        }
+
+        @Override protected void init() {
+            clearWidgets();
+            var rows = parent.overrides;
+            int x = panelLeft() + 10, w = panelWidth() - 20;
+            button(x, 68, w, "Add stage", ignored -> minecraft.setScreen(new MutatorRegistryPickerScreen(
+                    model, this, new MutatorParameter("Stage", "stage", "", ParameterKind.STAGE), "", "",
+                    stage -> {
+                        for (var existing : rows) {
+                            if (existing.getAsJsonObject().get("stage").getAsString().equals(stage)) {
+                                error = "Stage already listed";
+                                return;
+                            }
+                        }
+                        var next = new JsonObject();
+                        next.addProperty("stage", stage);
+                        row = rows.size();
+                        rows.add(next);
+                        error = "";
+                    })), "Add a higher priority stage. The last unlocked row wins.");
+            if (!rows.isEmpty()) {
+                var current = rows.get(row).getAsJsonObject();
+                button(x, 94, 24, "<", b -> { row--; rebuildWidgets(); }, "Previous stage").active = row > 0;
+                button(x + 28, 94, w - 56, (row + 1) + "/" + rows.size() + " " + current.get("stage").getAsString(),
+                        b -> { rows.remove(row); row = Math.max(0, row - 1); rebuildWidgets(); },
+                        "Remove this stage override");
+                button(x + w - 24, 94, 24, ">", b -> { row++; rebuildWidgets(); }, "Next stage").active = row + 1 < rows.size();
+                String key = keys.get(field);
+                button(x, 120, w / 2, key, b -> { field = (field + 1) % keys.size(); rebuildWidgets(); },
+                        "Cycle numeric fields. Blank fields use the base value.");
+                var input = new EditBox(font, x + w / 2 + 4, 120, w / 2 - 4, 20, Component.literal(key));
+                input.setValue(current.has(key) ? current.get(key).getAsString() : "");
+                input.setResponder(value -> {
+                    current.remove(key);
+                    if (!value.isBlank()) {
+                        try { current.addProperty(key, new java.math.BigDecimal(value)); }
+                        catch (NumberFormatException invalid) { current.addProperty(key, value); }
+                    }
+                });
+                addRenderableWidget(input);
+            }
+            if (net.sprocketgames.worldawakened.mutator.component.MutationScaling.attribute(parent.effect.type))
+                button(x, 148, w, "Stacking: " + (parent.highest ? "Highest" : "Add"), b -> {
+                    parent.highest = !parent.highest;
+                    rebuildWidgets();
+                }, "Highest keeps the largest participating modifier per attribute and operation.");
+            button(x, height - 26, w, "Back", b -> minecraft.setScreen(parent), "Return to component settings");
+        }
+
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float tick) {
+            header(graphics, title.getString(), "Mob Mutations > Component settings");
+            graphics.text(font, error.isEmpty() ? "Last unlocked stage wins. Click a stage name to remove it." : error,
+                    panelLeft() + 10, 48, 0xFFFFFFFF, false);
+            renderWidgets(graphics, mx, my, tick);
+        }
+    }
+
     private enum ParameterKind {
-        NUMBER, TEXT, BOOLEAN, MOB_EFFECT, PARTICLE, ITEM, ENTITY, EQUIPMENT_SLOT;
-        boolean isRegistry() { return this == MOB_EFFECT || this == PARTICLE || this == ITEM || this == ENTITY || this == EQUIPMENT_SLOT; }
+        NUMBER, TEXT, BOOLEAN, STAGE, ATTRIBUTE, MOB_EFFECT, PARTICLE, ITEM, ENTITY, EQUIPMENT_SLOT;
+        boolean isRegistry() { return this == ATTRIBUTE || this == STAGE || this == MOB_EFFECT || this == PARTICLE || this == ITEM || this == ENTITY || this == EQUIPMENT_SLOT; }
         String displayName() { return switch (this) {
             case MOB_EFFECT -> "Mob Effect"; case PARTICLE -> "Particle"; case ITEM -> "Item"; case ENTITY -> "Mob";
             case EQUIPMENT_SLOT -> "Equipment Slot";
@@ -5376,7 +5463,10 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             search.setHint(Component.literal("Search " + parameter.kind().displayName().toLowerCase(Locale.ROOT) + "s...").withStyle(ChatFormatting.DARK_GRAY));
             search.setValue(query); search.setResponder(value -> { query = value; rebuildWidgets(); });
             addRenderableWidget(search); setInitialFocus(search); setFocused(search); search.setFocused(true);
-            entries = registryPickerEntries(parameter.kind(), query, equipmentSlot);
+            entries = parameter.kind() == ParameterKind.STAGE ? model.stages().stream()
+                    .filter(s -> (readableId(s.id()) + " " + s.id()).toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT)))
+                    .map(s -> new RegistryPickerEntry(readableId(s.id()), s.id())).toList()
+                    : registryPickerEntries(parameter.kind(), query, equipmentSlot);
             list.configure(left + 6, 96, width - 12, height - 151, ROW_HEIGHT, entries.size());
             for (int row = 0; row < Math.min(list.visible, Math.max(0, entries.size() - list.offset)); row++) {
                 RegistryPickerEntry entry = entries.get(list.offset + row);
@@ -5900,11 +5990,16 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                             if (!value.equalsIgnoreCase("true") && !value.equalsIgnoreCase("false")) throw new IllegalArgumentException();
                             parameters.addProperty(parameter.key(), Boolean.parseBoolean(value));
                         }
-                        case TEXT, MOB_EFFECT, PARTICLE, ITEM, ENTITY, EQUIPMENT_SLOT -> parameters.addProperty(parameter.key(), value);
+                        case TEXT, ATTRIBUTE, MOB_EFFECT, PARTICLE, ITEM, ENTITY, EQUIPMENT_SLOT -> parameters.addProperty(parameter.key(), value);
                     }
                 } catch (IllegalArgumentException exception) { error = parameter.label() + " is not valid."; return; }
             }
             if (parameters.has("entity_tag")) parameters.remove("entity");
+            if (source != null && source.definition().has("parameters")) {
+                var saved = source.definition().getAsJsonObject("parameters");
+                for (String key : List.of("stage_overrides", "stacking"))
+                    if (saved.has(key)) parameters.add(key, saved.get(key).deepCopy());
+            }
             int parsedPower, parsedWeight;
             try {
                 parsedPower = Integer.parseInt(power.getValue()); parsedWeight = Integer.parseInt(selectionWeight.getValue());
@@ -7687,10 +7782,12 @@ public final class WorldAwakenedClientConfigPayloadHandler {
     }
     private static String defaultAmount(String template) { return switch (template) {
         case "attack_damage_multiplier", "movement_speed_multiplier" -> "1.1";
+        case "armor_penetration", "protection_penetration" -> "0.25";
         case "armor_bonus" -> "2"; default -> "4";
     }; }
     private static String nextTemplate(String template) { List<String> values = List.of("max_health_bonus", "armor_bonus", "attack_damage_multiplier", "movement_speed_multiplier"); return values.get((values.indexOf(template) + 1) % values.size()); }
     private static List<String> mutatorEffectOptions() { return List.of(
+            "attribute_modifier", "armor_penetration", "protection_penetration",
             "max_health_bonus", "max_health_multiplier", "attack_damage_bonus", "attack_damage_multiplier",
             "armor_bonus", "armor_multiplier", "armor_toughness_bonus", "movement_speed_bonus",
             "movement_speed_multiplier", "follow_range_bonus", "knockback_resistance_bonus", "target_range_bonus",
@@ -7701,7 +7798,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             "damage_aura", "death_explosion", "retaliation_thorns", "glow_style", "effect_particles", "ambient_particles"); }
 
     private static String mutatorEffectCategory(String type) { return switch (type) {
-        case "max_health_bonus", "max_health_multiplier", "attack_damage_bonus", "attack_damage_multiplier",
+        case "attribute_modifier", "armor_penetration", "protection_penetration", "max_health_bonus", "max_health_multiplier", "attack_damage_bonus", "attack_damage_multiplier",
                 "armor_bonus", "armor_multiplier", "armor_toughness_bonus", "movement_speed_bonus",
                 "movement_speed_multiplier", "follow_range_bonus", "knockback_resistance_bonus", "target_range_bonus" -> "STATS AND DEFENCE";
         case "wall_sense", "pursuit_speed_boost", "anti_kite_behavior", "burst_movement" -> "MOB BEHAVIOUR";
@@ -7720,7 +7817,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
 
     private static String directParameter(String type) {
         return switch (type) {
-            case "max_health_bonus", "attack_damage_bonus", "armor_bonus", "armor_toughness_bonus", "movement_speed_bonus",
+            case "armor_penetration", "protection_penetration", "max_health_bonus", "attack_damage_bonus", "armor_bonus", "armor_toughness_bonus", "movement_speed_bonus",
                     "follow_range_bonus", "knockback_resistance_bonus", "target_range_bonus", "pursuit_speed_boost",
                     "debuff_resistance", "temporary_shield", "projectile_resistance", "burst_movement", "damage_aura",
                     "retaliation_thorns", "life_steal", "death_explosion" -> "amount";
@@ -7733,6 +7830,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
     private static String directAmountTooltip(String type) {
         return switch (type) {
             case "max_health_bonus" -> "Adds this many maximum-health points. 2 points = one heart.";
+            case "armor_penetration", "protection_penetration" -> "Fraction of damage reduction bypassed. Use 0.25 for 25% or 1 for full penetration.";
             case "attack_damage_bonus" -> "Adds this many raw attack-damage points.";
             case "armor_bonus" -> "Adds this many armour points.";
             case "armor_toughness_bonus" -> "Adds this many armour-toughness points.";
@@ -7799,8 +7897,12 @@ public final class WorldAwakenedClientConfigPayloadHandler {
     private static JsonObject defaultMutatorParameters(String type) {
         JsonObject parameters = new JsonObject();
         String direct = directParameter(type);
-        if (direct != null) { parameters.addProperty(direct, defaultAmount(type)); return parameters; }
+        if (direct != null) { parameters.addProperty(direct, Double.parseDouble(defaultAmount(type))); return parameters; }
         switch (type) {
+            case "attribute_modifier" -> {
+                parameters.addProperty("attribute", "minecraft:attack_damage");
+                parameters.addProperty("amount", 1);
+            }
             case "damage_type_resistance" -> parameters.addProperty("damage_type", "minecraft:generic");
             case "equip_item" -> { parameters.addProperty("item", "minecraft:iron_sword"); parameters.addProperty("slot", "auto"); parameters.addProperty("drop_chance", 0.0D); }
             case "on_hit_effect" -> { parameters.addProperty("effect", "minecraft:poison"); parameters.addProperty("duration_ticks", 100); parameters.addProperty("amplifier", 0); parameters.addProperty("chance", 1.0D); }
@@ -7832,6 +7934,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     .toList();
         }
         List<Identifier> ids = switch (kind) {
+            case ATTRIBUTE -> new ArrayList<>(BuiltInRegistries.ATTRIBUTE.keySet());
             case MOB_EFFECT -> new ArrayList<>(BuiltInRegistries.MOB_EFFECT.keySet());
             case ITEM -> BuiltInRegistries.ITEM.keySet().stream()
                     .filter(id -> itemFitsEquipmentSlot(id, equipmentSlot))
@@ -7886,6 +7989,10 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     ParameterKind.NUMBER));
         }
         return switch (type) {
+            case "attribute_modifier" -> List.of(
+                    new MutatorParameter("Attribute", "attribute", "minecraft:attack_damage", ParameterKind.ATTRIBUTE),
+                    new MutatorParameter("Amount", "amount", "1", ParameterKind.NUMBER),
+                    new MutatorParameter("Operation", "operation", "add_value", ParameterKind.TEXT));
             case "projectile_modifier" -> List.of(new MutatorParameter("Damage bonus", "amount", "0.25", ParameterKind.NUMBER));
             case "damage_type_resistance" -> List.of(new MutatorParameter("Damage type", "damage_type", "minecraft:generic", ParameterKind.TEXT), new MutatorParameter("Resistance", "amount", "0.25", ParameterKind.NUMBER));
             case "equip_item" -> List.of(new MutatorParameter("Item", "item", "minecraft:iron_sword", ParameterKind.ITEM), new MutatorParameter("Slot", "slot", "auto", ParameterKind.EQUIPMENT_SLOT), new MutatorParameter("Drop chance", "drop_chance", "0", ParameterKind.NUMBER));

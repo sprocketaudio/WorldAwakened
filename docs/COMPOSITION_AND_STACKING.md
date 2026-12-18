@@ -326,3 +326,7 @@ Roadmap sync rule:
   - [WEB_AUTHORING_TOOL_SPEC.md](WEB_AUTHORING_TOOL_SPEC.md)
   - [SPECIFICATION.md](SPECIFICATION.md)
 - Do not merge composition behavior changes without explicit diagnostics mapping.
+
+## Mob attribute stacking
+
+Numeric attribute bonuses, multipliers and the generic mob attribute modifier accept `parameters.stacking`. The default `add` preserves individual modifiers and Minecraft operation rules. With `highest`, the largest signed modifier wins among participating entries on the same mob, attribute and operation. Two participating +20 bonuses give +20. An ordinary +5 still adds separately. Built-in multiplier 1.2 competes as a total modifier of 0.2. Each mutation retains its identity and resolved component history even if its contribution loses.

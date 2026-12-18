@@ -534,3 +534,9 @@ Add this list to a named mutation. Use an engaged mob in a dark open area with s
 ```
 
 See [the component catalogue](../COMPONENT_REFERENCE.md) for the other effects and valid ranges.
+
+## Make a mutation stronger over time
+
+Open **Mob Mutations**, edit a named mutation and choose **Configure** on a numeric effect. Set the starting amount, open **Stage overrides**, then search for a stage with **Add stage**. Enter the replacement value. Add later stages last. Use the arrows to revisit entries and click the stage name to remove an entry. Return with **Back**, save the component and apply the mutation.
+
+Test with fresh mobs before and after an unlock. The earlier mob should keep its old stats and both should reveal the same Field Notes entry. For two mutations that each grant 20 attack damage, select **Highest** on both to cap their combined bonus at 20. See [JSON examples](../DATAPACK_AUTHORING.md#stage-scaled-mutations).

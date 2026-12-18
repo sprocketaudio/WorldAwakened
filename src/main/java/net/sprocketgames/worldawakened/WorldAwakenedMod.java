@@ -124,7 +124,8 @@ public final class WorldAwakenedMod {
         NeoForge.EVENT_BUS.addListener(ascensionHandlers::onPlayerRespawn);
         NeoForge.EVENT_BUS.addListener(compatibilityHandlers::onPlayerLoggedIn);
         NeoForge.EVENT_BUS.addListener(compatibilityHandlers::onPlayerRespawn);
-        NeoForge.EVENT_BUS.addListener(carrierHandlers::onLivingIncomingDamage);
+        NeoForge.EVENT_BUS.addListener(WorldAwakenedMutatorEventHandlers::penetration);
+        NeoForge.EVENT_BUS.addListener(carrierHandlers::onLivingIncomingDamage); // Fire resistance
         net.sprocketgames.worldawakened.ascension.WorldAwakenedAscensionPassives.register(NeoForge.EVENT_BUS);
         NeoForge.EVENT_BUS.addListener(mutatorHandlers::onFinalizeSpawn);
         NeoForge.EVENT_BUS.addListener(mutatorHandlers::onEntityJoinLevel);

@@ -61,6 +61,12 @@ class WorldAwakenedMutatorPhase5PackRegressionTest extends WorldAwakenedMutatorT
     void liveSpawnPathAppliesPhase5SkeletonMutationWhenGatePackIsLoaded() throws Exception {
         StageDefinition phase5Gate = parseStage("stages/phase5_gate.json");
         MobMutatorDefinition skeletonGuard = parseMutator("mob_mutators/skeleton_guard.json");
+        var override = new com.google.gson.JsonObject();
+        override.addProperty("stage", phase5Gate.id().toString());
+        override.addProperty("amount", 14);
+        var rows = new com.google.gson.JsonArray();
+        rows.add(override);
+        skeletonGuard.components().getFirst().parameters().add("stage_overrides", rows);
         MutationPoolDefinition skeletonPool = parsePool("mutation_pools/skeleton_pool.json");
 
         WorldAwakenedDatapackSnapshot snapshot = new WorldAwakenedDatapackSnapshot(
@@ -87,6 +93,8 @@ class WorldAwakenedMutatorPhase5PackRegressionTest extends WorldAwakenedMutatorT
 
         WorldAwakenedStageService stageService = mock(WorldAwakenedStageService.class);
         when(stageService.getUnlockedStages(org.mockito.ArgumentMatchers.any(ServerLevel.class)))
+                .thenReturn(Set.of(phase5Gate.id()));
+        when(stageService.getActiveStages(org.mockito.ArgumentMatchers.any(ServerLevel.class)))
                 .thenReturn(Set.of(phase5Gate.id()));
         when(stageService.stageRegistry()).thenReturn(WorldAwakenedStageRegistry.from(Map.of(phase5Gate.id(), phase5Gate)));
 
@@ -120,6 +128,11 @@ class WorldAwakenedMutatorPhase5PackRegressionTest extends WorldAwakenedMutatorT
         assertTrue(result.selectedPoolId().isPresent(), "expected skeleton pool to be selected");
         assertEquals(Identifier.parse("wa_p5_test:skeleton_pool"), result.selectedPoolId().get());
         assertEquals(List.of(Identifier.parse("wa_p5_test:skeleton_guard")), result.selectedMutatorIds());
+        var saved = WorldAwakenedMutationProvenance.read(persistentData.copy());
+        assertEquals(java.util.List.of(skeletonGuard.id()), saved.mutationIds());
+        var health = saved.resolvedComponents().stream().filter(c -> c.parameters().has("amount"))
+                .anyMatch(c -> c.parameters().get("amount").getAsDouble() == 14 && !c.parameters().has("stage_overrides"));
+        assertTrue(health);
         assertTrue(result.liveApplied(), "expected at least one mutation component to apply");
         assertTrue(
                 persistentData.contains(WorldAwakenedMutationProvenance.WA_MUTATION_SOURCE_POOL),

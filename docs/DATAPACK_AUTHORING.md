@@ -2356,3 +2356,42 @@ Before shipping a pack:
 Automatic narratives can set `"allow_while_ascension_pending": true` at the top level to play while choices are deferred. Playback still waits until the player is safe and free of open screens. The default is false. Set `image` and `image_size` on a narrative page to show larger artwork from a resource pack.
 
 Use `data/<namespace>/narratives/<path>.json` for a sequence and `data/<namespace>/journal_entries/<path>.json` for a recap or bestiary page. Both use schema 1. Recap bodies accept one text component or a paragraph array. Optional chapters share the recap’s gates and add titles, images and their own paragraphs. Match bestiary IDs to the mutator. The [complete format](NARRATIVES_AND_JOURNAL.md) includes timings, receipt gates, script hooks and examples.
+
+## Stage-scaled mutations
+
+Keep a single named mutation in your pool and Field Notes. In its components array, use ordered overrides for numeric parameters. For example, this attack bonus starts at 1, increases to 4 and finally reaches 10.
+
+```json
+{
+  "type": "worldawakened:attack_damage_bonus",
+  "parameters": {
+    "amount": 1,
+    "stage_overrides": [
+      {"stage": "example:awakening", "amount": 4},
+      {"stage": "example:finale", "amount": 10}
+    ]
+  },
+  "power_contribution": 0
+}
+```
+
+Replace both stage IDs with stages defined by your pack. List stages from lowest to highest priority. The last unlocked row wins, even when stages unlock out of order. Each row replaces one or more existing top-level numeric fields. Omitted fields inherit the base values. Rows never accumulate. Duplicate stage IDs, unknown stages, empty rows, nonnumeric values and violations of the component limits invalidate the definition. Omit the array for a fixed effect.
+
+In per-player progression, the nearest eligible player's unlocked history controls scaling. A mob keeps the values it received at spawn, including after saving and reloading. Power, appearance, rarity and discovery still come from the original mutation.
+
+For a registered attribute, this component adds 10% of base movement speed, increasing to 20% after the final stage.
+
+```json
+{
+  "type": "worldawakened:attribute_modifier",
+  "parameters": {
+    "attribute": "minecraft:movement_speed",
+    "operation": "add_multiplied_base",
+    "amount": 0.1,
+    "stacking": "highest",
+    "stage_overrides": [{"stage": "example:finale", "amount": 0.2}]
+  }
+}
+```
+
+Use `highest` on every competing bonus. Leave it out to keep ordinary stacking. For modded attributes, check that the provider is installed and attaches the attribute to the target mob. Put optional effects in separate definitions if the pack must also run without their provider.

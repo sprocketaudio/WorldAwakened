@@ -31,6 +31,9 @@ public final class WorldAwakenedMutationComponentRegistry {
     static {
         register(type("max_health_bonus", WorldAwakenedMutationComponentRegistry::requireAmount));
         register(type("max_health_multiplier", WorldAwakenedMutationComponentRegistry::requireMultiplier));
+        register(type("armor_penetration", p -> boundedAmount(p, 1)));
+        register(type("protection_penetration", p -> boundedAmount(p, 1)));
+        register(type("attribute_modifier", true, MutationScaling::generic));
         register(type("attack_damage_bonus", WorldAwakenedMutationComponentRegistry::requireAmount));
         register(type("attack_damage_multiplier", WorldAwakenedMutationComponentRegistry::requireMultiplier));
         register(type("armor_bonus", WorldAwakenedMutationComponentRegistry::requireAmount));
@@ -93,7 +96,7 @@ public final class WorldAwakenedMutationComponentRegistry {
             return false;
         }
         return switch (componentType.getPath()) {
-            case "max_health_bonus", "max_health_multiplier", "attack_damage_bonus", "attack_damage_multiplier",
+            case "armor_penetration", "protection_penetration", "attribute_modifier", "max_health_bonus", "max_health_multiplier", "attack_damage_bonus", "attack_damage_multiplier",
                     "armor_bonus", "armor_multiplier", "armor_toughness_bonus", "movement_speed_bonus",
                     "movement_speed_multiplier", "follow_range_bonus", "target_range_bonus",
                     "knockback_resistance_bonus", "pursuit_speed_boost", "temporary_shield", "equip_item",
@@ -168,7 +171,7 @@ public final class WorldAwakenedMutationComponentRegistry {
                 id(path),
                 allowDuplicates,
                 Set.copyOf(incompatibleWith),
-                validator);
+                parameters -> MutationScaling.validate(path, parameters, validator));
     }
 
     private static Identifier id(String path) {

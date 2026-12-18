@@ -44,7 +44,7 @@ Terminology:
 
 Phase 4 runtime application note:
 - Ascension reward reconciliation now reapplies selected reward effects on login and respawn.
-- All 30 built-in Ascension and 38 built-in mutation components have runtime handlers. Registration alone does not enable extension IDs.
+- All 30 built-in Ascension and 41 built-in mutation components have runtime handlers. Registration alone does not enable extension IDs.
 - Reconciliation is additive-first and only clears World Awakened-owned attribute modifiers keyed under the `worldawakened:ascension/...` namespace/path contract.
 - Refreshable/revocable non-attribute effects must route through WA-owned runtime carriers keyed by stable WA-owned source keys; shared vanilla/modded effect carriers are not normalized or cleared during reconciliation.
 - `fire_resistance_passive` is backed by a WA-owned server runtime carrier; `night_vision_passive` is backed by a WA-owned client visual carrier driven from synced owned-carrier state and the client lightmap path.
@@ -3223,3 +3223,15 @@ Ascension preset examples:
 - Do not reintroduce hardcoded preset assumptions in this reference.
 - Keep this file as practical authoring documentation, not speculative wishlist text.
 
+
+## Mutation scaling and penetration
+
+All built-in mutation components accept ordered `parameters.stage_overrides` for existing numeric fields. See [stage-scaled mutations](DATAPACK_AUTHORING.md#stage-scaled-mutations) for complete examples. The component validator checks the base and each resolved row. Scaling is independent of component priority and power.
+
+| Implemented mob component | Parameters and behaviour |
+| --- | --- |
+| `worldawakened:attribute_modifier` | Registered `attribute` ID, finite `amount` and optional `operation` of `add_value` (default), `add_multiplied_base` or `add_multiplied_total`. Repeatable. Use 0.2 for a 20% multiplier bonus. An unknown ID invalidates the definition. Mobs lacking the attribute skip that component. |
+| `worldawakened:armor_penetration` | `amount` greater than 0 and at most 1. Bypasses that fraction of damage prevented by armour. |
+| `worldawakened:protection_penetration` | Same range. Applies to the enchantment reduction step, including protection enchantments. |
+
+Penetration affects damage attributed to the mob. Contributions add separately up to 1 per reduction type. If armour would prevent 8 damage, 0.25 armour penetration restores 2 damage before subsequent reductions. Neither component requires an attribute provider.

@@ -34,6 +34,7 @@ import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.Identifier;
+import net.sprocketgames.worldawakened.mutator.component.MutationScaling;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -676,6 +677,9 @@ public final class WorldAwakenedMutatorService {
                 entityAlreadyMutated,
                 request.spawnOrigin(),
                 stageSnapshot,
+                com.google.common.base.Suppliers.memoize(() -> stageResolution.attributedPlayer()
+                        .map(player -> stageService.getUnlockedStages(request.level(), player))
+                        .orElseGet(() -> stageService.getUnlockedStages(request.level()))),
                 stageRegistry,
                 OptionalLongValue.of(Math.max(0L, request.level().getOverworldClockTime() / 24000L)),
                 request.level().getGameTime(),
@@ -1545,7 +1549,10 @@ public final class WorldAwakenedMutatorService {
         List<WorldAwakenedMutationProvenance.ComponentFailureEntry> failures = new ArrayList<>();
         LinkedHashSet<Identifier> activeTypes = new LinkedHashSet<>();
 
-        for (CompiledComponent component : mutator.components()) {
+        for (CompiledComponent base : mutator.components()) {
+            CompiledComponent component = base.variants().isEmpty() ? base :
+                    MutationScaling.resolve(base, base.variants(), stage -> context.unlocked().get()
+                            .contains(context.stageRegistry().resolveCanonicalId(stage).orElse(stage)));
             if (!component.definition().enabled()) {
                 continue;
             }
@@ -1641,6 +1648,8 @@ public final class WorldAwakenedMutatorService {
             case "wall_sense", "anti_kite_behavior", "burst_movement", "reinforcement_summon",
                     "death_spawn", "summon_cooldown", "summon_cap" ->
                     MobAbilities.support(target, path, component.ability());
+            case "attribute_modifier" -> component.attribute() == null ? Optional.of("Unknown attribute")
+                    : missingAttribute(target, component.attribute());
             case "max_health_bonus",
                     "max_health_multiplier" -> missingAttribute(target, Attributes.MAX_HEALTH);
             case "attack_damage_bonus",
@@ -1654,7 +1663,7 @@ public final class WorldAwakenedMutatorService {
             case "follow_range_bonus",
                     "target_range_bonus" -> missingAttribute(target, Attributes.FOLLOW_RANGE);
             case "knockback_resistance_bonus" -> missingAttribute(target, Attributes.KNOCKBACK_RESISTANCE);
-            case "temporary_shield",
+            case "armor_penetration", "protection_penetration", "temporary_shield",
                     "on_hit_effect",
                     "life_steal",
                     "death_explosion",
@@ -1715,6 +1724,19 @@ public final class WorldAwakenedMutatorService {
             case "wall_sense", "anti_kite_behavior", "burst_movement", "reinforcement_summon",
                     "death_spawn", "summon_cooldown", "summon_cap" ->
                     MobAbilities.apply(target, path, component.ability());
+            case "armor_penetration", "protection_penetration" -> {
+                var data = target.getPersistentData();
+                String key = "worldawakened:" + path;
+                data.putFloat(key, Math.min(1F, data.getFloatOr(key, 0F)
+                        + component.definition().parameters().get("amount").getAsFloat()));
+                yield Optional.empty();
+            }
+            case "attribute_modifier" -> {
+                JsonObject p = component.definition().parameters();
+                yield install(target.getAttribute(component.attribute()), modifierId, p, p.get("amount").getAsDouble(),
+                        p.has("operation") ? AttributeModifier.Operation.valueOf(p.get("operation").getAsString().toUpperCase(Locale.ROOT))
+                                : AttributeModifier.Operation.ADD_VALUE);
+            }
             case "max_health_bonus" -> applyAttributeAdd(
                     target,
                     Attributes.MAX_HEALTH,
@@ -1814,8 +1836,20 @@ public final class WorldAwakenedMutatorService {
             return Optional.of("attribute is unavailable: " + attribute.unwrapKey().map(key -> key.identifier().toString()).orElse("<unknown>"));
         }
         double amount = parameters.get(amountKey).getAsDouble();
+        return install(instance, modifierId, parameters, amount, AttributeModifier.Operation.ADD_VALUE);
+    }
+
+    static Optional<String> install(AttributeInstance instance, Identifier modifierId, JsonObject parameters,
+            double amount, AttributeModifier.Operation operation) {
+        if (instance == null) return Optional.of("Attribute unavailable");
+        if (parameters.has("stacking") && "highest".equals(parameters.get("stacking").getAsString())) {
+            modifierId = Identifier.fromNamespaceAndPath(WorldAwakenedConstants.MOD_ID,
+                    "mutator/highest/" + operation.name().toLowerCase(Locale.ROOT));
+            var existing = instance.getModifier(modifierId);
+            if (existing != null && existing.amount() >= amount) return Optional.empty();
+        }
         instance.removeModifier(modifierId);
-        instance.addPermanentModifier(new AttributeModifier(modifierId, amount, AttributeModifier.Operation.ADD_VALUE));
+        instance.addPermanentModifier(new AttributeModifier(modifierId, amount, operation));
         return Optional.empty();
     }
 
@@ -1838,12 +1872,7 @@ public final class WorldAwakenedMutatorService {
         if (instance == null) {
             return Optional.of("attribute is unavailable: " + attribute.unwrapKey().map(key -> key.identifier().toString()).orElse("<unknown>"));
         }
-        instance.removeModifier(modifierId);
-        instance.addPermanentModifier(new AttributeModifier(
-                modifierId,
-                multiplier - 1.0D,
-                AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
-        return Optional.empty();
+        return install(instance, modifierId, parameters, multiplier - 1, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
     }
 
     private static Optional<String> applyTemporaryShield(Mob target, JsonObject parameters) {
@@ -2062,7 +2091,7 @@ public final class WorldAwakenedMutatorService {
                 false);
     }
 
-    private static Optional<ServerPlayer> resolveSpawnAttributedPlayer(ServerLevel level, BlockPos pos) {
+    static Optional<ServerPlayer> resolveSpawnAttributedPlayer(ServerLevel level, BlockPos pos) {
         double maxDistanceSqr = PLAYER_SPAWN_ATTRIBUTION_RADIUS * PLAYER_SPAWN_ATTRIBUTION_RADIUS;
         ServerPlayer closest = null;
         double closestDistanceSqr = Double.MAX_VALUE;
@@ -2546,6 +2575,7 @@ public final class WorldAwakenedMutatorService {
             boolean entityAlreadyMutated,
             WorldAwakenedMobSpawnOrigin spawnOrigin,
             Set<Identifier> stageSnapshot,
+            java.util.function.Supplier<Set<Identifier>> unlocked,
             WorldAwakenedStageRegistry stageRegistry,
             OptionalLongValue worldDay,
             long gameTick,
@@ -2894,7 +2924,23 @@ public final class WorldAwakenedMutatorService {
             MutationComponentDefinition component = components.get(index);
             Optional<WorldAwakenedMutationComponentType> componentType = WorldAwakenedMutationComponentRegistry.lookup(component.type());
             List<CompiledCondition> conditions = compileConditions(component.conditions());
-            compiled.add(new CompiledComponent(
+            int slot = index;
+            var variants = component.enabled() ? MutationScaling.variants(component.parameters()).stream()
+                    .map(v -> new MutationScaling.Variant<>(v.stage(), compileValue(slot, component, v.value(),
+                            componentType, conditions, List.of()))).toList() : List.<MutationScaling.Variant<CompiledComponent>>of();
+            compiled.add(compileValue(index, component, MutationScaling.base(component.parameters()), componentType, conditions, variants));
+        }
+        compiled.sort(Comparator.comparingInt((CompiledComponent c) -> c.definition().priority())
+                .reversed().thenComparingInt(CompiledComponent::authoredIndex));
+        return List.copyOf(compiled);
+    }
+
+    private static CompiledComponent compileValue(int index, MutationComponentDefinition original, JsonObject parameters,
+            Optional<WorldAwakenedMutationComponentType> componentType, List<CompiledCondition> conditions,
+            List<MutationScaling.Variant<CompiledComponent>> variants) {
+        var component = new MutationComponentDefinition(original.type(), original.enabled(), original.priority(), parameters,
+                original.conditions(), original.exclusions(), original.conflictsWith(), original.powerContribution());
+        return new CompiledComponent(
                     index,
                     component,
                     componentType,
@@ -2904,13 +2950,10 @@ public final class WorldAwakenedMutatorService {
                             : MobCombatTraits.NONE,
                     component.enabled() && component.type().getNamespace().equals("worldawakened")
                             ? MobAbilities.Settings.compile(component.type().getPath(), component.parameters())
-                            : MobAbilities.Settings.NONE));
-        }
-        compiled.sort(Comparator
-                .comparingInt((CompiledComponent component) -> component.definition().priority())
-                .reversed()
-                .thenComparingInt(CompiledComponent::authoredIndex));
-        return List.copyOf(compiled);
+                            : MobAbilities.Settings.NONE,
+                    component.enabled() && component.type().getPath().equals("attribute_modifier")
+                            ? BuiltInRegistries.ATTRIBUTE.get(Identifier.parse(parameters.get("attribute").getAsString())).orElse(null)
+                            : null, variants);
     }
 
     private static List<CompiledCondition> compileConditions(List<JsonElement> nodes) {
@@ -3030,7 +3073,7 @@ public final class WorldAwakenedMutatorService {
             Optional<WorldAwakenedMutationComponentType> componentType,
             List<CompiledCondition> conditions,
             MobCombatTraits combatTraits,
-            MobAbilities.Settings ability) {
+            MobAbilities.Settings ability, Holder<Attribute> attribute, List<MutationScaling.Variant<CompiledComponent>> variants) {
     }
 
     private record CompiledCondition(

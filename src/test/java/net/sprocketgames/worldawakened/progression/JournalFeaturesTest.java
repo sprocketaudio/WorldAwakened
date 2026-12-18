@@ -226,6 +226,7 @@ class JournalFeaturesTest {
             var part = new CompoundTag();
             part.putString("source",id.toString());
             part.putString("type","worldawakened:attribute_modifier");
+            part.putString("parameters", "{\"amount\":14}");
             parts.add(part);
         }
         tag.put(WA_MUTATION_IDS,ids);
@@ -235,6 +236,8 @@ class JournalFeaturesTest {
         tag.put(WA_MUTATION_RESOLVED_COMPONENTS,parts);
         assertTrue(FieldNotes.record(tag,Set.of(A,B),discoveries));
         assertEquals(Set.of(A,B),discoveries);
+        parts.getCompoundOrEmpty(0).putString("parameters", "{\"amount\":40}");
+        assertFalse(FieldNotes.record(tag.copy(),Set.of(A,B),discoveries));
         assertFalse(FieldNotes.record(tag,Set.of(A,B),discoveries));
     }
 }

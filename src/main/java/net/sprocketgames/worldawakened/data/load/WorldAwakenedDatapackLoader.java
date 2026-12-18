@@ -775,6 +775,10 @@ public final class WorldAwakenedDatapackLoader {
                 mergeStageRefs(extractStageReferences(rule.conditions()), extractStageReferences(rule.actions())), collector);
         ascensionOffers = dropObjectsMissingStageRefs("ascension_offers", ascensionOffers, stages, AscensionOfferDefinition::id, offer ->
                 mergeStageRefs(extractStageReferences(offer.triggerConditions()), extractStageReferences(offer.stageFilters())), collector);
+        mobMutators = dropObjectsMissingStageRefs("mob_mutators", mobMutators, stages, MobMutatorDefinition::id,
+                mob -> mob.components().stream().filter(component -> component.enabled())
+                        .flatMap(component -> net.sprocketgames.worldawakened.mutator.component.MutationScaling
+                                .variants(component.parameters()).stream()).map(variant -> variant.stage()).toList(), collector);
         mutationPools = dropObjectsMissingStageRefs("mutation_pools", mutationPools, stages, MutationPoolDefinition::id, pool ->
                 mergeStageRefs(extractStageReferences(pool.conditions()), extractStageReferences(pool.stageFilters())), collector);
         lootProfiles = dropObjectsMissingStageRefs("loot_profiles", lootProfiles, stages, LootProfileDefinition::id, profile ->
@@ -788,7 +792,11 @@ public final class WorldAwakenedDatapackLoader {
         invasionProfiles = dropInvalidInvasionProfiles(invasionProfiles, lootProfiles, collector);
         rarities = dropConflictingRarityThresholds(rarities, collector);
         lootProfiles = dropLootProfilesMissingRarityReferences(lootProfiles, rarities, collector);
-        effectGenerationPools = dropInvalidEffectGenerationPools(effectGenerationPools, configuredEffects, collector);
+        configuredEffects = dropObjectsMissingStageRefs("configured_effects", configuredEffects, stages, ConfiguredEffectDefinition::id,
+                effect -> net.sprocketgames.worldawakened.mutator.component.MutationScaling.variants(effect.parameters())
+                        .stream().map(variant -> variant.stage()).toList(), collector);
+        effectGenerationPools = dropInvalidEffectGenerationPools(
+                effectGenerationPools, configuredEffects, collector);
         ascensionOffers = dropAscensionOffersMissingEffectGenerationPools(ascensionOffers, effectGenerationPools, collector);
         mutationPools = dropMutationPoolsMissingEffectGenerationPools(mutationPools, effectGenerationPools, collector);
 
@@ -2153,4 +2161,3 @@ public final class WorldAwakenedDatapackLoader {
         }
     }
 }
-
