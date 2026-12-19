@@ -171,7 +171,7 @@ public final class MobAbilities {
         if (event.isCanceled() || !(event.getEntity() instanceof Mob mob)
                 || !(mob.level() instanceof ServerLevel level)) return;
         MobAbilityState state = state(mob);
-        if (state == null || !enabled()) return;
+        if (state == null || !enabled() || ReactiveMoves.replica(mob)) return;
         Identifier type = state.consumeDeathSpawn();
         if (type != null) MobSummoning.spawn(level, mob, type, mob.getTarget());
     }

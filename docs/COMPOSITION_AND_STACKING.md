@@ -330,3 +330,7 @@ Roadmap sync rule:
 ## Mob attribute stacking
 
 Numeric attribute bonuses, multipliers and the generic mob attribute modifier accept `parameters.stacking`. The default `add` preserves individual modifiers and Minecraft operation rules. With `highest`, the largest signed modifier wins among participating entries on the same mob, attribute and operation. Two participating +20 bonuses give +20. An ordinary +5 still adds separately. Built-in multiplier 1.2 competes as a total modifier of 0.2. Each mutation retains its identity and resolved component history even if its contribution loses.
+
+## Reactive move composition
+
+The new active behaviours use ordinary mutation component identities and preserve authored mutation IDs. Barbed suppresses old retaliation_thorns on the same mob. Charged and Flaring do not silently remove other authored effects. Authors should remove superseded effects from their definitions. The existing attribute stacking and mutation selection budgets still apply. Replica selection rejects any authored mutation containing replication or death_spawn. Generated replicas also reject those components at support evaluation.

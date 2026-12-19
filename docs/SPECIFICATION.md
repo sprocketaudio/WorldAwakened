@@ -4838,3 +4838,9 @@ Resolve the last matching authored stage override against the attributed player 
 ## 0.3.6 encounter runtime
 
 The optional invasion profile `encounter` object compiles a bounded plan at reload. Scheduler selection uses existing eligibility and cooldown checks. Encounter instances own participating players, tagged enemies, wave state and a shared spawn budget. A terminal result grants rewards only to present participants and closes the instance once. Persistent profile cooldowns and one-time audience keys prevent a restart reroll. Unfinished encounters end at restart and orphaned tagged enemies are rejected on load. Pressure-only definitions still use the earlier pressure scheduler when no encounter object is present.
+
+## Reactive move runtime
+
+Reactive moves use server deadlines and bounded local geometry checks. Flaring ground traversal advances in quarter-block steps and rejects support outside one block of the fixed origin's height. The expanding edge uses the same trace for particles and player damage and keeps a per-pulse hit set. Nearby same-kind sources within 32 blocks share a start pause. Barbed uses server world ticks for both its retaliation deadline and the orbit phase sent to tracking clients. Particles expire after two client ticks. Replicas are fresh mobs and carry a persisted replica marker before finalization. They enter the normal spawn mutation pipeline once, and replication-containing authored mutations are excluded before candidate selection. Replica loot and XP are suppressed independently of loot feature switches.
+
+Pending attacks are ephemeral and are abandoned when their source disappears or loses its valid combat target. The saved effect settings remain on the entity. Geometry uses world collider coordinates. Compatibility with moving ship coordinate transforms has not been established.

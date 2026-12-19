@@ -2442,3 +2442,9 @@ Spawn positions use loaded chunks, a supporting block, light and sky settings, a
 Mutation pools accept a top-level `summoned_mutation_chance` from 0 to 1. It defaults to 0. Mobs spawned with Minecraft's MOB_SUMMONED or REINFORCEMENT reason use this chance independently of `mutation_chance`. Other mods must supply one of these spawn reasons for classification. Spawn reasons such as TRIGGERED and EVENT retain normal pool behaviour. WA's own tagged encounter enemies use their encounter settings.
 
 For example, add `"summoned_mutation_chance": 0.25` to a mutation pool for a 25% chance before global scaling.
+
+## Reactive mutation components
+
+The component reference documents `charged_strike`, `flaring_ring`, `barbed_guard` and `replication` with complete component JSON examples. Add these entries to an authored mutation's `components` array. They preserve that mutation's name, rarity and discovery ID. Remove the older aura, lightning bonus or passive thorns component from the same definition when adopting its active replacement. Existing health and attribute components can stay.
+
+Flaring settings are editable in the existing component settings screen. Other reactive settings can be authored directly in the datapack. Numeric stage overrides apply through the existing component pipeline.

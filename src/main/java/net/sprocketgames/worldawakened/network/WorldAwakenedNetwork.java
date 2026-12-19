@@ -50,6 +50,8 @@ public final class WorldAwakenedNetwork {
 
     public static void registerPayloadHandlers(RegisterPayloadHandlersEvent event) {
         PayloadRegistrar registrar = event.registrar(NETWORK_VERSION);
+        registrar.playToClient(GuardOrbitPayload.TYPE,GuardOrbitPayload.CODEC,
+                (payload,context)->dispatchAscension(payload,context,"handleGuardOrbit"));
         registrar.playToClient(DetectionPayload.TYPE, DetectionPayload.CODEC,
                 (payload, context) -> dispatchAscension(payload, context, "handleDetection"));
         registrar.playToClient(NarrativePayload.TYPE, NarrativePayload.CODEC,

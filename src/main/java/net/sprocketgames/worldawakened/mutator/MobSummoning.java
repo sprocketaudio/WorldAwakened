@@ -39,7 +39,7 @@ final class MobSummoning {
         Integer depth = PARENT_DEPTH.get();
         if (depth != null) {
             // Also mark passengers and any nested spawns from another mod's finalize hook.
-            WorldAwakenedMutationProvenance.markMutatorSpawnOrigin(mob.getPersistentData(), depth);
+            if (!ReactiveMoves.replica(mob)) WorldAwakenedMutationProvenance.markMutatorSpawnOrigin(mob.getPersistentData(), depth);
             return true;
         }
         return WorldAwakenedMutationProvenance.isRecursionBlocked(mob.getPersistentData());
@@ -104,6 +104,48 @@ final class MobSummoning {
         } finally {
             PARENT_DEPTH.remove();
         }
+    }
+
+    static boolean replica(ServerLevel level, Mob owner, double size, double health, double chance) {
+        if (PARENT_DEPTH.get()!=null || isChild(owner) || ReactiveMoves.replica(owner)
+                || !level.getGameRules().get(GameRules.SPAWN_MOBS) || !allowed(owner,owner.getType())
+                || !level.isSpawningMonsters()) return false;
+        if (level.getEntitiesOfClass(Mob.class,owner.getBoundingBox().inflate(16),ReactiveMoves::replica).size()>=16) return false;
+        PARENT_DEPTH.set(0);
+        Mob child=null;
+        try {
+            if (!(owner.getType().create(level,EntitySpawnReason.REINFORCEMENT) instanceof Mob fresh)) return false;
+            child=fresh;
+            child.getPersistentData().putBoolean("worldawakened:replica",true);
+            child.getPersistentData().putDouble("worldawakened:replica_chance",chance);
+            EventHooks.finalizeMobSpawn(child,level,level.getCurrentDifficultyAt(owner.blockPosition()),EntitySpawnReason.REINFORCEMENT,null);
+            if(child.isSpawnCancelled() || child.isRemoved() || child.isPassenger() || child.isVehicle()) return false;
+            for(var slot:net.minecraft.world.entity.EquipmentSlot.values()) {
+                child.setItemSlot(slot,owner.getItemBySlot(slot).copy());
+                child.setDropChance(slot,0);
+            }
+            child.setCanPickUpLoot(false);
+            var scale=child.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.SCALE);
+            var max=child.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH);
+            if(scale==null || max==null) return false;
+            scale.setBaseValue(owner.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.SCALE)*size);
+            max.setBaseValue(Math.max(1,max.getBaseValue()*health));
+            child.setHealth(child.getMaxHealth());
+            if(!place(level,owner,child) || !safe(level,child)) { LOGGER.debug("Replica placement denied for {}",owner.getType()); return false; }
+            // Finalization may spawn nested entities. Keep those blocked, then run this fresh entity once.
+        } finally {
+            PARENT_DEPTH.remove();
+        }
+        if(child==null) return false;
+        var tag=child.getPersistentData();
+        tag.remove(WorldAwakenedMutationProvenance.WA_MUTATION_IDS);
+        // The finalization hook can mark WA origin while the guard is active. A fresh copy has no inherited mutations.
+        tag.remove(WorldAwakenedMutationProvenance.WA_MUTATION_DEPTH);
+        WorldAwakenedMod.MUTATOR_SERVICE.onMobSpawn(level,child,WorldAwakenedMobSpawnOrigin.SUMMONED);
+        var max=child.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH);
+        if(max!=null) child.setHealth(child.getMaxHealth());
+        if(owner.getTarget()!=null && child.canAttack(owner.getTarget())) child.setTarget(owner.getTarget());
+        return level.tryAddFreshEntityWithPassengers(child) && child.isAddedToLevel();
     }
 
     private static boolean place(ServerLevel level, Mob owner, Mob child) {

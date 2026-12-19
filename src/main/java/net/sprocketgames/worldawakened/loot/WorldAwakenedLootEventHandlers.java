@@ -15,6 +15,7 @@ public final class WorldAwakenedLootEventHandlers {
     }
 
     public void onLivingDrops(LivingDropsEvent event) {
+        if (net.sprocketgames.worldawakened.mutator.ReactiveMoves.replica(event.getEntity())) { event.getDrops().clear(); event.setCanceled(true); return; }
         if (!WorldAwakenedFeatureGates.modEnabled() || !WorldAwakenedCommonConfig.ENABLE_LOOT_EVOLUTION.get()) {
             return;
         }
@@ -26,6 +27,7 @@ public final class WorldAwakenedLootEventHandlers {
     }
 
     public void onLivingExperienceDrop(LivingExperienceDropEvent event) {
+        if (net.sprocketgames.worldawakened.mutator.ReactiveMoves.replica(event.getEntity())) { event.setDroppedExperience(0); return; }
         if (event.isCanceled()
                 || !WorldAwakenedFeatureGates.modEnabled()
                 || !WorldAwakenedCommonConfig.ENABLE_LOOT_EVOLUTION.get()

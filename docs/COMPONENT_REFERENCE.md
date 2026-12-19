@@ -3235,3 +3235,45 @@ All built-in mutation components accept ordered `parameters.stage_overrides` for
 | `worldawakened:protection_penetration` | Same range. Applies to the enchantment reduction step, including protection enchantments. |
 
 Penetration affects damage attributed to the mob. Contributions add separately up to 1 per reduction type. If armour would prevent 8 damage, 0.25 armour penetration restores 2 damage before subsequent reductions. Neither component requires an attribute provider.
+
+## Reactive mutation moves
+
+These server components retain the authored mutation identity. All values are resolved when applied and saved on the mob. Attacks only start while a living target is in range. Pending warnings end when the source dies, unloads or loses its valid target. No component edits blocks or adds sounds.
+
+### Charged strike
+
+```json
+{"type":"worldawakened:charged_strike","parameters":{"range":20,"warning_ticks":30,"radius":2,"damage":6,"cooldown_ticks":100,"shared_pause_ticks":40}}
+```
+
+Electric sparks mark a fixed target position. Damage follows the warning, with a collider trace to each victim. Nearby sources within 32 blocks share a pause. This is an electric damage pulse using sparks, not a weather lightning entity. It has no ignition or terrain effects.
+
+### Flaring ring
+
+```json
+{"type":"worldawakened:flaring_ring","parameters":{"warning_ticks":30,"expansion_speed":0.15,"radius":5,"thickness":0.3,"damage":6,"cooldown_ticks":100,"shared_pause_ticks":60}}
+```
+
+The source stops navigation during the pulse. A small flame ring forms for 30 ticks, then expands at 0.15 blocks per tick to radius 5. Its narrow moving edge damages each player once. Players whose feet are more than 0.35 blocks above the ground edge are clear. Ground traces follow steps within one block of the original elevation. Walls, missing support, unloaded chunks and larger elevation changes block propagation. Damage uses the same ground trace as particles. Neighbouring Flaring sources share a pause independently from Charged. Expansion speed is limited to 0.25 blocks per tick. Thickness is 0.1 to 0.5 blocks. The editor exposes all Flaring settings.
+
+### Barbed guard
+
+```json
+{"type":"worldawakened:barbed_guard","parameters":{"damage":3,"duration_ticks":40,"cooldown_ticks":100}}
+```
+
+An eligible melee hit opens the guard after landing. It does not retaliate. Later melee hits during the guard deal thorns damage to the attacker. Projectiles never open or trigger the guard. Three End Rod points orbit once each second, with a two-tick visual trail. The server deadline also ends retaliation and begins the cooldown. This component suppresses the old passive thorns handler on the same mob.
+
+### Replication
+
+```json
+{"type":"worldawakened:replication","parameters":{"warning_threshold":0.5,"copy_count":2,"size":0.55,"health_fraction":0.35,"mutation_chance":1}}
+```
+
+At half health the source emits one violet Witch particle puff. Death creates up to two fresh mobs of the source species, copying equipment but no mutation state. Size and base maximum health are reduced. Omit mutation_chance to use the eligible pool's summoned chance. Each replica enters the normal mutation pipeline once. Mutations containing replication or death_spawn are excluded. A saved replica marker independently prevents replication and suppresses equipment drops, loot and XP. Replicas carry no encounter provenance. Copies retain their species' ordinary behaviour, subject to the mob implementation. Placement and spawn permission checks can reduce the count. A local limit of 16 replicas within 16 blocks bounds creation.
+
+Replica-specific chance still composes with the existing global mutation frequency multiplier. Use a narrow pool with only Barbed and Replicating and set the multiplier to 1 when checking a guaranteed roll.
+
+### Verification status
+
+The dedicated GameTest fixture under dev_tests/reactive verifies equipped Vindicator, Evoker and zombie copies, reduced size and health, Barbed opening and subsequent attackers, and ground traversal blocked by a wall. Its replica permission listener explicitly grants test spawn permission to isolate copy behaviour. The fixture also checks raised-player clearance, grounded-player damage and one hit per Flaring pulse using controlled server actors. Human jump timing, moving ship transforms, visual readability, save/reload and the forced narrow-pool selection scenario still require live verification.

@@ -55,7 +55,7 @@ class MobCombatTraitsTest {
     void registeredMobMutationEffectsHaveRuntimeSupportWithNoOrphanGeneratedHelpers() {
         var ids = WorldAwakenedMutationComponentRegistry.registeredIds().stream()
                 .filter(id -> id.getNamespace().equals("worldawakened")).toList();
-        assertEquals(41, ids.size());
+        assertEquals(45, ids.size());
         for (var id : ids) assertTrue(WorldAwakenedMutationComponentRegistry.hasLiveRuntimeHandler(id), id.toString());
         assertFalse(WorldAwakenedMutationComponentRegistry.hasLiveRuntimeHandler(Identifier.parse("other:fire_package")));
         assertFalse(WorldAwakenedMutationComponentRegistry.hasGeneratedRuntimeHandler(Identifier.parse("worldawakened:summon_cap")));

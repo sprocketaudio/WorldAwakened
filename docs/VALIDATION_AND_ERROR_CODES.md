@@ -571,3 +571,7 @@ Enabled components with a registered schema and no runtime implementation fail w
 Stage `journal_current` is an optional boolean. Reward `flavour_text` accepts nonblank text or a text or translation object up to 4096 serialised JSON characters. Invalid input uses the definition decode error path. A missing display snapshot falls back to available claim records without altering progression. Invalid theme options use the normal theme fallback.
 
 Use existing object decode and reference diagnostics. Empty paragraphs, more than 15 chapters, unknown fields, bad IDs, invalid timings and unsupported gates fail locally. Missing references exclude the affected page from selection. Check the ID in server logs, correct the referenced definition and reload. A stale session cannot acknowledge a reloaded entry.
+
+## Reactive move validation
+
+Reactive move settings reject unknown fields, nonnumeric and non-finite values, invalid fractions and out-of-range counts. Warning time must be at least 10 ticks, expansion speed at most 0.25 blocks per tick, thickness 0.1 to 0.5 blocks and copy count an integer from 1 to 4. Existing component-parameter diagnostics disable only the invalid definition.

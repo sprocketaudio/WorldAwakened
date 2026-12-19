@@ -841,6 +841,7 @@ public final class WorldAwakenedMutatorService {
         List<RejectedObject> rejectedMutators = new ArrayList<>();
         for (WeightedMutatorRef mutatorRef : selectedPool.mutators()) {
             CompiledMutator mutator = graph.mutatorsById().get(mutatorRef.mutatorId());
+            if (mutator != null && context.liveMob()!=null && ReactiveMoves.replica(context.liveMob()) && mutator.components().stream().anyMatch(c -> Set.of("replication","death_spawn").contains(c.definition().type().getPath()))) continue;
             if (mutator == null) {
                 rejectedMutators.add(new RejectedObject(
                         mutatorRef.mutatorId(),
@@ -1161,6 +1162,10 @@ public final class WorldAwakenedMutatorService {
             String traceId) {
         double authoredChance = Math.min(1.0D, Math.max(0.0D, context.spawnOrigin() == WorldAwakenedMobSpawnOrigin.SUMMONED
                 ? selectedPool.summonedMutationChance() : selectedPool.mutationChance()));
+        if (context.liveMob()!=null && ReactiveMoves.replica(context.liveMob())) {
+            double override=context.liveMob().getPersistentData().getDoubleOr("worldawakened:replica_chance",-1);
+            if (override>=0) authoredChance=override;
+        }
         double scaledBaseChance = Math.min(
                 1.0D,
                 authoredChance * WorldAwakenedConfigService.settings().mutationFrequencyMultiplier());
@@ -1688,6 +1693,8 @@ public final class WorldAwakenedMutatorService {
         if (!WorldAwakenedMutationComponentRegistry.hasLiveRuntimeHandler(component.definition().type())) {
             return Optional.of("no live handler for " + component.definition().type());
         }
+        if (ReactiveMoves.replica(target) && Set.of("replication","death_spawn").contains(path)) return Optional.of("replicas cannot replicate");
+        if (ReactiveMoves.handles(path)) return Optional.empty();
         if (component.combatTraits() != MobCombatTraits.NONE) return component.combatTraits().support(target);
         return switch (path) {
             case "wall_sense", "anti_kite_behavior", "burst_movement", "reinforcement_summon",
@@ -1763,6 +1770,10 @@ public final class WorldAwakenedMutatorService {
             Mob target,
             String traceId) {
         String path = component.definition().type().getPath().toLowerCase(Locale.ROOT);
+        if (ReactiveMoves.handles(path)) {
+            ReactiveMoves.apply(target,path,component.definition().parameters());
+            return Optional.empty();
+        }
         if (component.combatTraits() != MobCombatTraits.NONE) return component.combatTraits().apply(target);
         Identifier modifierId = stableModifierId(mutator.id(), component.authoredIndex());
         return switch (path) {

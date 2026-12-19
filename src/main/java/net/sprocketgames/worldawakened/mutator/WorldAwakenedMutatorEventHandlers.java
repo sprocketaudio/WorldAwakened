@@ -82,6 +82,7 @@ public final class WorldAwakenedMutatorEventHandlers {
 
     public void onEntityTickPost(EntityTickEvent.Post event) {
         if (!(event.getEntity() instanceof Mob mob) || !(mob.level() instanceof ServerLevel level)) return;
+        if (WorldAwakenedFeatureGates.modEnabled() && WorldAwakenedFeatureGates.mutatorsEnabled()) ReactiveMoves.tick(level,mob);
         int phase = Math.floorMod(mob.tickCount + mob.getId(), MobCombatTraits.AURA_INTERVAL);
         boolean pulse = phase == 0 || phase == MobCombatTraits.AURA_WINDUP;
         boolean particles = mob.hasData(MobParticles.TYPE);
@@ -132,7 +133,10 @@ public final class WorldAwakenedMutatorEventHandlers {
                 mutatorService.onMobDamageDealt(attacker, target, creditedDamage(event.getHealthDamage(), healthBeforeDamage));
             }
         }
-        if (target instanceof Mob defender) MobCombatTraits.of(defender).retaliate(level, defender, source);
+        if (target instanceof Mob defender) {
+            ReactiveMoves.melee(level,defender,source);
+            if (!ReactiveMoves.has(defender,"barbed_guard")) MobCombatTraits.of(defender).retaliate(level, defender, source);
+        }
     }
 
     static float creditedDamage(float finalDamage, Float healthBeforeDamage) {
@@ -147,6 +151,7 @@ public final class WorldAwakenedMutatorEventHandlers {
     }
 
     public void onLivingDeath(LivingDeathEvent event) {
+        if (!event.isCanceled() && event.getEntity() instanceof Mob dying && dying.level() instanceof ServerLevel world && WorldAwakenedFeatureGates.modEnabled() && WorldAwakenedFeatureGates.mutatorsEnabled()) ReactiveMoves.death(world,dying);
         if (!WorldAwakenedFeatureGates.modEnabled()
                 || !WorldAwakenedFeatureGates.mutatorsEnabled()
                 || event.isCanceled()

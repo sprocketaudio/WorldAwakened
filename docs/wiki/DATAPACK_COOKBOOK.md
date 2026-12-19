@@ -544,3 +544,7 @@ Test with fresh mobs before and after an unlock. The earlier mob should keep its
 ## Building an encounter
 
 Create an invasion profile in `data/<your namespace>/invasion_profiles/` and add an `encounter` object. Start with a pool of hostile mobs, `count`, `max_active`, `max_total` and a `clear` objective. Test with `/wa invasion start <profile ID>` and inspect `/wa invasion encounters`. Place a player in the target dimension. The event will wait for any configured opening story before its first wave. Use the authoring guide's [0.3.6 encounter example](../DATAPACK_AUTHORING.md#036-encounter-authoring) to add waves, stage scaling and rewards.
+
+## Give mobs reactive combat moves
+
+Use the [reactive components](../COMPONENT_REFERENCE.md#reactive-mutation-moves) in named mutation definitions. Flaring forms a warning circle and sends one expanding edge across reachable ground. Jump to clear its low edge or retreat beyond its maximum radius. Barbed gives the first melee attacker a clean hit and then shows three orbiting points during its guard. Stop melee attacks until those points disappear. Replicating uses fresh copies and suppresses their loot and XP. Try an enclosed test room before deploying a new pool and check placement failures rather than weakening spawn protections.

@@ -29,6 +29,8 @@ public final class WorldAwakenedMutationComponentRegistry {
     private static final net.minecraft.core.HolderLookup.Provider VANILLA_LOOKUP = VanillaRegistries.createLookup();
 
     static {
+        for (String move : java.util.List.of("charged_strike","flaring_ring","barbed_guard","replication"))
+            register(type(move, parameters -> net.sprocketgames.worldawakened.mutator.ReactiveMoves.validate(move,parameters)));
         register(type("max_health_bonus", WorldAwakenedMutationComponentRegistry::requireAmount));
         register(type("max_health_multiplier", WorldAwakenedMutationComponentRegistry::requireMultiplier));
         register(type("armor_penetration", p -> boundedAmount(p, 1)));
@@ -96,7 +98,7 @@ public final class WorldAwakenedMutationComponentRegistry {
             return false;
         }
         return switch (componentType.getPath()) {
-            case "armor_penetration", "protection_penetration", "attribute_modifier", "max_health_bonus", "max_health_multiplier", "attack_damage_bonus", "attack_damage_multiplier",
+            case "replication", "charged_strike", "flaring_ring", "barbed_guard", "armor_penetration", "protection_penetration", "attribute_modifier", "max_health_bonus", "max_health_multiplier", "attack_damage_bonus", "attack_damage_multiplier",
                     "armor_bonus", "armor_multiplier", "armor_toughness_bonus", "movement_speed_bonus",
                     "movement_speed_multiplier", "follow_range_bonus", "target_range_bonus",
                     "knockback_resistance_bonus", "pursuit_speed_boost", "temporary_shield", "equip_item",

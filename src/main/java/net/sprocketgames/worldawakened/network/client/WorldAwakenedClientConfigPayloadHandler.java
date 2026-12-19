@@ -7786,7 +7786,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         case "armor_bonus" -> "2"; default -> "4";
     }; }
     private static String nextTemplate(String template) { List<String> values = List.of("max_health_bonus", "armor_bonus", "attack_damage_multiplier", "movement_speed_multiplier"); return values.get((values.indexOf(template) + 1) % values.size()); }
-    private static List<String> mutatorEffectOptions() { return List.of(
+    private static List<String> mutatorEffectOptions() { return List.of("charged_strike","flaring_ring","barbed_guard","replication",
             "attribute_modifier", "armor_penetration", "protection_penetration",
             "max_health_bonus", "max_health_multiplier", "attack_damage_bonus", "attack_damage_multiplier",
             "armor_bonus", "armor_multiplier", "armor_toughness_bonus", "movement_speed_bonus",
@@ -7989,6 +7989,14 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     ParameterKind.NUMBER));
         }
         return switch (type) {
+            case "flaring_ring" -> List.of(
+                    new MutatorParameter("Warning ticks","warning_ticks","30",ParameterKind.NUMBER),
+                    new MutatorParameter("Expansion speed","expansion_speed","0.15",ParameterKind.NUMBER),
+                    new MutatorParameter("Maximum radius","radius","5",ParameterKind.NUMBER),
+                    new MutatorParameter("Ring thickness","thickness","0.3",ParameterKind.NUMBER),
+                    new MutatorParameter("Damage","damage","6",ParameterKind.NUMBER),
+                    new MutatorParameter("Cooldown ticks","cooldown_ticks","100",ParameterKind.NUMBER),
+                    new MutatorParameter("Shared pause ticks","shared_pause_ticks","60",ParameterKind.NUMBER));
             case "attribute_modifier" -> List.of(
                     new MutatorParameter("Attribute", "attribute", "minecraft:attack_damage", ParameterKind.ATTRIBUTE),
                     new MutatorParameter("Amount", "amount", "1", ParameterKind.NUMBER),
