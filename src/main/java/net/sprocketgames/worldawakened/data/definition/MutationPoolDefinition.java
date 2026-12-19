@@ -36,7 +36,8 @@ public record MutationPoolDefinition(
             CuratedCombination.CODEC.listOf().optionalFieldOf("rare_combinations", List.of())
                     .forGetter(MutationSelection::rareCombinations),
             WorldAwakenedJsonCodecs.RESOURCE_LOCATION.optionalFieldOf("effect_generation_pool")
-                    .forGetter(MutationSelection::effectGenerationPool))
+                    .forGetter(MutationSelection::effectGenerationPool),
+            Codec.doubleRange(0, 1).optionalFieldOf("summoned_mutation_chance", 0.0).forGetter(MutationSelection::summonedMutationChance))
             .apply(instance, MutationSelection::new));
 
     public static final Codec<MutationPoolDefinition> CODEC = RecordCodecBuilder.create(instance -> instance.group(
@@ -74,7 +75,11 @@ public record MutationPoolDefinition(
             int maxMutatorsPerEntity,
             CombinationMode combinationMode,
             List<CuratedCombination> rareCombinations,
-            Optional<Identifier> effectGenerationPool) {
+            Optional<Identifier> effectGenerationPool, double summonedMutationChance) {
+        public MutationSelection(int weight, double mutationChance, double additionalMutationChance, int maxMutatorsPerEntity,
+                CombinationMode combinationMode, List<CuratedCombination> rareCombinations, Optional<Identifier> effectGenerationPool) {
+            this(weight, mutationChance, additionalMutationChance, maxMutatorsPerEntity, combinationMode, rareCombinations, effectGenerationPool, 0);
+        }
         public MutationSelection(
                 int weight, double mutationChance, double additionalMutationChance, int maxMutatorsPerEntity,
                 CombinationMode combinationMode, List<CuratedCombination> rareCombinations) {
@@ -114,4 +119,3 @@ public record MutationPoolDefinition(
         public String serializedName() { return serializedName; }
     }
 }
-

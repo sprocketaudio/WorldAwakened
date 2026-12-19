@@ -1159,7 +1159,8 @@ public final class WorldAwakenedMutatorService {
             MutationRunMode mode,
             EvaluationContext context,
             String traceId) {
-        double authoredChance = Math.min(1.0D, Math.max(0.0D, selectedPool.mutationChance()));
+        double authoredChance = Math.min(1.0D, Math.max(0.0D, context.spawnOrigin() == WorldAwakenedMobSpawnOrigin.SUMMONED
+                ? selectedPool.summonedMutationChance() : selectedPool.mutationChance()));
         double scaledBaseChance = Math.min(
                 1.0D,
                 authoredChance * WorldAwakenedConfigService.settings().mutationFrequencyMultiplier());
@@ -2176,7 +2177,7 @@ public final class WorldAwakenedMutatorService {
             case TRIAL_SPAWNER -> allowFromTrialSpawner
                     ? Optional.empty()
                     : Optional.of("spawn origin is trial_spawner but allow_from_trial_spawner is false");
-            case OTHER -> Optional.empty();
+            case OTHER, SUMMONED -> Optional.empty();
         };
     }
 
@@ -2716,6 +2717,7 @@ public final class WorldAwakenedMutatorService {
             Identifier id,
             int weight,
             double mutationChance,
+            double summonedMutationChance,
             double additionalMutationChance,
             MutationPoolDefinition.CombinationMode combinationMode,
             List<CompiledCombination> rareCombinations,
@@ -2757,6 +2759,7 @@ public final class WorldAwakenedMutatorService {
                     definition.id(),
                     Math.max(1, definition.weight()),
                     Math.min(1.0D, Math.max(0.0D, definition.mutationChance())),
+                    definition.selection().summonedMutationChance(),
                     Math.min(1.0D, Math.max(0.0D, definition.additionalMutationChance())),
                     definition.combinationMode(),
                     combinations,

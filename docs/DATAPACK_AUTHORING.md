@@ -2436,3 +2436,9 @@ The last unlocked `stage_overrides` row takes priority. Rows can replace `waves`
 A wave can set `health_multiplier` and `damage_multiplier`. Existing mutation components support stage values and forced mutations retain their original IDs. Encounter completion requires tagged enemies from the running instance. Participants must remain near the encounter to qualify for rewards. `success_story`, `failure_story`, `success_stage`, `success_offer`, `success_flag`, `failure_flag`, `success_advancement`, `success_loot`, `xp` and `item` provide optional results. Operators can inspect `/wa invasion encounters`, advance a wave with `/wa invasion advance <instance>` and end a run with `success`, `fail` or `cancel` in place of `advance`.
 
 Spawn positions use loaded chunks, a supporting block, light and sky settings, a player distance, collision checks and NeoForge spawn checks. `placement_attempts_per_tick` and `max_encounter_enemies` in the server config bound work across encounters. The saved profile and audience cooldown prevent a fresh run after restart. An unfinished run terminates after restart and its tagged enemies are rejected when their chunks load. No timed objective reward is issued for an interrupted run.
+
+### Summoned mob mutation chance
+
+Mutation pools accept a top-level `summoned_mutation_chance` from 0 to 1. It defaults to 0. Mobs spawned with Minecraft's MOB_SUMMONED or REINFORCEMENT reason use this chance independently of `mutation_chance`. Other mods must supply one of these spawn reasons for classification. Spawn reasons such as TRIGGERED and EVENT retain normal pool behaviour. WA's own tagged encounter enemies use their encounter settings.
+
+For example, add `"summoned_mutation_chance": 0.25` to a mutation pool for a 25% chance before global scaling.
