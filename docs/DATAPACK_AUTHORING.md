@@ -2448,3 +2448,11 @@ For example, add `"summoned_mutation_chance": 0.25` to a mutation pool for a 25%
 The component reference documents `charged_strike`, `flaring_ring`, `barbed_guard` and `replication` with complete component JSON examples. Add these entries to an authored mutation's `components` array. They preserve that mutation's name, rarity and discovery ID. Remove the older aura, lightning bonus or passive thorns component from the same definition when adopting its active replacement. Existing health and attribute components can stay.
 
 Flaring settings are editable in the existing component settings screen. Other reactive settings can be authored directly in the datapack. Numeric stage overrides apply through the existing component pipeline.
+
+## Outline cycle configuration
+
+Mutation outlines accept multiple glow_style sources without overwriting one another. Set glow_color_hold_ticks and glow_color_transition_ticks under mutators in the common server TOML. Defaults are 20 and 5 ticks. Rejoin after changing timing settings. Assign the same color across several mutations for a role colour that occupies a single cycle step. See the component reference's multiple mutation outline colours section for examples and wall rules.
+
+## On-hit success particles
+
+The optional success_particles object is part of on_hit_effect parameters and uses the existing particle field names plus cooldown_ticks. See [victim burst examples](COMPONENT_REFERENCE.md#victim-bursts-for-on_hit_effect) for snowflake Slowness and coloured dust with registered custom effects. The pack's own effect implementation defines what a custom debuff does. World Awakened controls application timing, chance and the accepted-application burst.

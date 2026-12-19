@@ -21,6 +21,7 @@ public final class WorldAwakenedCommonConfig {
     public static final ModConfigSpec.BooleanValue ANNOUNCE_STAGE_UNLOCKS;
     public static final ModConfigSpec.BooleanValue ALLOW_HIDDEN_STAGES_IN_DEBUG;
 
+    public static final ModConfigSpec.IntValue GLOW_COLOR_HOLD_TICKS, GLOW_COLOR_TRANSITION_TICKS;
     public static final ModConfigSpec.BooleanValue ENABLE_MUTATORS;
     public static final ModConfigSpec.IntValue MAX_MUTATORS_PER_MOB;
     public static final ModConfigSpec.BooleanValue RESPECT_BOSS_BLACKLIST;
@@ -107,6 +108,8 @@ public final class WorldAwakenedCommonConfig {
         builder.pop();
 
         builder.push("mutators");
+        GLOW_COLOR_HOLD_TICKS=builder.comment("Hold each distinct mutation outline colour for this many ticks.").defineInRange("glow_color_hold_ticks",20,10,200);
+        GLOW_COLOR_TRANSITION_TICKS=builder.comment("Smooth transition between outline colours in ticks.").defineInRange("glow_color_transition_ticks",5,2,40);
         ENABLE_MUTATORS = builder.define("enable_mutators", true);
         MAX_MUTATORS_PER_MOB = builder.comment(
                         "Global default cap for mutators applied per spawned mob. "
@@ -211,4 +214,3 @@ public final class WorldAwakenedCommonConfig {
         SPEC = builder.build();
     }
 }
-

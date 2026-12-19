@@ -244,3 +244,5 @@ The [component catalogue](COMPONENT_REFERENCE.md) covers runtime effects, their 
 Read [Narratives and journal](NARRATIVES_AND_JOURNAL.md) with the journal contract in SPECIFICATION, DATAPACK_AUTHORING and ASCENSION_THEMES. For recap pagination and chapter authoring, check the river example and wiki quickstart. For delivery and personal knowledge, also check ACTION_REFERENCE, CONDITION_REFERENCE, SCOPE_MATRIX, DEBUG_AND_INSPECTION and the wiki quickstart. Keep these in sync when changing the schema or receipts.
 
 Reactive combat components are described in [the component reference](COMPONENT_REFERENCE.md#reactive-mutation-moves). Changes to their server timing, shared pauses, placement or damage geometry require corresponding authoring, validation, performance and cookbook updates.
+
+On-hit success particles use the existing particle schema and registered effect IDs. Update the component reference, datapack guide, composition rules, performance budgets and cookbook when changing accepted-application or refresh semantics.

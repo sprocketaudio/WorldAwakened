@@ -202,7 +202,11 @@ public record MobCombatTraits(
         if (!target.isAlive()) return;
         switch (element) {
             case FIRE -> target.igniteForSeconds(3);
-            case FROST -> target.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 60, 1), attacker);
+            case FROST -> {
+                boolean authored=WorldAwakenedMutationCombatState.onHitEffects(attacker.getPersistentData()).stream()
+                        .anyMatch(effect -> effect.effectId().equals(net.minecraft.resources.Identifier.parse("minecraft:slowness")));
+                if(!authored) target.addEffect(new MobEffectInstance(MobEffects.SLOWNESS,60,1),attacker);
+            }
             case POISON -> target.addEffect(new MobEffectInstance(MobEffects.POISON, 80, 0), attacker);
             case LIGHTNING -> level.sendParticles(ParticleTypes.ELECTRIC_SPARK, target.getX(), target.getY(0.5),
                     target.getZ(), 10, 0.25, 0.45, 0.25, 0.07);

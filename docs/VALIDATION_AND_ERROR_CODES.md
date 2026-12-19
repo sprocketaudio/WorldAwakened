@@ -575,3 +575,7 @@ Use existing object decode and reference diagnostics. Empty paragraphs, more tha
 ## Reactive move validation
 
 Reactive move settings reject unknown fields, nonnumeric and non-finite values, invalid fractions and out-of-range counts. Warning time must be at least 10 ticks, expansion speed at most 0.25 blocks per tick, thickness 0.1 to 0.5 blocks and copy count an integer from 1 to 4. Existing component-parameter diagnostics disable only the invalid definition.
+
+## Success burst validation
+
+on_hit_effect validates the optional success_particles object through the existing particle validator. It rejects unsupported fields, particle IDs without supported options, non-finite values, counts over 32, invalid dust colours or sizes and cooldowns outside 5 to 200 ticks. The normal component-parameter diagnostic disables the offending definition.

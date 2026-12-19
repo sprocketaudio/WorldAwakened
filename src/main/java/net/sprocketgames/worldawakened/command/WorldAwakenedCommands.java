@@ -2029,11 +2029,11 @@ public final class WorldAwakenedCommands {
                     Component.literal("   " + line).withStyle(ChatFormatting.DARK_GRAY)));
         }
         sendInspectLine(source, " - glow_style");
-        if (inspect.glowStyle().isEmpty()) {
+        if (WorldAwakenedGlowStyleState.readAll(mob.getPersistentData()).isEmpty()) {
             sendInspectLine(source, Component.literal("   <none>").withStyle(ChatFormatting.DARK_GRAY));
-        } else {
-            WorldAwakenedGlowStyleState.GlowStyleDefinition glowStyle = inspect.glowStyle().get();
-            sendInspectLine(source, Component.literal("   color="
+        } else for(var entry:WorldAwakenedGlowStyleState.readAll(mob.getPersistentData())) {
+            var glowStyle=entry.style();
+            sendInspectLine(source, Component.literal("   source="+entry.source()+" color="
                     + WorldAwakenedGlowStyleState.formatColorHex(glowStyle.colorRgb())
                     + " brightness="
                     + formatNumber(glowStyle.brightness())
@@ -5905,4 +5905,3 @@ public final class WorldAwakenedCommands {
     private record ForeignModifierView(String attributeId, String modifierId) {
     }
 }
-

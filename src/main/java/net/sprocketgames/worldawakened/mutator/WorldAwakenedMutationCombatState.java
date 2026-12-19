@@ -50,6 +50,10 @@ public final class WorldAwakenedMutationCombatState {
         entry.putInt("duration_ticks", effect.durationTicks());
         entry.putInt("amplifier", effect.amplifier());
         entry.putDouble("chance", effect.chance());
+        effect.burst().ifPresent(burst -> {
+            WorldAwakenedVisualParticleEmitters.appendEmitter(entry,burst.emitter());
+            entry.putInt("burst_cooldown_ticks",burst.cooldownTicks());
+        });
         effects.add(entry);
         tag.put(ON_HIT_EFFECTS, effects);
         return Optional.empty();
@@ -92,7 +96,9 @@ public final class WorldAwakenedMutationCombatState {
             int durationTicks = clamp(entry.getIntOr("duration_ticks", 0), 1, MAX_EFFECT_DURATION_TICKS);
             int amplifier = clamp(entry.getIntOr("amplifier", 0), 0, MAX_EFFECT_AMPLIFIER);
             double chance = clamp(entry.getDoubleOr("chance", 0.0D), 0.0D, 1.0D);
-            effects.add(new OnHitEffect(effectId, durationTicks, amplifier, chance));
+            var emitters=WorldAwakenedVisualParticleEmitters.readEmitters(entry);
+            var burst=emitters.isEmpty()?Optional.<OnHitBurst.Settings>empty():Optional.of(new OnHitBurst.Settings(emitters.getFirst(),clamp(entry.getIntOr("burst_cooldown_ticks",10),5,200)));
+            effects.add(new OnHitEffect(effectId, durationTicks, amplifier, chance,burst));
         }
         return List.copyOf(effects);
     }
@@ -153,7 +159,9 @@ public final class WorldAwakenedMutationCombatState {
                 || !Double.isFinite(chance) || chance < 0.0D || chance > 1.0D) {
             return Optional.empty();
         }
-        return Optional.of(new OnHitEffect(effectId, durationTicks, amplifier, chance));
+        try {
+            return Optional.of(new OnHitEffect(effectId, durationTicks, amplifier, chance,OnHitBurst.parse(parameters)));
+        } catch (IllegalArgumentException invalid) { return Optional.empty(); }
     }
 
     private static boolean validOptionalInteger(JsonObject parameters, String key) {
@@ -213,6 +221,7 @@ public final class WorldAwakenedMutationCombatState {
         return Math.max(minimum, Math.min(maximum, value));
     }
 
-    public record OnHitEffect(Identifier effectId, int durationTicks, int amplifier, double chance) {
+    public record OnHitEffect(Identifier effectId, int durationTicks, int amplifier, double chance, Optional<OnHitBurst.Settings> burst) {
+        public OnHitEffect(Identifier id,int duration,int amplifier,double chance) {this(id,duration,amplifier,chance,Optional.empty());}
     }
 }

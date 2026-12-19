@@ -334,3 +334,11 @@ Numeric attribute bonuses, multipliers and the generic mob attribute modifier ac
 ## Reactive move composition
 
 The new active behaviours use ordinary mutation component identities and preserve authored mutation IDs. Barbed suppresses old retaliation_thorns on the same mob. Charged and Flaring do not silently remove other authored effects. Authors should remove superseded effects from their definitions. The existing attribute stacking and mutation selection budgets still apply. Replica selection rejects any authored mutation containing replication or death_spawn. Generated replicas also reject those components at support evaluation.
+
+## Glow source composition
+
+Multiple glow_style contributions from different mutations retain their source identities. Identical colours occupy one presentation step after visibility filtering. The first permitted source in stable order supplies brightness and pulse for a shared colour. Suppression affects only that source and is saved. Removing a source updates tracking clients through the mob-aware API.
+
+## On-hit Slowness precedence
+
+When a mob has frost_package and an explicit on_hit_effect targeting minecraft:slowness, the on-hit entry owns Slowness duration, amplifier and chance. The package skips its own Slowness application. Authored multiple on-hit entries keep their normal independent rolls. All success bursts share the victim's visual cooldown, while effect applications remain independent of the visual budget.

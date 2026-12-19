@@ -3277,3 +3277,106 @@ Replica-specific chance still composes with the existing global mutation frequen
 ### Verification status
 
 The dedicated GameTest fixture under dev_tests/reactive verifies equipped Vindicator, Evoker and zombie copies, reduced size and health, Barbed opening and subsequent attackers, and ground traversal blocked by a wall. Its replica permission listener explicitly grants test spawn permission to isolate copy behaviour. The fixture also checks raised-player clearance, grounded-player damage and one hit per Flaring pulse using controlled server actors. Human jump timing, moving ship transforms, visual readability, save/reload and the forced narrow-pool selection scenario still require live verification.
+
+## Multiple mutation outline colours
+
+Each applied glow_style is saved with its mutation ID and component index. Styles sort by that identity, and identical RGB colours share one cycle step. A single distinct colour retains brightness and pulse. Multiple colours hold for 20 ticks and blend over 5 ticks using a smooth transition. Configure mutators.glow_color_hold_ticks (10–200) and mutators.glow_color_transition_ticks (2–40) in the common server TOML. Timings are sent when tracking starts. Rejoin after changing them to refresh existing tracking sessions.
+
+The cycle and pulse use world time, shared by observers in that dimension. Hidden styles are removed before deduplication and blending. A colour behind a wall therefore requires at least one visible participating style that permits walls. No hidden colour can leak through a transition. Detection remains the fallback when no mutation style is visible. Persistent particle emitters are independent.
+
+Give several mutations the same color to identify a shared role without adding repeated steps. For example, these two glow components can appear in different named mutations.
+
+```json
+{"type":"worldawakened:glow_style","parameters":{"color":"#66ccff","brightness":0.9,"pulse":true,"see_through_walls":false}}
+```
+
+```json
+{"type":"worldawakened:glow_style","parameters":{"color":"#66ccff","brightness":1.0,"see_through_walls":true}}
+```
+
+Both represent the same role colour. In open view the first style in stable source order supplies its brightness and pulse. Behind a wall only permitted styles contribute. All source entries remain saved, so removing or suppressing one source leaves the others intact. The mob-aware remove and setSuppressed methods also update current tracking clients.
+
+The scalar WA_GLOW_STYLE field is retired. Mobs with saved resolved glow components can rebuild the owned collection from those current-format component snapshots. The scalar alone cannot override the collection.
+
+## Victim bursts for on_hit_effect
+
+Add optional success_particles to on_hit_effect. The burst is emitted only when the normal chance roll passes and Minecraft accepts a new effect or refresh. Rejected, resisted, unchanged weaker effects and components skipped by mutation selection do not emit a success burst. Registered effects supplied by other mods or KubeJS use the same effect resource ID field.
+
+success_particles uses the ambient particle fields particle, count, offset_x, offset_y, offset_z, speed, color and size. Dust supports color as #RRGGBB and size from 0.01 to 4. Counts range from 1 to 32. Spread and speed range from 0 to 4. The optional cooldown_ticks defaults to 10 and ranges from 5 to 200. It is a visual cooldown only, shared per victim across effects and attackers. Refreshes can still apply during the cooldown. No visual deadline is saved with the victim, so reconnecting or reloading the victim resets only that short cosmetic timer.
+
+Frostbound, Slowness II for three seconds:
+
+```json
+{
+  "type": "worldawakened:on_hit_effect",
+  "parameters": {
+    "effect": "minecraft:slowness",
+    "duration_ticks": 60,
+    "amplifier": 1,
+    "chance": 1,
+    "success_particles": {
+      "particle": "minecraft:snowflake",
+      "count": 8,
+      "offset_x": 0.3,
+      "offset_y": 0.4,
+      "offset_z": 0.3,
+      "speed": 0.03,
+      "cooldown_ticks": 10
+    }
+  }
+}
+```
+
+When the attacker also has frost_package, an explicit on_hit_effect for minecraft:slowness owns its chance, duration and amplifier. The package's separate Slowness application is skipped. No duplicate component is required.
+
+For Nullbound, use the actual resource ID registered by the pack. This example uses your_pack:attack_reduction as a placeholder. The custom effect defines the 20% attack reduction. WA applies it for four seconds and emits violet dust:
+
+```json
+{
+  "type": "worldawakened:on_hit_effect",
+  "parameters": {
+    "effect": "your_pack:attack_reduction",
+    "duration_ticks": 80,
+    "amplifier": 0,
+    "chance": 1,
+    "success_particles": {
+      "particle": "minecraft:dust",
+      "color": "#aa55ff",
+      "size": 1.2,
+      "count": 10,
+      "offset_x": 0.35,
+      "offset_y": 0.45,
+      "offset_z": 0.35,
+      "speed": 0.02,
+      "cooldown_ticks": 10
+    }
+  }
+}
+```
+
+For Corrupted, replace your_provider:grievous with the installed provider's registered effect ID. This example applies it for five seconds with green dust:
+
+```json
+{
+  "type": "worldawakened:on_hit_effect",
+  "parameters": {
+    "effect": "your_provider:grievous",
+    "duration_ticks": 100,
+    "amplifier": 0,
+    "chance": 1,
+    "success_particles": {
+      "particle": "minecraft:dust",
+      "color": "#55cc55",
+      "size": 1,
+      "count": 10,
+      "offset_x": 0.35,
+      "offset_y": 0.45,
+      "offset_z": 0.35,
+      "speed": 0.02,
+      "cooldown_ticks": 10
+    }
+  }
+}
+```
+
+These custom effects must exist in the server registry when datapacks load. Unknown effect IDs fail validation. The mutation editor's on-hit component settings include Impact particles with a searchable particle selector, spread, count, speed, colour, size and cooldown controls.

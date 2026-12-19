@@ -5226,6 +5226,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         private final MutatorEditorScreen parent;
         private final MutatorEffectDraft effect;
         private final JsonArray overrides;
+        private JsonObject hitBurst;
         private boolean highest;
         private final Map<MutatorParameter, String> values = new LinkedHashMap<>();
         private EditBox powerContribution;
@@ -5236,6 +5237,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             this.parent = parent;
             this.effect = effect;
             var p = effect.raw.getAsJsonObject("parameters");
+            hitBurst = p.has("success_particles") ? p.getAsJsonObject("success_particles").deepCopy() : null;
             overrides = p.has("stage_overrides") ? p.getAsJsonArray("stage_overrides").deepCopy() : new JsonArray();
             highest = "highest".equals(read(p, "stacking", "add"));
         }
@@ -5243,6 +5245,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         @Override protected void init() {
             clearWidgets();
             int left = panelLeft(), w = panelWidth(), y = 72;
+            if (effect.type.equals("on_hit_effect")) button(left+8,44,130,"Impact particles",b -> minecraft.setScreen(new HitBurstScreen(model,this)),"Configure the victim success burst");
             if (mutatorParameterSpecs(effect.type).stream().anyMatch(p -> p.kind() == ParameterKind.NUMBER))
                 button(left + w - 144, 44, 136, "Stage overrides (" + overrides.size() + ")", b ->
                         minecraft.setScreen(new MutationScalingScreen(model, this)), "Configure scaling and stacking");
@@ -5310,6 +5313,10 @@ public final class WorldAwakenedClientConfigPayloadHandler {
 
         private void save() {
             JsonObject parameters = effect.raw.getAsJsonObject("parameters").deepCopy();
+            if (effect.type.equals("on_hit_effect")) {
+                parameters.remove("success_particles");
+                if(hitBurst!=null) parameters.add("success_particles",hitBurst.deepCopy());
+            }
             parameters.remove("stage_overrides");
             parameters.remove("stacking");
             if (!overrides.isEmpty()) parameters.add("stage_overrides", overrides);
@@ -5361,6 +5368,61 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             graphics.text(font, "Power Contribution", panelLeft() + 12, dataY + 29, 0xFFFFFFFF, false);
             if (!error.isBlank()) graphics.text(font, error, panelLeft() + 8, height - 47, 0xFFFF7777, false);
             renderWidgets(graphics, mx, my, tick);
+        }
+    }
+
+    private static final class HitBurstScreen extends EditorScreen {
+        private final MutatorComponentSettingsScreen parent;
+        private final Map<String,String> values=new LinkedHashMap<>();
+        private boolean enabled;
+        private String error="";
+        HitBurstScreen(ClientModel model,MutatorComponentSettingsScreen parent) {
+            super("Impact particles",model);this.parent=parent;enabled=parent.hitBurst!=null;
+            String[][] defaults={{"particle","minecraft:snowflake"},{"count","8"},{"offset_x","0.3"},{"offset_y","0.4"},
+                    {"offset_z","0.3"},{"speed","0.03"},{"color","#aa66ff"},{"size","1"},{"cooldown_ticks","10"}};
+            for(var row:defaults) values.put(row[0],parent.hitBurst!=null && parent.hitBurst.has(row[0])
+                    ? parent.hitBurst.get(row[0]).getAsString():row[1]);
+        }
+        @Override protected void init() {
+            clearWidgets();int x=panelLeft()+8,w=panelWidth()-16,y=70;
+            button(x,42,w,enabled?"Enabled":"Disabled",b->{enabled=!enabled;rebuildWidgets();},"Emit only when the debuff is accepted");
+            for(var entry:values.entrySet()) {
+                String key=entry.getKey();
+                if(key.equals("particle")) {
+                    button(x+w/2,y,w/2,entry.getValue(),b->minecraft.setScreen(new MutatorRegistryPickerScreen(model,this,
+                            new MutatorParameter("Particle","particle","minecraft:snowflake",ParameterKind.PARTICLE),
+                            entry.getValue(),"",selected->{values.put(key,selected);rebuildWidgets();})),"Choose a particle");
+                } else {
+                    var input=new EditBox(font,x+w/2,y,w/2,20,Component.literal(key));
+                    input.setMaxLength(128);input.setValue(entry.getValue());
+                    input.setResponder(value->values.put(key,value));addRenderableWidget(input);
+                }
+                y+=26;
+            }
+            button(x,height-26,w/2-4,"Save",b->save(),"Keep these success particle settings");
+            button(x+w/2+4,height-26,w/2-4,"Cancel",b->minecraft.setScreen(parent),"Discard changes");
+        }
+        private void save() {
+            if(!enabled){parent.hitBurst=null;minecraft.setScreen(parent);return;}
+            try {
+                var json=new JsonObject();
+                for(var entry:values.entrySet()) {
+                    if(entry.getKey().equals("particle") || entry.getKey().equals("color")) json.addProperty(entry.getKey(),entry.getValue().trim());
+                    else json.addProperty(entry.getKey(),new java.math.BigDecimal(entry.getValue().trim()));
+                }
+                if(!values.get("particle").equals("minecraft:dust")) {json.remove("color");json.remove("size");}
+                var component=new JsonObject();component.add("success_particles",json);
+                net.sprocketgames.worldawakened.mutator.OnHitBurst.parse(component);
+                parent.hitBurst=json;minecraft.setScreen(parent);
+            } catch(RuntimeException invalid){error=invalid.getMessage();}
+        }
+        @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float tick) {
+            header(g,"Impact particles","Mob Mutations > On-hit effect");
+            int y=76;for(String key:values.keySet()) {
+                g.text(font,key.replace('_',' '),panelLeft()+8,y,0xffffffff,false);y+=26;
+            }
+            if(!error.isEmpty())g.text(font,font.plainSubstrByWidth(error,panelWidth()-16),panelLeft()+8,height-43,0xffff7777,false);
+            renderWidgets(g,mx,my,tick);
         }
     }
 
@@ -5997,7 +6059,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             if (parameters.has("entity_tag")) parameters.remove("entity");
             if (source != null && source.definition().has("parameters")) {
                 var saved = source.definition().getAsJsonObject("parameters");
-                for (String key : List.of("stage_overrides", "stacking"))
+                for (String key : List.of("stage_overrides", "stacking", "success_particles"))
                     if (saved.has(key)) parameters.add(key, saved.get(key).deepCopy());
             }
             int parsedPower, parsedWeight;

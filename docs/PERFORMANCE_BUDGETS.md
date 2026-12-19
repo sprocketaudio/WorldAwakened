@@ -365,3 +365,7 @@ Index stage deliveries and mutator pages on publish. Combat checks only the invo
 ## Reactive move budgets
 
 Charged renders 20 warning points per tick and scans the local damage area only on release. Flaring uses 32 edge samples every other tick and traces each sample at 0.25-block intervals, with a maximum authored radius of 5 blocks. Its player checks use the level's player list. Maximum expansion speed is 0.25 blocks per tick. Barbed sends one compact orbit packet per tick per active mob to tracking clients, creating three particles with two-tick lifetimes. Replication creates at most four copies per death and refuses creation when 16 marked replicas already exist within 16 blocks. Placement retains the bounded eight-position, three-height summon search without loading chunks.
+
+## On-hit burst budgets
+
+Each accepted application can request one burst of at most 32 particles. One victim emits at most one burst per configured cooldown, shared across attackers and effects, with a minimum of five ticks and default of ten. This visual limit never throttles effect refreshes. The cooldown map uses weak entity keys and no tick iteration. Spawn state stores the emitter parameters in NBT and the combat path reads the bounded on-hit list without parsing JSON.

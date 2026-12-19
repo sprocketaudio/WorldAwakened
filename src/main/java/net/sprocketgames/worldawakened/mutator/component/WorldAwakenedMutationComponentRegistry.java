@@ -258,6 +258,8 @@ public final class WorldAwakenedMutationComponentRegistry {
         if (effectId == null || BuiltInRegistries.MOB_EFFECT.getOptional(effectId).isEmpty()) {
             return Optional.of("parameters.effect must reference a registered mob effect");
         }
+        try { net.sprocketgames.worldawakened.mutator.OnHitBurst.parse(parameters); }
+        catch (IllegalArgumentException invalid) { return Optional.of(invalid.getMessage()); }
         if (WorldAwakenedMutationCombatState.parseOnHitEffect(parameters).isEmpty()) {
             return Optional.of("duration_ticks must be 1..12000, amplifier 0..255, and chance 0..1");
         }

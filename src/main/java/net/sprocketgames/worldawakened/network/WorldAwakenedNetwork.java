@@ -43,7 +43,7 @@ import net.sprocketgames.worldawakened.rarity.RarityDefinition;
 
 public final class WorldAwakenedNetwork {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final String NETWORK_VERSION = "9";
+    private static final String NETWORK_VERSION = "10";
 
     private WorldAwakenedNetwork() {
     }
@@ -168,26 +168,7 @@ public final class WorldAwakenedNetwork {
         context.enqueueWork(() -> {
             try {
                 Class<?> handlerClass = Class.forName("net.sprocketgames.worldawakened.network.client.WorldAwakenedClientGlowStylePayloadHandler");
-                handlerClass.getMethod(
-                        "handleGlowStyleState",
-                        int.class,
-                        boolean.class,
-                        int.class,
-                        float.class,
-                        boolean.class,
-                        boolean.class,
-                        float.class,
-                        float.class)
-                        .invoke(
-                                null,
-                                payload.entityId(),
-                                payload.active(),
-                                payload.colorRgb(),
-                                payload.brightness(),
-                                payload.seeThroughWalls(),
-                                payload.pulse(),
-                                payload.pulseSpeed(),
-                                payload.pulseStrength());
+                handlerClass.getMethod("handleGlowStyleState",WorldAwakenedGlowStylePayload.class).invoke(null,payload);
             } catch (ClassNotFoundException ignored) {
                 // Dedicated server side: no client handler present.
             } catch (ReflectiveOperationException exception) {
@@ -790,24 +771,8 @@ public final class WorldAwakenedNetwork {
     }
 
     private static WorldAwakenedGlowStylePayload toGlowStylePayload(Mob mob) {
-        return WorldAwakenedGlowStyleState.read(mob.getPersistentData())
-                .map(style -> new WorldAwakenedGlowStylePayload(
-                        mob.getId(),
-                        true,
-                        style.colorRgb(),
-                        style.brightness(),
-                        style.seeThroughWalls(),
-                        style.pulse(),
-                        style.pulseSpeed(),
-                        style.pulseStrength()))
-                .orElseGet(() -> new WorldAwakenedGlowStylePayload(
-                        mob.getId(),
-                        false,
-                        0,
-                        0.0F,
-                        false,
-                        false,
-                        0.0F,
-                        0.0F));
+        return new WorldAwakenedGlowStylePayload(mob.getId(),WorldAwakenedGlowStyleState.readAll(mob.getPersistentData()),
+                net.sprocketgames.worldawakened.config.WorldAwakenedCommonConfig.GLOW_COLOR_HOLD_TICKS.get(),
+                net.sprocketgames.worldawakened.config.WorldAwakenedCommonConfig.GLOW_COLOR_TRANSITION_TICKS.get());
     }
 }

@@ -637,3 +637,7 @@ Use `/wa reload validate` before testing new references. Check active reward own
 ## Journal inspection
 
 Use `/wa narrative preview <id>` for a read-only test and `/wa narrative grant <players> <id>` for a real delivery. `/wa knowledge <player> inspect` lists discoveries, reads and flags. Replace `inspect` with `flag <id>`, `reset_flags` or `reset_bestiary` to change personal state. See [troubleshooting](NARRATIVES_AND_JOURNAL.md#editing-and-troubleshooting).
+
+## Mutation outline sources
+
+Mob inspection lists each active glow source, colour, brightness, pulse and wall permission. Sources use mutation IDs and component indices so duplicate role colours can still be traced to their contributing mutations. Colour cycling deduplicates only for presentation.

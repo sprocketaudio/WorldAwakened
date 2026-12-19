@@ -65,7 +65,7 @@ public final class WorldAwakenedGlowStyleState {
         return parsed.error().isPresent() ? Optional.empty() : parsed.state();
     }
 
-    public static void write(CompoundTag entityTag, GlowStyleDefinition style) {
+    private static void writeSingle(CompoundTag entityTag, GlowStyleDefinition style) {
         CompoundTag root = new CompoundTag();
         root.putInt(TAG_COLOR_RGB, sanitizeColor(style.colorRgb()));
         root.putFloat(TAG_BRIGHTNESS, clampBrightness(style.brightness()));
@@ -76,11 +76,60 @@ public final class WorldAwakenedGlowStyleState {
         entityTag.put(WA_GLOW_STYLE, root);
     }
 
+    public record OwnedStyle(String source, GlowStyleDefinition style) {}
+    public static final String WA_GLOW_STYLES = "WA_GLOW_STYLES";
+
+    public static void write(CompoundTag tag, GlowStyleDefinition style) { write(tag,"appearance",style); }
+    public static void write(CompoundTag tag,String source,GlowStyleDefinition style) {
+        var all=tag.getCompoundOrEmpty(WA_GLOW_STYLES);
+        var value=new CompoundTag();
+        writeSingle(value,style);
+        all.put(source,value.getCompoundOrEmpty(WA_GLOW_STYLE));
+        tag.put(WA_GLOW_STYLES,all);
+        tag.remove(WA_GLOW_STYLE);
+    }
+    public static java.util.List<OwnedStyle> readAll(CompoundTag tag) {
+        if(!tag.contains(WA_GLOW_STYLES)) {
+            // Recover from the current resolved-component save contract, never from the retired scalar.
+            var components=WorldAwakenedMutationProvenance.read(tag).resolvedComponents();
+            int index=0;
+            for(var component:components) {
+                int slot=index++;
+                if(component.componentType().toString().equals("worldawakened:glow_style"))
+                    fromParameters(component.parameters()).ifPresent(style -> write(tag,component.sourceEffectId()+"#"+slot,style));
+            }
+        }
+        var all=tag.getCompoundOrEmpty(WA_GLOW_STYLES);
+        return all.keySet().stream().sorted().filter(source -> !all.getCompoundOrEmpty(source).getBooleanOr("suppressed",false)).limit(64).map(source -> {
+            var value=new CompoundTag();
+            value.put(WA_GLOW_STYLE,all.getCompoundOrEmpty(source));
+            return readSingle(value).map(style -> new OwnedStyle(source,style));
+        }).flatMap(Optional::stream).toList();
+    }
+    public static Optional<GlowStyleDefinition> read(CompoundTag tag) {
+        return readAll(tag).stream().map(OwnedStyle::style).findFirst();
+    }
+    public static void setSuppressed(CompoundTag tag,String source,boolean suppressed) {
+        var root=tag.getCompoundOrEmpty(WA_GLOW_STYLES);
+        if(root.contains(source)) root.getCompoundOrEmpty(source).putBoolean("suppressed",suppressed);
+    }
+    public static void setSuppressed(net.minecraft.world.entity.Mob mob,String source,boolean suppressed) {
+        setSuppressed(mob.getPersistentData(),source,suppressed);
+        net.sprocketgames.worldawakened.network.WorldAwakenedNetwork.sendGlowStyleStateToTracking(mob);
+    }
+    public static void remove(net.minecraft.world.entity.Mob mob,String source) {
+        remove(mob.getPersistentData(),source);
+        net.sprocketgames.worldawakened.network.WorldAwakenedNetwork.sendGlowStyleStateToTracking(mob);
+    }
+    public static void remove(CompoundTag tag,String source) {
+        tag.getCompoundOrEmpty(WA_GLOW_STYLES).remove(source);
+    }
     public static void clear(CompoundTag entityTag) {
+        entityTag.put(WA_GLOW_STYLES,new CompoundTag());
         entityTag.remove(WA_GLOW_STYLE);
     }
 
-    public static Optional<GlowStyleDefinition> read(CompoundTag entityTag) {
+    private static Optional<GlowStyleDefinition> readSingle(CompoundTag entityTag) {
         if (!(entityTag.get(WA_GLOW_STYLE) instanceof CompoundTag)) {
             return Optional.empty();
         }

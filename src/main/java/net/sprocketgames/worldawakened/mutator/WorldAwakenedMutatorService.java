@@ -387,6 +387,7 @@ public final class WorldAwakenedMutatorService {
                     true,
                     true), attacker)) {
                 appliedEffects.add(effect.effectId());
+                effect.burst().ifPresent(burst -> OnHitBurst.emit(target,burst));
             }
         }
 
@@ -1869,7 +1870,7 @@ public final class WorldAwakenedMutatorService {
             case "death_explosion" -> WorldAwakenedMutationCombatState.appendDeathExplosion(
                     target.getPersistentData(), component.definition().parameters());
             case "equip_item" -> applyEquipItem(target, component.definition().parameters());
-            case "glow_style" -> applyGlowStyle(target, component.definition().parameters());
+            case "glow_style" -> applyGlowStyle(target, mutator.id()+"#"+component.authoredIndex(), component.definition().parameters());
             case "effect_particles" -> applyEffectParticles(target, component.definition().parameters());
             case "ambient_particles" -> applyAmbientParticles(target, component.definition().parameters());
             default -> Optional.of("component type is not implemented for live runtime application");
@@ -1993,13 +1994,13 @@ public final class WorldAwakenedMutatorService {
         return Optional.empty();
     }
 
-    private static Optional<String> applyGlowStyle(Mob target, JsonObject parameters) {
+    private static Optional<String> applyGlowStyle(Mob target, String source, JsonObject parameters) {
         Optional<WorldAwakenedGlowStyleState.GlowStyleDefinition> style =
                 WorldAwakenedGlowStyleState.fromParameters(parameters);
         if (style.isEmpty()) {
             return Optional.of("glow_style parameters are invalid");
         }
-        WorldAwakenedGlowStyleState.write(target.getPersistentData(), style.get());
+        WorldAwakenedGlowStyleState.write(target.getPersistentData(), source, style.get());
         return Optional.empty();
     }
 

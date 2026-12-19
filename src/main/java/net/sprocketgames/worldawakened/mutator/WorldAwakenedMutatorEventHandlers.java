@@ -192,7 +192,7 @@ public final class WorldAwakenedMutatorEventHandlers {
         if (!(event.getTarget() instanceof Mob mob) || !mob.isAlive()) {
             return;
         }
-        if (mob.getPersistentData().contains(WorldAwakenedGlowStyleState.WA_GLOW_STYLE)) {
+        if (!WorldAwakenedGlowStyleState.readAll(mob.getPersistentData()).isEmpty()) {
             WorldAwakenedNetwork.sendGlowStyleState(player, mob);
         }
     }

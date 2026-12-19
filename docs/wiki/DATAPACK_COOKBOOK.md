@@ -548,3 +548,13 @@ Create an invasion profile in `data/<your namespace>/invasion_profiles/` and add
 ## Give mobs reactive combat moves
 
 Use the [reactive components](../COMPONENT_REFERENCE.md#reactive-mutation-moves) in named mutation definitions. Flaring forms a warning circle and sends one expanding edge across reachable ground. Jump to clear its low edge or retreat beyond its maximum radius. Barbed gives the first melee attacker a clean hit and then shows three orbiting points during its guard. Stop melee attacks until those points disappear. Replicating uses fresh copies and suppresses their loot and XP. Try an enclosed test room before deploying a new pool and check placement failures rather than weakening spawn protections.
+
+## Shared mutation role colours
+
+Use the same glow_style color value for mutations that share a role. A mob carrying several role colours cycles through them, while duplicate colours share one step. Change the common server TOML's mutators.glow_color_hold_ticks and glow_color_transition_ticks to tune the rhythm, then rejoin to refresh tracking. Wall visibility still belongs to each style.
+
+## Make debuffs easier to see
+
+Open an on-hit effect component and choose Impact particles. Enable the burst and choose a vanilla particle. Use snowflake for cold effects or dust with a colour for custom debuffs. Keep the count modest and use the default ten-tick victim cooldown when testing crowded combat. A resisted effect gives no success burst. Several mobs striking one player share that player's visual cooldown, while their debuffs still apply normally.
+
+The [component examples](../COMPONENT_REFERENCE.md#victim-bursts-for-on_hit_effect) include Frostbound, Nullbound and Corrupted patterns. Replace custom effect placeholders with IDs registered by the pack. An explicit on-hit Slowness entry also replaces frost_package's separate application.

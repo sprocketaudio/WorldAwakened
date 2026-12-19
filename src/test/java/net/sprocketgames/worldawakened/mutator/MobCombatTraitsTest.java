@@ -90,6 +90,7 @@ class MobCombatTraitsTest {
         when(victim.isAlive()).thenReturn(true);
         fire.onHit(level, mob, victim);
         verify(victim).igniteForSeconds(3F);
+        when(mob.getPersistentData()).thenReturn(new net.minecraft.nbt.CompoundTag());
         trait("frost_package", "{}").onHit(level, mob, victim);
         trait("poison_package", "{}").onHit(level, mob, victim);
         var effects = ArgumentCaptor.forClass(MobEffectInstance.class);

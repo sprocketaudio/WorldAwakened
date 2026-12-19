@@ -14,13 +14,17 @@ import net.minecraft.world.phys.Vec3;
 import net.sprocketgames.worldawakened.mutator.WorldAwakenedGlowStyleState;
 
 public final class WorldAwakenedClientGlowStyleService {
-    private static final Map<Integer, WorldAwakenedGlowStyleState.GlowStyleDefinition> ACTIVE_GLOW_STYLES = new HashMap<>();
+    private static final Map<Integer, net.sprocketgames.worldawakened.network.WorldAwakenedGlowStylePayload> ACTIVE_GLOW_STYLES = new HashMap<>();
 
     private WorldAwakenedClientGlowStyleService() {
     }
 
     public static void upsertGlowStyle(int entityId, WorldAwakenedGlowStyleState.GlowStyleDefinition style) {
-        ACTIVE_GLOW_STYLES.put(entityId, style);
+        upsertGlowStyles(new net.sprocketgames.worldawakened.network.WorldAwakenedGlowStylePayload(entityId,java.util.List.of(new WorldAwakenedGlowStyleState.OwnedStyle("appearance",style)),20,5));
+    }
+
+    public static void upsertGlowStyles(net.sprocketgames.worldawakened.network.WorldAwakenedGlowStylePayload payload) {
+        ACTIVE_GLOW_STYLES.put(payload.entityId(),payload);
     }
 
     public static void removeGlowStyle(int entityId) {
@@ -47,8 +51,8 @@ public final class WorldAwakenedClientGlowStyleService {
         if (ACTIVE_GLOW_STYLES.isEmpty()) {
             return 0;
         }
-        var style = ACTIVE_GLOW_STYLES.get(entity.getId());
-        if (style == null) {
+        var payload = ACTIVE_GLOW_STYLES.get(entity.getId());
+        if (payload == null) {
             return 0;
         }
         if (!entity.isAlive()) {
@@ -59,13 +63,19 @@ public final class WorldAwakenedClientGlowStyleService {
         if (entity.level() != minecraft.level) {
             return 0;
         }
-        if (!style.seeThroughWalls() && isFullyOccluded(minecraft, minecraft.getCameraEntity(),
-                minecraft.gameRenderer.getMainCamera().position(), entity)) {
-            return 0;
-        }
-        return ARGB.opaque(resolvePulsedColor(entity, partialTick, style));
+        boolean occluded = payload.styles().stream().anyMatch(entry -> !entry.style().seeThroughWalls())
+                && isFullyOccluded(minecraft,minecraft.getCameraEntity(),minecraft.gameRenderer.getMainCamera().position(),entity);
+        double ticks=entity.level().getGameTime()+partialTick;
+        var frame=net.sprocketgames.worldawakened.mutator.GlowColorCycle.sample(payload.styles(),occluded,ticks,
+                payload.holdTicks(),payload.transitionTicks());
+        if(frame.isEmpty())return 0;
+        int a=resolvePulsedColor(ticks,frame.get().from()), b=resolvePulsedColor(ticks,frame.get().to());
+        float t=frame.get().blend();
+        int r=Math.round((a>>16&255)*(1-t)+(b>>16&255)*t);
+        int g=Math.round((a>>8&255)*(1-t)+(b>>8&255)*t);
+        int blue=Math.round((a&255)*(1-t)+(b&255)*t);
+        return ARGB.opaque(r<<16|g<<8|blue);
     }
-
     private static boolean isFullyOccluded(
             Minecraft minecraft,
             Entity cameraEntity,
@@ -94,9 +104,7 @@ public final class WorldAwakenedClientGlowStyleService {
         return hitResult.getType() == HitResult.Type.MISS;
     }
 
-    private static int resolvePulsedColor(
-            Entity entity,
-            float partialTick,
+    private static int resolvePulsedColor(double ticks,
             WorldAwakenedGlowStyleState.GlowStyleDefinition style) {
         int baseColor = style.colorRgb() & 0x00FFFFFF;
         float brightnessScale = Mth.clamp(
@@ -104,7 +112,7 @@ public final class WorldAwakenedClientGlowStyleService {
                 WorldAwakenedGlowStyleState.MIN_BRIGHTNESS,
                 WorldAwakenedGlowStyleState.MAX_BRIGHTNESS);
         if (style.pulse()) {
-            float phase = (entity.tickCount + partialTick) * (0.15F * style.pulseSpeed());
+            float phase = (float)ticks * (0.15F * style.pulseSpeed());
             float pulseSwing = Mth.clamp(style.pulseStrength() * 1.8F, 0.12F, 0.55F);
             brightnessScale *= 1.0F + (Mth.sin(phase) * pulseSwing);
             brightnessScale = Mth.clamp(
@@ -119,4 +127,3 @@ public final class WorldAwakenedClientGlowStyleService {
         return (red << 16) | (green << 8) | blue;
     }
 }
-
