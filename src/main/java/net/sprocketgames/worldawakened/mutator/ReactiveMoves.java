@@ -3,8 +3,12 @@ package net.sprocketgames.worldawakened.mutator;
 import com.google.gson.JsonObject;
 import java.util.*;
 import net.minecraft.core.particles.ParticleTypes;
+import net.neoforged.neoforge.network.PacketDistributor;
+import net.sprocketgames.worldawakened.network.FlaringEdgePayload;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.damagesource.DamageSource;
@@ -74,6 +78,8 @@ public final class ReactiveMoves {
             long end=now+(long)n(p,"duration_ticks",40);
             p.putLong("until",end);
             p.putLong("ready",end+(long)n(p,"cooldown_ticks",100));
+            level.playSound(null, mob.getX(), mob.getY(), mob.getZ(),
+                    SoundEvents.BONE_BLOCK_BREAK, SoundSource.HOSTILE, 0.8F, 1.0F);
         }
     }
 
@@ -119,6 +125,10 @@ public final class ReactiveMoves {
         int warning=(int)n(p,"warning_ticks",30);
         attack.ticks++;
         if(charged) {
+            if (attack.ticks == 1) {
+                level.playSound(null, attack.point.x, attack.point.y, attack.point.z,
+                        SoundEvents.LIGHTNING_BOLT_IMPACT, SoundSource.WEATHER, 0.5F, 1.5F);
+            }
             double radius=n(p,"radius",2);
             for(int i=0;i<20;i++) {
                 double angle=i*Math.PI/10;
@@ -143,12 +153,11 @@ public final class ReactiveMoves {
             mob.getNavigation().stop();
             double maximum=n(p,"radius",5), thickness=n(p,"thickness",.3);
             double old=attack.radius;
-            attack.radius=attack.ticks<warning?.55:Math.min(maximum,Math.max(.55,old+n(p,"expansion_speed",.15)));
-            if(attack.ticks%2==0) for(int i=0;i<32;i++) {
-                double angle=i*Math.PI/16;
-                Vec3 edge=ground(level,mob,attack.point,Math.cos(angle)*attack.radius,Math.sin(angle)*attack.radius);
-                if(edge!=null) level.sendParticles(ParticleTypes.FLAME,edge.x,edge.y+.06,edge.z,1,0,0,0,0);
-            }
+            attack.radius = Math.min(maximum, attack.ticks < warning ? 0.55 : Math.max(0.55, old + n(p, "expansion_speed", 0.15)));
+            int expansionTick = attack.ticks - warning;
+            boolean playExpansionSound = expansionTick >= 0 && expansionTick % 5 == 0
+                    && (expansionTick == 0 || attack.radius > old);
+            sendFlaringEdge(level, mob, attack, attack.ticks == 1, playExpansionSound);
             if(attack.ticks>=warning) {
                 for(var player:level.players()) {
                     if(!player.isAlive() || player.isSpectator() || mob.isAlliedTo(player) || attack.hit.contains(player.getUUID())) continue;
@@ -164,6 +173,27 @@ public final class ReactiveMoves {
             }
         }
     }
+    private static void sendFlaringEdge(ServerLevel level, Mob source, Attack attack,
+            boolean playWarningSound, boolean playExpansionSound) {
+        var points = new ArrayList<Vec3>(FlaringEdgePayload.SAMPLE_COUNT);
+        for (int i = 0; i < FlaringEdgePayload.SAMPLE_COUNT; i++) {
+            double angle = 2 * Math.PI * i / FlaringEdgePayload.SAMPLE_COUNT;
+            Vec3 edge = ground(level, source, attack.point, Math.cos(angle) * attack.radius, Math.sin(angle) * attack.radius);
+            if (edge != null) points.add(edge);
+        }
+        if (!points.isEmpty()) {
+            PacketDistributor.sendToPlayersNear(level, null, attack.point.x, attack.point.y, attack.point.z,
+                    32, new FlaringEdgePayload(points));
+            if (playWarningSound) {
+                level.playSound(null, attack.point.x, attack.point.y, attack.point.z,
+                        SoundEvents.BLAZE_SHOOT, SoundSource.HOSTILE, 0.5F, 0.8F);
+            } else if (playExpansionSound) {
+                Vec3 edge = points.getFirst();
+                level.playSound(null, edge.x, edge.y, edge.z, SoundEvents.BLAZE_SHOOT, SoundSource.HOSTILE, 0.5F, 1.0F);
+            }
+        }
+    }
+
     static Vec3 ground(ServerLevel level,Mob source,Vec3 origin,double dx,double dz) {
         double length=Math.sqrt(dx*dx+dz*dz);
         Vec3 last=origin;
@@ -187,7 +217,18 @@ public final class ReactiveMoves {
         var p=mob.getPersistentData().getCompoundOrEmpty(ROOT).getCompoundOrEmpty("replication");
         if(p.getBooleanOr("consumed",false)) return;
         p.putBoolean("consumed",true);
-        for(int i=0;i<(int)n(p,"copy_count",2);i++) MobSummoning.replica(level,mob,n(p,"size",.55),n(p,"health_fraction",.35),p.contains("mutation_chance")?n(p,"mutation_chance",0):-1);
+        int copyCount = (int) n(p, "copy_count", 2);
+        double mutationChance = n(p, "mutation_chance", -1);
+        boolean spawnedCopy = false;
+        for (int i = 0; i < copyCount; i++) {
+            if (MobSummoning.replica(level, mob, n(p, "size", .55), n(p, "health_fraction", .35), mutationChance)) {
+                spawnedCopy = true;
+            }
+        }
+        if (spawnedCopy) {
+            level.playSound(null, mob.getX(), mob.getY(), mob.getZ(),
+                    SoundEvents.EVOKER_PREPARE_SUMMON, SoundSource.HOSTILE, 1.0F, 1.0F);
+        }
     }
     private static void finish(Mob mob,CompoundTag p,long now) {
         p.putLong("ready",now+(long)n(p,"cooldown_ticks",100));

@@ -1,6 +1,8 @@
 package net.sprocketgames.worldawakened.client.render;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.client.Minecraft;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LightningBolt;
 import net.sprocketgames.worldawakened.network.ChargedStrikePayload;
@@ -20,8 +22,12 @@ public final class ChargedStrikeVisual {
   bolt.setId(IDS.decrementAndGet());
   bolt.seed=strike.seed();
   bolt.setVisualOnly(true);
-  bolt.setSilent(true);
   bolt.setPos(strike.x(),strike.y(),strike.z());
   level.addEntity(bolt);
+  var random = bolt.getRandom();
+  level.playLocalSound(strike.x(), strike.y(), strike.z(), SoundEvents.LIGHTNING_BOLT_THUNDER,
+      SoundSource.WEATHER, 10000.0F, 0.8F + random.nextFloat() * 0.2F, false);
+  level.playLocalSound(strike.x(), strike.y(), strike.z(), SoundEvents.LIGHTNING_BOLT_IMPACT,
+      SoundSource.WEATHER, 2.0F, 0.5F + random.nextFloat() * 0.2F, false);
  }
 }

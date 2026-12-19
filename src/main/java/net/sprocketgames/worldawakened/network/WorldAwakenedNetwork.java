@@ -43,13 +43,15 @@ import net.sprocketgames.worldawakened.rarity.RarityDefinition;
 
 public final class WorldAwakenedNetwork {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final String NETWORK_VERSION = "11";
+    private static final String NETWORK_VERSION = "12";
 
     private WorldAwakenedNetwork() {
     }
 
     public static void registerPayloadHandlers(RegisterPayloadHandlersEvent event) {
         PayloadRegistrar registrar = event.registrar(NETWORK_VERSION);
+        registrar.playToClient(FlaringEdgePayload.TYPE, FlaringEdgePayload.CODEC,
+                (payload, context) -> dispatchAscension(payload, context, "handleFlaringEdge"));
         registrar.playToClient(ChargedStrikePayload.TYPE,ChargedStrikePayload.CODEC,
                 (payload,context)->dispatchAscension(payload,context,"handleChargedStrike"));
         registrar.playToClient(GuardOrbitPayload.TYPE,GuardOrbitPayload.CODEC,

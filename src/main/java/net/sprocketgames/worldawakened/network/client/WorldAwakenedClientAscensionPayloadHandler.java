@@ -11,6 +11,16 @@ public final class WorldAwakenedClientAscensionPayloadHandler {
     private WorldAwakenedClientAscensionPayloadHandler() {
     }
 
+    public static void handleFlaringEdge(net.sprocketgames.worldawakened.network.FlaringEdgePayload payload) {
+        var client = Minecraft.getInstance();
+        if (client.level == null) return;
+        for (var point : payload.points()) {
+            var particle = client.particleEngine.createParticle(net.minecraft.core.particles.ParticleTypes.FLAME,
+                    point.x, point.y + 0.06, point.z, 0, 0, 0);
+            if (particle != null) particle.setLifetime(2);
+        }
+    }
+
     public static void handleChargedStrike(net.sprocketgames.worldawakened.network.ChargedStrikePayload payload) {
         net.sprocketgames.worldawakened.client.render.ChargedStrikeVisual.show(payload);
     }
