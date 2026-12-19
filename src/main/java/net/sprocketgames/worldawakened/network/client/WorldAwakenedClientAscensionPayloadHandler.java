@@ -25,19 +25,9 @@ public final class WorldAwakenedClientAscensionPayloadHandler {
         net.sprocketgames.worldawakened.client.render.ChargedStrikeVisual.show(payload);
     }
     public static void handleGuardOrbit(net.sprocketgames.worldawakened.network.GuardOrbitPayload payload) {
-        var mc=net.minecraft.client.Minecraft.getInstance();
-        if(mc.level==null) return;
-        var mob=mc.level.getEntity(payload.entity());
-        if(mob==null || !mob.isAlive()) return;
-        double radius=Math.max(mob.getBbWidth()*.65,.45);
-        for(int i=0;i<3;i++) {
-            double angle=payload.time()*Math.PI/10+i*Math.PI*2/3;
-            var particle=mc.particleEngine.createParticle(net.minecraft.core.particles.ParticleTypes.END_ROD,
-                    mob.getX()+Math.cos(angle)*radius,mob.getY()+mob.getBbHeight()*.5,
-                    mob.getZ()+Math.sin(angle)*radius,0,0,0);
-            if(particle!=null) particle.setLifetime(2);
-        }
+        net.sprocketgames.worldawakened.client.render.BarbedOrbitVisual.show(payload);
     }
+
     public static void handleDetection(net.sprocketgames.worldawakened.network.DetectionPayload payload) {
         net.sprocketgames.worldawakened.client.render.DetectionOverlay.receive(payload);
     }

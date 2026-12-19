@@ -121,6 +121,8 @@ The highest eligible main `order` wins (0 to 1000000). A `branch:true` variation
 
 ## Bestiary
 
+The Journal's Field Notes button shows `[!]` while any discovered note is unread. Each unread note has the same prefix in the list. Opening a note clears its marker, and the button clears after the last unread note is opened.
+
 Save `data/worldawakened/journal_entries/defaults/bulwark.json` with the matching enabled mutator.
 
 ```json

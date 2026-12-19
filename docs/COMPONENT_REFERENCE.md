@@ -3262,7 +3262,7 @@ The source stops navigation during the pulse. A small flame ring forms for 30 ti
 {"type":"worldawakened:barbed_guard","parameters":{"damage":3,"duration_ticks":40,"cooldown_ticks":100}}
 ```
 
-An eligible melee hit opens the guard after landing, with one vanilla bone block break sound. It does not retaliate. Later melee hits during the guard deal thorns damage to the attacker. Projectiles never open or trigger the guard. Three End Rod points orbit once each second, with a two-tick visual trail. The server deadline also ends retaliation and begins the cooldown. This component suppresses the old passive thorns handler on the same mob.
+An eligible melee hit opens the guard after landing, with one vanilla bone block break sound. It does not retaliate. Later melee hits during the guard deal thorns damage to the attacker. Projectiles never open or trigger the guard. Three pointed dripstone visuals orbit outside the mob once each second. They disappear when the guard updates stop. The server deadline also ends retaliation and begins the cooldown. This component suppresses the old passive thorns handler on the same mob.
 
 ### Replication
 

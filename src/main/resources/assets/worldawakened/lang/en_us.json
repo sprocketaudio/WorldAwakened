@@ -58,8 +58,6 @@
   "worldawakened.journal.recap": "The Story So Far",
   "worldawakened.journal.bestiary": "Bestiary",
   "worldawakened.journal.empty_field": "No mutations encountered yet.",
-  "worldawakened.journal.new": "!  %s",
-  "worldawakened.journal.known": "%s",
   "worldawakened.journal.title": "World Awakened",
   "worldawakened.journal.current": "Current Phase",
   "worldawakened.journal.eligible": "Show as current journal phase: %s",
