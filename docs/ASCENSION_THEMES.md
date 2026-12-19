@@ -100,6 +100,8 @@ Reward definitions can provide `"icon":{"item":"minecraft:diamond"}` or `"icon":
 
 Cards with three or more effects reserve extra room for mechanics by shrinking the icon frame. If effects overflow, focus the card for a summary or use Inspect to scroll through every effect.
 
+The Field Notes button and unread entries use `colors.journal_unread` for the `[!]` prefix. Its default is gold (`#FFCE45`).
+
 The renderer clamps dimensions to the viewport, centres the last page and keeps action buttons visible. **Details** (called **Inspect** in MainFrame) keeps the framed reward icon at the top. Card artwork surrounds the icon and the outer rim. The reading area uses the opaque `colors.background` behind the full text, so check its contrast against all text colours. Use a contrasting palette and verify small windows, translations, focused cards and disabled controls.
 
 ### Appearance states and rarity

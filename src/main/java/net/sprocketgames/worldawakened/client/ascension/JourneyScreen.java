@@ -43,8 +43,11 @@ public final class JourneyScreen extends Screen {
         discoveries.replaceAll(e->e.id().equals(id) ? new net.sprocketgames.worldawakened.network.NarrativeEntry(
                 id,e.name(),"known",true) : e);
     }
-    private static Component fieldNoteLabel(Component name, boolean unread) {
-        return unread ? Component.literal("[!] ").append(name) : name;
+    private Component fieldNoteLabel(Component name, boolean unread) {
+        if (!unread) return name;
+        return Component.empty()
+                .append(Component.literal("[!] ").withStyle(style -> style.withColor(theme.color("journal_unread"))))
+                .append(name);
     }
 
     private void openLibrary(boolean bestiary) {
@@ -380,7 +383,8 @@ public final class JourneyScreen extends Screen {
             }
             if (isHoveredOrFocused() && font.width(getMessage())>getWidth()-12)
                 g.setTooltipForNextFrame(font,font.split(getMessage(),Math.min(280,JourneyScreen.this.width-32)),mx,my);
-            c.line(AscensionCanvas.line(font,theme,getMessage().getString(),getWidth()-12,theme.color("title"),1),mid,getY()+7,1);
+            c.line(AscensionCanvas.styledLine(font, theme, getMessage(), getWidth() - 12, theme.color("title")),
+                    mid, getY() + 7, 1);
         }
     }
 }

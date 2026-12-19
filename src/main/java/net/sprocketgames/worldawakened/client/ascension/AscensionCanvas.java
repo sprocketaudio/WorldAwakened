@@ -4,6 +4,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
 import net.sprocketgames.worldawakened.client.ascension.AscensionTheme.Direction;
@@ -54,6 +55,15 @@ final class AscensionCanvas {
             width = font.width(component);
         }
         return new Line(component.getVisualOrderText(),width,color,size);
+    }
+
+    static Line styledLine(Font font, AscensionTheme theme, Component text, int maxWidth, int color) {
+        FormattedText line = text.copy().withStyle(Style.EMPTY.withFont(theme.text().font()));
+        if (font.width(line) > maxWidth) {
+            Component ellipsis = styled(theme, "…");
+            line = FormattedText.composite(font.substrByWidth(line, Math.max(0, maxWidth - font.width(ellipsis))), ellipsis);
+        }
+        return new Line(net.minecraft.locale.Language.getInstance().getVisualOrder(line), font.width(line), color, 1);
     }
 
     void line(Line line, int midX, int y, float opacity) {
