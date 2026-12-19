@@ -11,6 +11,9 @@ public final class WorldAwakenedClientAscensionPayloadHandler {
     private WorldAwakenedClientAscensionPayloadHandler() {
     }
 
+    public static void handleChargedStrike(net.sprocketgames.worldawakened.network.ChargedStrikePayload payload) {
+        net.sprocketgames.worldawakened.client.render.ChargedStrikeVisual.show(payload);
+    }
     public static void handleGuardOrbit(net.sprocketgames.worldawakened.network.GuardOrbitPayload payload) {
         var mc=net.minecraft.client.Minecraft.getInstance();
         if(mc.level==null) return;

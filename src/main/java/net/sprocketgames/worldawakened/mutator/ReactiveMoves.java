@@ -133,6 +133,9 @@ public final class ReactiveMoves {
                             ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,mob)).getType()!=HitResult.Type.MISS) continue;
                     victim.hurtServer(level,level.damageSources().mobAttack(mob),(float)n(p,"damage",6));
                 }
+                net.neoforged.neoforge.network.PacketDistributor.sendToPlayersNear(level,null,
+                        attack.point.x,attack.point.y,attack.point.z,64,
+                        new net.sprocketgames.worldawakened.network.ChargedStrikePayload(attack.point.x,attack.point.y,attack.point.z,level.getRandom().nextLong()));
                 level.sendParticles(ParticleTypes.ELECTRIC_SPARK,attack.point.x,attack.point.y+.5,attack.point.z,24,radius*.3,.5,radius*.3,.1);
                 finish(mob,p,now);
             }

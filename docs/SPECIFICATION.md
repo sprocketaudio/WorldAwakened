@@ -4852,3 +4852,7 @@ Glow state stores owned source entries keyed by authored mutation ID and compone
 ## Successful on-hit visual feedback
 
 On-hit components persist a compiled optional success-burst emitter with their effect state. The combat path rolls chance, resolves the registered effect and calls the normal effect application API. Only a true result may emit the burst. A weak per-victim server map holds a shared cosmetic cooldown, with no per-tick work or saved player mutation. Emit at the victim body centre through normal server particle tracking. Explicit on-hit Slowness takes precedence over frost_package's separate Slowness application. Other elemental package behaviour stays independent.
+
+## Charged strike visual
+
+At the end of its warning, Charged sends a short lightning visual to players within 64 blocks. The client renders Minecraft's bolt geometry for six ticks without invoking vanilla lightning tick behaviour. The server keeps the existing configured damage and collider checks. No weather entity, fire, lightning-rod activation, copper changes, entity conversion or lightning sounds are produced.

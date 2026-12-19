@@ -3246,7 +3246,7 @@ These server components retain the authored mutation identity. All values are re
 {"type":"worldawakened:charged_strike","parameters":{"range":20,"warning_ticks":30,"radius":2,"damage":6,"cooldown_ticks":100,"shared_pause_ticks":40}}
 ```
 
-Electric sparks mark a fixed target position. Damage follows the warning, with a collider trace to each victim. Nearby sources within 32 blocks share a pause. This is an electric damage pulse using sparks, not a weather lightning entity. It has no ignition or terrain effects.
+Electric sparks mark a fixed target position. Damage follows the warning, with a collider trace to each victim. Nearby sources within 32 blocks share a pause. At release, a vanilla lightning bolt visual strikes the locked position. Its short client visual never runs vanilla lightning world interactions or sounds. WA applies the configured damage separately, with no ignition or terrain effects.
 
 ### Flaring ring
 
