@@ -192,3 +192,5 @@ Build with `.\gradlew.bat build` on Windows or `./gradlew build` on Linux or mac
 ### Optional journal pages
 
 Pack authors can deliver themed stories, write milestone recaps with optional illustrated chapters and add a personal bestiary for mutations encountered in combat. Players open them with J. See the [authoring guide](docs/NARRATIVES_AND_JOURNAL.md) and [example pack](example_datapacks/journal).
+
+Encounter plans add bounded active hostile spawns, wave objectives and participation-based rewards to the existing invasion profiles. Existing pressure-only definitions still load. Resource packs can restyle the event HUD through the Ascension theme's `pressure_hud` section.

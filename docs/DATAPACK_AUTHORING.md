@@ -2395,3 +2395,44 @@ For a registered attribute, this component adds 10% of base movement speed, incr
 ```
 
 Use `highest` on every competing bonus. Leave it out to keep ordinary stacking. For modded attributes, check that the provider is installed and attaches the attribute to the target mob. Put optional effects in separate definitions if the pack must also run without their provider.
+
+## 0.3.6 Encounter authoring
+
+An invasion profile may include an `encounter` object. The existing profile fields still select its dimension, biome, stage gate, trigger mode, warning, cooldown and display name. Set `mode` to `pressure_only`, `invasion` or `combined`. `invasion` starts enemies without increasing ambient mutation pressure. `combined` does both. A profile without `encounter` keeps the earlier pressure event behaviour.
+
+A small guaranteed encounter can use the following fields. It requires a player in the selected dimension and respects the profile's existing conditions.
+
+```json
+{
+  "schema_version": 1,
+  "id": "example:scouts",
+  "display_name": {"text": "Scouts"},
+  "trigger_mode": "command_forced",
+  "duration_seconds": 120,
+  "warning_seconds": 10,
+  "pressure_modifier": 1,
+  "encounter": {
+    "mode": "invasion",
+    "pool": [{"entity": "minecraft:zombie", "weight": 3}, {"entity": "minecraft:skeleton", "weight": 1}],
+    "count": 4,
+    "group_size": 2,
+    "interval_ticks": 40,
+    "max_active": 6,
+    "max_total": 12,
+    "min_distance": 18,
+    "max_distance": 32,
+    "attempts": 8,
+    "objective": "clear",
+    "xp": 50,
+    "stage_overrides": [{"stage": "example:late", "count": 8}]
+  }
+}
+```
+
+Run `/wa invasion start example:scouts` to test it. A simple pressure event uses `{"mode":"pressure_only","objective":"survive"}` in `encounter`. A wave event replaces top-level `pool` and `count` with `waves`, an ordered array of objects containing `pool`, `count`, `prepare_seconds`, `interval_ticks`, `mutation_chance`, `mutation_pool`, `max_active`, `commander`, and `delay_seconds`. A commander is an enemy entry like `{"entity":"minecraft:evoker","name":"The Herald"}`. Set `objective` to `commander` to finish when it dies. Mutation entries accept a `mutations` array of authored IDs. An entry with `entity` set to `biome` samples the local hostile biome population. Entity tags use `#namespace:tag`.
+
+The last unlocked `stage_overrides` row takes priority. Rows can replace `waves`, counts, group size, intervals, mutation chance, caps, duration, rewards, weight and frequency. Set `per_extra_player` to scale wave counts. `audience` accepts `player`, `party` or `shared`. Set `once` to true for one run per audience. Existing `conditions` and `stage_filters` still apply. The `trigger_stage` field can require an unlocked stage. Use a narrative's `on_stage` for the pre-event story, then `warning_story` and `start_story` for encounter narration. These stories are granted to participants and the encounter waits for their completion before it spawns enemies.
+
+A wave can set `health_multiplier` and `damage_multiplier`. Existing mutation components support stage values and forced mutations retain their original IDs. Encounter completion requires tagged enemies from the running instance. Participants must remain near the encounter to qualify for rewards. `success_story`, `failure_story`, `success_stage`, `success_offer`, `success_flag`, `failure_flag`, `success_advancement`, `success_loot`, `xp` and `item` provide optional results. Operators can inspect `/wa invasion encounters`, advance a wave with `/wa invasion advance <instance>` and end a run with `success`, `fail` or `cancel` in place of `advance`.
+
+Spawn positions use loaded chunks, a supporting block, light and sky settings, a player distance, collision checks and NeoForge spawn checks. `placement_attempts_per_tick` and `max_encounter_enemies` in the server config bound work across encounters. The saved profile and audience cooldown prevent a fresh run after restart. An unfinished run terminates after restart and its tagged enemies are rejected when their chunks load. No timed objective reward is issued for an interrupted run.

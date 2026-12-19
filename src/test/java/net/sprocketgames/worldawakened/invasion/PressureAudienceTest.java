@@ -56,7 +56,7 @@ class PressureAudienceTest {
                         """)), Optional.of(JsonParser.parseString("""
                         {"all_of":["test:first"]}
                         """)), List.of(Level.OVERWORLD.identifier()), List.of(), 1, Optional.empty(), Optional.of(10),
-                90, 1.5, Optional.empty(), List.of("night"));
+                90, 1.5, Optional.empty(), new InvasionProfileDefinition.Options(List.of("night"), Optional.empty()));
         var packs = mock(WorldAwakenedDatapackService.class);
         var snapshot = mock(WorldAwakenedDatapackSnapshot.class);
         var data = mock(WorldAwakenedCompiledData.class);

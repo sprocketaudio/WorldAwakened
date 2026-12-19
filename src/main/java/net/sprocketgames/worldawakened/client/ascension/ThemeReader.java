@@ -35,7 +35,7 @@ final class ThemeReader {
     }
 
     AscensionTheme read(String id, JsonObject root) {
-        keys(root, Set.of("parent","textures","colors","layout","text","ambient","states","rarities","animations","sounds","labels","reader"));
+        keys(root, Set.of("parent","textures","colors","layout","text","ambient","states","rarities","animations","sounds","labels","reader","pressure_hud"));
         JsonObject l = object(root, "layout");
         keys(l,Set.of("width","height","gap","padding","columns","footer_gap","icon","frame","icon_offset","ornament","button_height"));
         Layout layout = new Layout(integer(l,"width",148,112,260), integer(l,"height",200,160,340),
@@ -102,7 +102,7 @@ final class ThemeReader {
         keys(states,STATES);
         return new AscensionTheme(id, textures(object(root,"textures")), Map.copyOf(colors), layout,
                 text,ambient,treatments(states,false),treatments(object(root,"rarities"),true),
-                Map.copyOf(animations),Map.copyOf(sounds),Map.copyOf(labels),reader);
+                Map.copyOf(animations),Map.copyOf(sounds),Map.copyOf(labels),reader,hud(object(root,"pressure_hud"),text,colors));
     }
 
     private Map<String,Treatment> treatments(JsonObject source, boolean rarity) {
@@ -119,8 +119,42 @@ final class ThemeReader {
         return Map.copyOf(result);
     }
 
-    private Map<String,Sprite> textures(JsonObject source) {
-        keys(source,SLOTS);
+    private Map<String,Hud> hud(JsonObject root, Typography typography, Map<String,Integer> colors) {
+        var states = Set.of("warning","active","success","failure");
+        keys(root,Set.of("defaults","warning","active","success","failure"));
+        var result = new HashMap<String,Hud>();
+        for (String state : states) {
+            JsonObject o = object(root,"defaults").deepCopy();
+            var specific = object(root,state);
+            var images = object(o,"textures").deepCopy();
+            object(specific,"textures").entrySet().forEach(e -> images.add(e.getKey(),e.getValue()));
+            specific.entrySet().forEach(e -> o.add(e.getKey(),e.getValue()));
+            keys(o,Set.of("textures","anchor","x","y","width","scale","icon_size","bar_height","accent","title","body",
+                    "timer","background","font","shadow","title_scale","body_scale","hold_ms","label"));
+            String anchor = string(o,"anchor","top_left");
+            if (!Set.of("top_left","top_center","top_right","bottom_left","bottom_center","bottom_right","center").contains(anchor))
+                throw invalid("HUD anchor",anchor);
+            FontDescription font = typography.font();
+            if (o.has("font")) {
+                var id = identifier(string(o,"font","minecraft:default"));
+                if (!id.toString().equals("minecraft:default")) asset(id.withPath(path -> "font/"+path+".json"));
+                font = new FontDescription.Resource(id);
+            }
+            result.put(state,new Hud(anchor,integer(o,"x",0,-4096,4096),integer(o,"y",0,-4096,4096),
+                    integer(o,"width",218,130,600),number(o,"scale",1,.5f,3),integer(o,"icon_size",24,0,40),
+                    integer(o,"bar_height",4,0,16),textures(images,Set.of("background","frame","track","fill","icon")),
+                    color(o,"accent",colors.get(state.equals("warning")?"heading":state.equals("success")?"positive":"negative")),
+                    color(o,"title",0xffffff),color(o,"body",0xced9dc),color(o,"timer",0xf4f6f9),color(o,"background",0x090e17),
+                    font,bool(o,"shadow",typography.shadow()),number(o,"title_scale",1,.65f,2),
+                    number(o,"body_scale",1,.65f,2),integer(o,"hold_ms",4500,500,30000),string(o,"label","")));
+        }
+        return Map.copyOf(result);
+    }
+
+    private Map<String,Sprite> textures(JsonObject source) { return textures(source,SLOTS); }
+
+    private Map<String,Sprite> textures(JsonObject source, Set<String> allowed) {
+        keys(source,allowed);
         Map<String,Sprite> result = new HashMap<>();
         for (String key : source.keySet()) {
             JsonObject obj = object(source,key);

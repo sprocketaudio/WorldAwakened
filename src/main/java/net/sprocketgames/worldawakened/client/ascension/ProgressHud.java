@@ -70,7 +70,7 @@ public final class ProgressHud {
                 if (!WorldAwakenedClientConfig.SHOW_STAGE_TOASTS.get()) return;
                 banners.add(message);
             }
-            case "pressure", "end" -> {
+            case "pressure", "end", "success", "failure" -> {
                 pressure = message;
                 receivedAt = now();
             }
@@ -100,8 +100,7 @@ public final class ProgressHud {
         int y = 6;
         if (phase != null) y = drawPhase(g, phase, banners.millis()) + 4;
         if (pressure != null && WorldAwakenedClientConfig.SHOW_INVASION_WARNING_OVERLAY.get()) {
-            drawPressure(g, y, now() - receivedAt);
-            y += 50;
+            y = drawPressure(g, y, now() - receivedAt);
         }
         if (status != null && (status.unread()>0 || status.stories()>0 || status.pending()>0))
             JournalIndicator.draw(g,status,binding().getString(),pulse,y);
@@ -151,37 +150,92 @@ public final class ProgressHud {
         return clock;
     }
 
-    static void drawPressure(GuiGraphicsExtractor g, int y, long age) {
+    static int drawPressure(GuiGraphicsExtractor g, int y, long age) {
         var p = pressure;
-        if (p == null) return;
-        boolean end = p.kind().equals("end");
-        if (age >= (end ? 4500 : p.endMillis())) {
-            pressure = null;
-            return;
-        }
-        boolean warning = age < p.warningMillis();
+        if (p == null) return y;
+        boolean end = !p.kind().equals("pressure");
+        boolean warning = !end && age < p.warningMillis();
+        String state = end ? (p.kind().equals("failure") ? "failure" : "success") : warning ? "warning" : "active";
         var theme = AscensionThemes.resolve("",p.theme());
-        var font = Minecraft.getInstance().font;
-        int x = 6, w = Math.min(202,g.guiWidth()-12);
-        int accent = theme.color(end ? "positive" : warning ? "heading" : "negative");
-        int h = end ? 31 : 46;
-        g.fill(x,y,x+w,y+h,0xdb090e17);
-        g.fill(x,y,x+2,y+h,0xff000000|accent);
-        long left = (warning ? p.warningMillis() : p.endMillis()) - age;
-        String time = end ? "" : timer(left);
-        String label = Component.translatable("worldawakened.hud." + (end ? "end" : warning ? "warning" : "active")).getString();
-        g.text(font,label,x+8,y+5,0xff000000|accent,true);
-        g.text(font,time,x+w-font.width(time)-6,y+5,0xfff4f6f9,true);
-        g.text(font,font.plainSubstrByWidth(p.title().getString(),w-15),x+8,y+17,0xffffffff,true);
-        if (!end) {
-            g.text(font,font.plainSubstrByWidth(p.description().getString(),w-15),x+8,y+29,0xffced9dc,true);
-            double fraction = (double) left / Math.max(1,warning ? p.warningMillis() : p.durationMillis());
-            g.fill(x+2,y+h-2,x+2+(int)((w-2)*Math.clamp(fraction,0,1)),y+h,0xff000000|accent);
+        var hud = theme.pressureHud().get(state);
+        if (age >= (end ? hud.hold() : p.endMillis())) {
+            pressure = null;
+            return y;
         }
+        var font = Minecraft.getInstance().font;
+        var canvas = new AscensionCanvas(g,theme,font,false,0);
+        int w = hud.width();
+        int row = (int)Math.ceil(hud.bodyScale()*11);
+        int titleY = row+6;
+        int detailY = titleY+(int)Math.ceil(hud.titleScale()*11);
+        int h = Math.max(hud.iconSize()+12,detailY+(end ? 0 : row)+6)+(end ? 0 : hud.barHeight());
+        float scale = Math.min(hud.scale(),Math.min((g.guiWidth()-12f)/w,(g.guiHeight()-12f)/h));
+        if (scale <= 0) return y;
+        int width = Math.round(w*scale), height = Math.round(h*scale);
+        String anchor = hud.anchor();
+        int x = anchor.endsWith("left") ? 6 : anchor.endsWith("right") ? g.guiWidth()-width-6 : (g.guiWidth()-width)/2;
+        int top = anchor.startsWith("bottom") ? g.guiHeight()-height-44 :
+                anchor.equals("center") ? (g.guiHeight()-height)/2 : y;
+        x = Math.clamp(x+hud.x(),0,g.guiWidth()-width);
+        top = Math.clamp(top+hud.y(),0,g.guiHeight()-height);
+        var pose = g.pose();
+        pose.pushMatrix();
+        pose.translate(x,top);
+        pose.scale(scale,scale);
+        var images = hud.sprites();
+        g.fill(0,0,w,h,0xe6000000|hud.background());
+        if (images.containsKey("background")) canvas.sprite(images.get("background"),0,0,w,h,-1);
+
+        var icon = images.get("icon");
+        var id = p.icon().isEmpty() ? null : net.minecraft.resources.Identifier.tryParse(p.icon());
+        if (id!=null && id.getPath().endsWith(".png")) icon = new AscensionTheme.Sprite(id,1,1,0);
+        int inset = 8;
+        if (icon!=null && hud.iconSize()>0) {
+            canvas.sprite(icon,7,(h-hud.iconSize())/2,hud.iconSize(),hud.iconSize(),-1);
+            inset += hud.iconSize()+5;
+        }
+        long left = (warning ? p.warningMillis() : p.endMillis())-age;
+        String clock = end ? "" : timer(left);
+        String label = hud.label().isBlank() ? Component.translatableWithFallback("worldawakened.hud."+state,
+                state.equals("failure") ? "Event failed" : state.equals("success") ? "Event complete" :
+                        state.equals("warning") ? "Warning" : "Active").getString() : Component.translatableWithFallback(hud.label(),hud.label()).getString();
+        var style = net.minecraft.network.chat.Style.EMPTY.withFont(hud.font());
+        int clockWidth = (int)Math.ceil(font.width(Component.literal(clock).withStyle(style))*hud.bodyScale());
+        hudText(g,hud,label,inset,6,w-inset-clockWidth-12,hud.accent(),hud.bodyScale());
+        hudText(g,hud,clock,w-clockWidth-7,6,clockWidth+1,hud.timer(),hud.bodyScale());
+        hudText(g,hud,p.title().getString(),inset,titleY,w-inset-7,hud.title(),hud.titleScale());
+        if (!end) {
+            hudText(g,hud,p.description().getString(),inset,detailY,w-inset-7,hud.body(),hud.bodyScale());
+            double fraction = p.progress()>=0 ? p.progress() : (double)left/Math.max(1,warning?p.warningMillis():p.durationMillis());
+            int bar = hud.barHeight(), by = h-bar-4, fill = (int)((w-14)*Math.clamp(fraction,0,1));
+            if (bar>0) {
+                if (images.containsKey("track")) canvas.sprite(images.get("track"),7,by,w-14,bar,-1);
+                else g.fill(7,by,w-7,by+bar,0x99000000);
+                if (images.containsKey("fill")) canvas.sprite(images.get("fill"),7,by,fill,bar,-1);
+                else g.fill(7,by,7+fill,by+bar,0xff000000|hud.accent());
+            }
+        }
+        canvas.sprite(images.get("frame"),0,0,w,h,-1);
+        pose.popMatrix();
+        return top < y+height ? Math.max(y,top+height+4) : y;
+    }
+
+    private static void hudText(GuiGraphicsExtractor g, AscensionTheme.Hud hud, String text,int x,int y,int width,int color,float scale) {
+        if (width<=0 || text.isBlank()) return;
+        var font = Minecraft.getInstance().font;
+        var style = net.minecraft.network.chat.Style.EMPTY.withFont(hud.font());
+        var line = Component.literal(text).withStyle(style);
+        if (font.width(line)*scale>width)
+            line = Component.literal(font.substrByWidth(line,Math.max(1,(int)(width/scale)-10)).getString()+"…").withStyle(style);
+        g.pose().pushMatrix();
+        g.pose().translate(x,y);
+        g.pose().scale(scale,scale);
+        g.text(font,line,0,0,0xff000000|color,hud.shadow());
+        g.pose().popMatrix();
     }
 
     static Component eventSummary() {
-        if (pressure == null || pressure.kind().equals("end")) return Component.empty();
+        if (pressure == null || !pressure.kind().equals("pressure")) return Component.empty();
         long age = now()-receivedAt;
         if (age >= pressure.endMillis()) return Component.empty();
         boolean warning = age < pressure.warningMillis();

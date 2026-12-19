@@ -4834,3 +4834,7 @@ Phase 3 completion confirmation:
 ## Mutation stage overrides
 
 Resolve the last matching authored stage override against the attributed player or server's unlocked stage snapshot at application. Compile numeric alternatives during reload. Persist resolved parameters and permanent modifiers or combat state with the original mutation identity. Existing spawn eligibility, rarity, power, Field Notes and previously applied mobs remain unchanged. See [component details](COMPONENT_REFERENCE.md#mutation-scaling-and-penetration) and [stacking](COMPOSITION_AND_STACKING.md#mob-attribute-stacking).
+
+## 0.3.6 encounter runtime
+
+The optional invasion profile `encounter` object compiles a bounded plan at reload. Scheduler selection uses existing eligibility and cooldown checks. Encounter instances own participating players, tagged enemies, wave state and a shared spawn budget. A terminal result grants rewards only to present participants and closes the instance once. Persistent profile cooldowns and one-time audience keys prevent a restart reroll. Unfinished encounters end at restart and orphaned tagged enemies are rejected on load. Pressure-only definitions still use the earlier pressure scheduler when no encounter object is present.

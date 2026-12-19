@@ -65,6 +65,7 @@ public final class WorldAwakenedCommonConfig {
     public static final ModConfigSpec.IntValue GLOBAL_COOLDOWN_MINUTES;
     public static final ModConfigSpec.IntValue WARNING_SECONDS;
     public static final ModConfigSpec.IntValue MAX_CONCURRENT_INVASIONS;
+    public static final ModConfigSpec.IntValue ENCOUNTER_ATTEMPTS, ENCOUNTER_MOBS;
 
     public static final ModConfigSpec.BooleanValue ENABLE_ASCENSION;
     public static final ModConfigSpec.ConfigValue<String> ASCENSION_THEME;
@@ -175,6 +176,8 @@ public final class WorldAwakenedCommonConfig {
         ENABLE_INVASIONS = builder.define("enable_invasions", true);
         GLOBAL_COOLDOWN_MINUTES = builder.defineInRange("global_cooldown_minutes", 90, 0, Integer.MAX_VALUE);
         WARNING_SECONDS = builder.defineInRange("warning_seconds", 20, 0, Integer.MAX_VALUE);
+        ENCOUNTER_ATTEMPTS = builder.defineInRange("placement_attempts_per_tick", 16, 1, 256);
+        ENCOUNTER_MOBS = builder.defineInRange("max_encounter_enemies", 64, 1, 1024);
         MAX_CONCURRENT_INVASIONS = builder.defineInRange("max_concurrent_invasions", 1, 0, 16);
         builder.pop();
 

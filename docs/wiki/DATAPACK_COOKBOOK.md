@@ -540,3 +540,7 @@ See [the component catalogue](../COMPONENT_REFERENCE.md) for the other effects a
 Open **Mob Mutations**, edit a named mutation and choose **Configure** on a numeric effect. Set the starting amount, open **Stage overrides**, then search for a stage with **Add stage**. Enter the replacement value. Add later stages last. Use the arrows to revisit entries and click the stage name to remove an entry. Return with **Back**, save the component and apply the mutation.
 
 Test with fresh mobs before and after an unlock. The earlier mob should keep its old stats and both should reveal the same Field Notes entry. For two mutations that each grant 20 attack damage, select **Highest** on both to cap their combined bonus at 20. See [JSON examples](../DATAPACK_AUTHORING.md#stage-scaled-mutations).
+
+## Building an encounter
+
+Create an invasion profile in `data/<your namespace>/invasion_profiles/` and add an `encounter` object. Start with a pool of hostile mobs, `count`, `max_active`, `max_total` and a `clear` objective. Test with `/wa invasion start <profile ID>` and inspect `/wa invasion encounters`. Place a player in the target dimension. The event will wait for any configured opening story before its first wave. Use the authoring guide's [0.3.6 encounter example](../DATAPACK_AUTHORING.md#036-encounter-authoring) to add waves, stage scaling and rewards.

@@ -16,7 +16,11 @@ public record ProgressHudPayload(
         Component description,
         long warningMillis,
         long endMillis,
-        long durationMillis) implements CustomPacketPayload {
+        long durationMillis, String icon, float progress) implements CustomPacketPayload {
+    public ProgressHudPayload(String theme,String kind,String journalTitle,Component title,Component description,
+            long warningMillis,long endMillis,long durationMillis) {
+        this(theme,kind,journalTitle,title,description,warningMillis,endMillis,durationMillis,"",-1);
+    }
     public static final Type<ProgressHudPayload> TYPE = new Type<>(WorldAwakenedConstants.id("progress_hud"));
     public static final StreamCodec<RegistryFriendlyByteBuf, ProgressHudPayload> CODEC = StreamCodec.composite(
             ByteBufCodecs.stringUtf8(256), ProgressHudPayload::theme,
@@ -27,7 +31,8 @@ public record ProgressHudPayload(
             ByteBufCodecs.VAR_LONG, ProgressHudPayload::warningMillis,
             ByteBufCodecs.VAR_LONG, ProgressHudPayload::endMillis,
             ByteBufCodecs.VAR_LONG, ProgressHudPayload::durationMillis,
-            ProgressHudPayload::new);
+            ByteBufCodecs.stringUtf8(256), ProgressHudPayload::icon,
+            ByteBufCodecs.FLOAT, ProgressHudPayload::progress, ProgressHudPayload::new);
 
     @Override public Type<ProgressHudPayload> type() { return TYPE; }
 }

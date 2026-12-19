@@ -540,7 +540,20 @@ public final class WorldAwakenedMutatorService {
                 graph.selectorIndex().wildcardPools().size());
     }
 
+    public boolean applyEncounter(ServerLevel level, Mob mob, Identifier pool, List<Identifier> forced, boolean extra,
+            ServerPlayer participant) {
+        var request = new EvaluationRequest(MutationRunMode.LIVE_SPAWN, level, mob.blockPosition(), mob.getType(),
+                mob, WorldAwakenedMobSpawnOrigin.OTHER, false, Optional.ofNullable(pool), Optional.empty());
+        var result = evaluateInternal(request, forced, extra, participant);
+        return result.liveApplied() && result.selectedMutatorIds().containsAll(forced);
+    }
+
     private MutatorRunResult evaluateInternal(EvaluationRequest request) {
+        return evaluateInternal(request, List.of(), false, null);
+    }
+
+    private MutatorRunResult evaluateInternal(EvaluationRequest request, List<Identifier> forced, boolean extra,
+            ServerPlayer participant) {
         Identifier entityTypeId = BuiltInRegistries.ENTITY_TYPE.getKey(request.entityType());
         Identifier dimensionId = request.level().dimension().identifier();
         String traceId = nextTraceId();
@@ -560,7 +573,9 @@ public final class WorldAwakenedMutatorService {
                 datapackService.currentSnapshot(),
                 "mutator.evaluate:" + request.mode().name().toLowerCase(Locale.ROOT));
         CompiledGraph graph = compiledGraph(pinnedSnapshot);
-        SpawnStageResolution stageResolution = resolveSpawnStageResolution(request.level(), request.pos());
+        SpawnStageResolution stageResolution = participant == null ? resolveSpawnStageResolution(request.level(), request.pos())
+                : new SpawnStageResolution(stageService.getActiveStages(request.level(), participant),
+                        WorldAwakenedConfigService.settings().progressionMode(), Optional.of(participant), false);
         if (stageResolution.attributionRequiredButMissing()) {
             return new MutatorRunResult(
                     traceId,
@@ -783,7 +798,7 @@ public final class WorldAwakenedMutatorService {
                 request.mode(),
                 chanceResult,
                 traceId);
-        if (!chanceResult.passed()) {
+        if (participant == null && !chanceResult.passed()) {
             markProcessedIfLive(context.liveMob());
             return new MutatorRunResult(
                     traceId,
@@ -852,7 +867,9 @@ public final class WorldAwakenedMutatorService {
             eligibleMutators.add(new EligibleMutatorCandidate(mutator, mutatorRef.weight(), preview));
         }
 
-        MutationSelection selection = selectMutators(
+        MutationSelection selection = participant != null && (!forced.isEmpty() || extra)
+                ? encounterSelection(eligibleMutators, forced, extra, enforcedCap, context, traceId)
+                : selectMutators(
                 request.forcedMutatorId(),
                 selectedPool,
                 eligibleMutators,
@@ -1491,6 +1508,33 @@ public final class WorldAwakenedMutatorService {
         if (chance <= 0.0D) return false;
         if (chance >= 1.0D) return true;
         return deterministicRoll(context, pool.id(), traceId, "additional_mutation_chance", additionalIndex) < chance;
+    }
+
+    private static MutationSelection encounterSelection(List<EligibleMutatorCandidate> candidates,
+            List<Identifier> forced, boolean extra, int cap, EvaluationContext context, String trace) {
+        var selected = new ArrayList<EligibleMutatorCandidate>();
+        var counts = new java.util.HashMap<String,Integer>();
+        var limits = new java.util.HashMap<String,Integer>();
+        if (forced.size() > cap) return MutationSelection.curated(List.of());
+        for (Identifier id : forced) {
+            var next = candidates.stream().filter(c -> c.mutator().id().equals(id)).findFirst();
+            if (next.isEmpty() || compatibilityRejection(next.get(), selected, counts, limits).isPresent())
+                return MutationSelection.curated(List.of());
+            selected.add(next.get());
+            recordStacking(next.get(), counts, limits);
+        }
+        int limit = Math.min(cap, Math.max(1, forced.size()) + (extra ? 1 : 0));
+        while (selected.size() < limit) {
+            var choices = candidates.stream().filter(c -> !selected.contains(c)
+                    && compatibilityRejection(c, selected, counts, limits).isEmpty()).toList();
+            if (choices.isEmpty()) break;
+            var next = weightedPick(choices.stream().map(c -> new WeightedCandidate<>(c, c.weight())).toList(),
+                    deterministicSeed(context, trace, "encounter", selected.size())).orElse(null);
+            if (next == null) break;
+            selected.add(next);
+            recordStacking(next, counts, limits);
+        }
+        return MutationSelection.curated(List.copyOf(selected));
     }
 
     private static void recordStacking(

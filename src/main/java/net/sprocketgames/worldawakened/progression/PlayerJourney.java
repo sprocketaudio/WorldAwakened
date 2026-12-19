@@ -35,7 +35,13 @@ public final class PlayerJourney {
     private record Seen(long instance, boolean warning, Component name, long refreshAt) {}
     private final Map<ServerPlayer, Seen> seen = new WeakHashMap<>();
 
-    private static String theme() {
+    public static void encounterHud(ServerPlayer player,String state,String title,String detail,long warning,long end,
+            long duration,String icon,float progress) {
+        send(player,new ProgressHudPayload(theme(),state,"",Component.literal(title),Component.literal(detail),
+                warning,end,duration,icon,progress));
+    }
+
+    private static String theme() { // Selected resource pack theme
         return WorldAwakenedConfigService.settings().ascensionTheme();
     }
 
@@ -215,6 +221,10 @@ public final class PlayerJourney {
         var level = player.level();
         var data = WorldAwakenedWorldProgressionSavedData.get(level);
         var previous = seen.get(player);
+        if (INVASION_SERVICE.usesEncounterHud(player)) {
+            seen.remove(player);
+            return;
+        }
         var event = INVASION_SERVICE.playerContext(level, player);
         long now = System.currentTimeMillis();
         if (!event.invasionActive()) {

@@ -1,4 +1,18 @@
 {
+  "pressure_hud": {
+    "defaults": {
+      "anchor": "top_left", "width": 222, "scale": 1, "icon_size": 19,
+      "textures": {
+        "background": {"id": "worldawakened:textures/gui/ascension/default/trim.png", "width": 64, "height": 64, "slice": 16},
+        "frame": {"id": "worldawakened:textures/gui/ascension/default/border.png", "width": 64, "height": 64, "slice": 16},
+        "icon": {"id": "worldawakened:textures/gui/ascension/default/spark.png"}
+      }
+    },
+    "warning": {"accent": "#FFD379"},
+    "active": {"accent": "#FF9075"},
+    "success": {"accent": "#95EDBF"},
+    "failure": {"accent": "#FF786F"}
+  },
   "textures": {
     "card": {
       "id": "worldawakened:textures/gui/ascension/default/card.png",

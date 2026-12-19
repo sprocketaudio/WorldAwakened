@@ -26,7 +26,16 @@ public record InvasionProfileDefinition(
         int durationSeconds,
         double pressureModifier,
         Optional<Identifier> rewardProfile,
-        List<String> tags) implements WorldAwakenedDataDefinition {
+        Options options) implements WorldAwakenedDataDefinition {
+
+    public record Options(List<String> tags, Optional<JsonElement> encounter) {
+        static final com.mojang.serialization.MapCodec<Options> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
+                WorldAwakenedJsonCodecs.STRING_LIST.optionalFieldOf("tags", List.of()).forGetter(Options::tags),
+                WorldAwakenedJsonCodecs.JSON_ELEMENT.optionalFieldOf("encounter").forGetter(Options::encounter)
+        ).apply(i, Options::new));
+    }
+
+    public List<String> tags() { return options.tags(); }
 
     public static final Codec<InvasionProfileDefinition> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             Codec.INT.optionalFieldOf("schema_version", 1).forGetter(InvasionProfileDefinition::schemaVersion),
@@ -44,7 +53,7 @@ public record InvasionProfileDefinition(
             Codec.INT.fieldOf("duration_seconds").forGetter(InvasionProfileDefinition::durationSeconds),
             Codec.DOUBLE.optionalFieldOf("pressure_modifier", 1.0D).forGetter(InvasionProfileDefinition::pressureModifier),
             WorldAwakenedJsonCodecs.RESOURCE_LOCATION.optionalFieldOf("reward_profile").forGetter(InvasionProfileDefinition::rewardProfile),
-            WorldAwakenedJsonCodecs.STRING_LIST.optionalFieldOf("tags", List.of()).forGetter(InvasionProfileDefinition::tags))
+            Options.CODEC.forGetter(InvasionProfileDefinition::options))
             .apply(instance, InvasionProfileDefinition::new));
 }
 

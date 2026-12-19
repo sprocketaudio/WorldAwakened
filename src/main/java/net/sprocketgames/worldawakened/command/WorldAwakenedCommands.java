@@ -1046,8 +1046,36 @@ public final class WorldAwakenedCommands {
             WorldAwakenedInvasionService invasionService) {
         return Commands.literal("invasion")
                 .requires(source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()))
+                .then(Commands.literal("encounters").executes(ctx -> {
+                    sendOperatorDetail(ctx.getSource(), invasionService.encounterCommand(ctx.getSource().getLevel(),"status",0));
+                    return 1;
+                }))
+                .then(Commands.literal("advance").then(Commands.argument("instance",com.mojang.brigadier.arguments.LongArgumentType.longArg(1))
+                        .executes(ctx -> {
+                            sendOperatorDetail(ctx.getSource(), invasionService.encounterCommand(ctx.getSource().getLevel(),"advance",
+                                    com.mojang.brigadier.arguments.LongArgumentType.getLong(ctx,"instance")));
+                            return 1;
+                        })))
+                .then(Commands.literal("success").then(Commands.argument("instance",com.mojang.brigadier.arguments.LongArgumentType.longArg(1))
+                        .executes(ctx -> {
+                            sendOperatorDetail(ctx.getSource(), invasionService.encounterCommand(ctx.getSource().getLevel(),"success",
+                                    com.mojang.brigadier.arguments.LongArgumentType.getLong(ctx,"instance")));
+                            return 1;
+                        })))
+                .then(Commands.literal("fail").then(Commands.argument("instance",com.mojang.brigadier.arguments.LongArgumentType.longArg(1))
+                        .executes(ctx -> {
+                            sendOperatorDetail(ctx.getSource(), invasionService.encounterCommand(ctx.getSource().getLevel(),"fail",
+                                    com.mojang.brigadier.arguments.LongArgumentType.getLong(ctx,"instance")));
+                            return 1;
+                        })))
+                .then(Commands.literal("cancel").then(Commands.argument("instance",com.mojang.brigadier.arguments.LongArgumentType.longArg(1))
+                        .executes(ctx -> {
+                            sendOperatorDetail(ctx.getSource(), invasionService.encounterCommand(ctx.getSource().getLevel(),"cancel",
+                                    com.mojang.brigadier.arguments.LongArgumentType.getLong(ctx,"instance")));
+                            return 1;
+                        })))
                 .then(Commands.literal("start")
-                        .then(Commands.argument("profile_id", IdentifierArgument.id())
+                        .then(Commands.argument("profile_id", IdentifierArgument.id()) // Specific event
                                 .suggests(suggestEnabledInvasionProfileIds(invasionService))
                                 .executes(context -> runInvasionStart(
                                         context.getSource(),

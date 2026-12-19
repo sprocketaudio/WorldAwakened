@@ -88,7 +88,15 @@ public final class Narratives {
         return count;
     }
 
-    private static NarrativeInbox inbox(ServerPlayer player) {
+    public static boolean reading(ServerPlayer player) {
+        return sessions.containsKey(player);
+    }
+
+    public static boolean finished(ServerPlayer player, Identifier story) {
+        return inbox(player).state(story) == COMPLETED;
+    }
+
+    private static NarrativeInbox inbox(ServerPlayer player) { // Server-owned story state
         return WorldAwakenedPlayerProgressionSavedData.get(player.level()).getOrCreate(player.getUUID()).narratives;
     }
 

@@ -135,7 +135,8 @@ public final class WorldAwakenedMod {
         NeoForge.EVENT_BUS.addListener(mutatorHandlers::onLivingDamagePost);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, mutatorHandlers::onLivingDeath);
         NeoForge.EVENT_BUS.addListener(mutatorHandlers::onPlayerStartTracking);
-        NeoForge.EVENT_BUS.addListener(invasionHandlers::onLevelTickPost);
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, INVASION_SERVICE::cleanup);
+        NeoForge.EVENT_BUS.addListener(invasionHandlers::onLevelTickPost); // Scheduler and active waves
         NeoForge.EVENT_BUS.addListener(compatibilityHandlers::onLevelTickPost);
 
         WorldAwakenedLog.info(LOGGER, WorldAwakenedLogCategory.CORE, "Initialized {}", WorldAwakenedConstants.MOD_NAME);

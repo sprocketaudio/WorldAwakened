@@ -52,7 +52,7 @@ public final class WorldAwakenedInvasionService {
     private final WorldAwakenedDatapackService datapackService;
     private final WorldAwakenedStageService stageService;
     private final AtomicReference<CachedProfiles> cache =
-            new AtomicReference<>(new CachedProfiles(0L, Map.of(), List.of(), List.of()));
+            new AtomicReference<>(new CachedProfiles(0L, Map.of(), List.of(), List.of(), List.of()));
     private final AtomicLong traceCounter = new AtomicLong(0L);
 
     public WorldAwakenedInvasionService(
@@ -60,6 +60,175 @@ public final class WorldAwakenedInvasionService {
             WorldAwakenedStageService stageService) {
         this.datapackService = datapackService;
         this.stageService = stageService;
+    }
+
+    private final List<RunningEncounter> encounters = new ArrayList<>();
+    private String lastEncounter = "No encounter has run yet";
+    private int rotation;
+    public boolean usesEncounterHud(ServerPlayer player) {
+        return encounters.stream().anyMatch(e -> e.members.contains(player.getUUID()));
+    }
+
+    private record CandidateRun(CompiledProfile profile, EncounterPlan.Settings settings,
+            List<ServerPlayer> players, String owner) {}
+
+    private CandidateRun candidate(ServerPlayer anchor, CompiledProfile profile, boolean command, long now) {
+        ServerLevel level = anchor.level();
+        var data = WorldAwakenedWorldProgressionSavedData.get(level);
+        if (!RunningEncounter.eligible(anchor) || data.invasionActive()
+                || encounters.size() >= WorldAwakenedCommonConfig.MAX_CONCURRENT_INVASIONS.get()) return null;
+        var unlocked = stageService.getUnlockedStages(level,anchor);
+        var settings = profile.plan().resolve(unlocked);
+        if (settings.trigger()!=null && !unlocked.contains(settings.trigger())) return null;
+        String owner = switch(settings.audience()) {
+            case "player" -> anchor.getUUID().toString();
+            case "party" -> net.sprocketgames.worldawakened.progression.WorldAwakenedFtbTeamsIntegration
+                    .teamId(anchor).orElse(anchor.getUUID().toString());
+            default -> "server";
+        };
+        String key = profile.id()+"/"+owner;
+        if (settings.once() && data.invasionCooldownTrackers().containsKey(key)
+                || !command && data.invasionCooldownTrackers().getOrDefault(key,0L)>now) return null;
+        var active = stageService.getActiveStages(level,anchor);
+        var match = buildMatchContext(level,level.dimension().identifier(),anchor.blockPosition(),INACTIVE,now,active);
+        var decision = evaluateProfileEligibility(profile,match,data,command,false);
+        if (!decision.eligible()) {
+            lastEncounter = String.join(", ",decision.rejectionReasons());
+            return null;
+        }
+        var party = settings.audience().equals("party")
+                ? net.sprocketgames.worldawakened.progression.WorldAwakenedFtbTeamsIntegration.members(anchor) : Set.of();
+        var players = new ArrayList<ServerPlayer>();
+        players.add(anchor);
+        if (!settings.audience().equals("player")) for (var p : level.players()) {
+            if (p == anchor || !RunningEncounter.eligible(p) || !anchor.blockPosition().closerThan(p.blockPosition(),settings.radius())) continue;
+            if (settings.audience().equals("party") && !party.contains(p.getUUID())) continue;
+            if (!matchesProgress(profile,stageService.getActiveStages(level,p))) continue;
+            if (settings.trigger()!=null && !stageService.getUnlockedStages(level,p).contains(settings.trigger())) continue;
+            players.add(p);
+        }
+        if (players.size()<profile.minPlayers() || players.size()>settings.maxPlayers()) return null;
+        for (var run : encounters) {
+            if (!settings.overlap() || !run.settings.overlap() || run.id.equals(profile.id()) && run.owner.equals(owner)
+                    || players.stream().anyMatch(p -> run.members.contains(p.getUUID()))
+                    || run.level==level && run.origin.closerThan(anchor.blockPosition(),run.settings.radius()+settings.radius())) return null;
+        }
+        if (settings.protection()!=null && !net.minecraft.core.registries.BuiltInRegistries.BLOCK
+                .getKey(level.getBlockState(anchor.blockPosition().below()).getBlock()).equals(settings.protection())) return null;
+        return new CandidateRun(profile,settings,players,owner);
+    }
+
+    private RunningEncounter begin(CandidateRun choice,long now) {
+        var profile = choice.profile();
+        var level = choice.players().getFirst().level();
+        var data = WorldAwakenedWorldProgressionSavedData.get(level);
+        var run = new RunningEncounter(level,profile.id(),profile.displayNamePlain(),choice.settings(),choice.players(),
+                data.nextInvasionInstanceId(),profile.warningSeconds().orElse(WorldAwakenedCommonConfig.WARNING_SECONDS.get()),choice.owner());
+        encounters.add(run);
+        data.invasionCooldownTrackers().put(run.id+"/"+run.owner,run.settings.once() ? Long.MAX_VALUE :
+                now + scaleCooldownMillis(profile.cooldownSeconds().orElse(0)*1000L));
+        data.markDirty();
+        return run;
+    }
+
+    private void scheduleEncounters(ServerLevel level,long now) {
+        var profiles = compiledProfiles().scheduledEncounters();
+        if (profiles.isEmpty() || encounters.size()>=WorldAwakenedCommonConfig.MAX_CONCURRENT_INVASIONS.get()) return;
+        var players = level.getServer().getPlayerList().getPlayers();
+        if (players.isEmpty()) return;
+        CandidateRun winner = null;
+        long weight = 0;
+        for (var profile : profiles) {
+            int first = level.getRandom().nextInt(players.size());
+            for (int i=0;i<players.size();i++) {
+                var player = players.get((first+i)%players.size());
+                if (!RunningEncounter.eligible(player)) continue;
+                var settings = profile.plan().resolve(stageService.getUnlockedStages(player.level(),player));
+                if (level.getGameTime()/20 % settings.frequency()!=0) continue;
+                var choice = candidate(player,profile,false,now);
+                if (choice==null) continue;
+                if (level.getRandom().nextDouble()<settings.chance()) {
+                    weight += settings.weight();
+                    if (level.getRandom().nextDouble()*weight<settings.weight()) winner = choice;
+                }
+                break;
+            }
+        }
+        if (winner!=null) begin(winner,now);
+    }
+
+    private InvasionContextSnapshot snapshot(RunningEncounter run) {
+        var profile = compiledProfiles().profilesById().get(run.id);
+        return new InvasionContextSnapshot(true,Optional.of(run.id),run.title,profile==null?Set.of():profile.tags(),
+                run.instance,run.started,run.warning>0,(run.remaining+run.warning+19)/20,
+                run.warning>0 || run.settings.mode().equals("invasion") || profile==null ? 1 : profile.pressureModifier(),
+                profile==null?Optional.empty():profile.rewardProfile(),0,0);
+    }
+
+    private void tickEncounters(ServerLevel level,long now,boolean enabled) {
+        if (encounters.isEmpty()) return;
+        int budget = WorldAwakenedCommonConfig.ENCOUNTER_ATTEMPTS.get();
+        int capacity = WorldAwakenedCommonConfig.ENCOUNTER_MOBS.get()-encounters.stream().mapToInt(r->r.enemies.size()).sum();
+        var ordered = new ArrayList<>(encounters);
+        java.util.Collections.rotate(ordered,rotation++ % ordered.size());
+        for (var run : ordered) {
+            if (run.level.getServer()!=level.getServer()) { encounters.remove(run); continue; }
+            int old = run.enemies.size();
+            RunningEncounter.Result result;
+            try {
+                result = enabled && compiledProfiles().profilesById().containsKey(run.id)
+                        ? run.tick(Math.min(budget,capacity)) : RunningEncounter.Result.CANCEL;
+            } catch (RuntimeException error) {
+                LOGGER.warn("Stopping encounter {} after runtime failure",run.id,error);
+                result = RunningEncounter.Result.CANCEL;
+            }
+            budget -= run.attempts;
+            capacity += old-run.enemies.size();
+            if (result==RunningEncounter.Result.ACTIVE) continue;
+            end(run,result,now);
+        }
+    }
+
+    private void end(RunningEncounter run, RunningEncounter.Result result,long now) {
+        if (!encounters.remove(run)) return;
+        lastEncounter = result+" "+run.status();
+        var data = WorldAwakenedWorldProgressionSavedData.get(run.level);
+        var profile = compiledProfiles().profilesById().get(run.id);
+        if (!run.settings.once() && profile!=null) data.invasionCooldownTrackers().put(run.id+"/"+run.owner,
+                now+scaleCooldownMillis(profile.cooldownSeconds().orElse(0)*1000L));
+        data.setInvasionGlobalCooldownUntilMillis(now+scaleCooldownMillis(WorldAwakenedCommonConfig.GLOBAL_COOLDOWN_MINUTES.get()*60000L));
+        data.markDirty();
+        try {
+            if (run.finish(result) && run.settings.hooks().containsKey("success_event")) {
+                var follow = compiledProfiles().profilesById().get(run.settings.hooks().get("success_event"));
+                if (follow!=null && follow.plan()!=null && !run.nearby().isEmpty()) {
+                    var choice = candidate(run.nearby().getFirst(),follow,true,now);
+                    if (choice!=null && !follow.id().equals(run.id)) begin(choice,now);
+                }
+            }
+        } catch (RuntimeException error) { LOGGER.warn("Could not finish encounter {}",run.id,error); }
+    }
+
+    public void cleanup(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent event) {
+        if (!(event.getLevel() instanceof ServerLevel level) || !(event.getEntity() instanceof net.minecraft.world.entity.Mob mob)) return;
+        String token = mob.getPersistentData().getStringOr(EncounterSpawner.OWNER,"");
+        if (!token.isEmpty() && encounters.stream().noneMatch(run -> run.level==level && run.token.equals(token)
+                )) event.setCanceled(true);
+    }
+
+    public String encounterCommand(ServerLevel level,String action,long instance) {
+        if (action.equals("status")) return encounters.isEmpty()?lastEncounter:
+                String.join(" | ",encounters.stream().map(RunningEncounter::status).toList());
+        for (var run : List.copyOf(encounters)) if (run.instance==instance && run.level==level) {
+            if (action.equals("advance")) run.advance=true;
+            else end(run,switch(action) {
+                case "success" -> RunningEncounter.Result.SUCCESS;
+                case "fail" -> RunningEncounter.Result.FAILURE;
+                default -> RunningEncounter.Result.CANCEL;
+            },System.currentTimeMillis());
+            return run.status();
+        }
+        return "No matching encounter in this dimension";
     }
 
     public List<Identifier> loadedProfileIds() {
@@ -72,6 +241,8 @@ public final class WorldAwakenedInvasionService {
         }
         long nowMillis = System.currentTimeMillis();
         expireActiveInvasionIfNeeded(level, nowMillis);
+        tickEncounters(level,nowMillis,WorldAwakenedFeatureGates.modEnabled()
+                && WorldAwakenedFeatureGates.pressureEventsEnabled() && WorldAwakenedCommonConfig.MAX_CONCURRENT_INVASIONS.get()>0);
 
         if (!WorldAwakenedFeatureGates.modEnabled()
                 || !WorldAwakenedFeatureGates.pressureEventsEnabled()
@@ -92,7 +263,8 @@ public final class WorldAwakenedInvasionService {
 
         long start = System.nanoTime();
         try {
-            schedule(level, data, nowMillis);
+            scheduleEncounters(level,nowMillis);
+            if (encounters.isEmpty()) schedule(level, data, nowMillis);
         } finally {
             RuntimeMetrics.SCHEDULER.record(start);
         }
@@ -185,6 +357,16 @@ public final class WorldAwakenedInvasionService {
         }
 
         WorldAwakenedWorldProgressionSavedData data = WorldAwakenedWorldProgressionSavedData.get(level);
+        if (profile.plan()!=null) {
+            lastEncounter = "No eligible audience, protected objective missing or encounter already active";
+            for (var player : level.players()) {
+                var choice = candidate(player,profile,true,nowMillis);
+                if (choice!=null) return InvasionStartResult.started(traceId,snapshot(begin(choice,nowMillis)));
+            }
+            return InvasionStartResult.rejected(traceId,WorldAwakenedDiagnosticCodes.DEBUG_INVASION_STATE_INVALID,lastEncounter);
+        }
+        if (!encounters.isEmpty()) return InvasionStartResult.rejected(traceId,
+                WorldAwakenedDiagnosticCodes.DEBUG_INVASION_STATE_INVALID,"already_active");
         InvasionMatchContext matchContext = buildMatchContext(
                 level,
                 level.dimension().identifier(),
@@ -212,6 +394,11 @@ public final class WorldAwakenedInvasionService {
     public InvasionStopResult stopActiveInvasionFromCommand(ServerLevel level) {
         long nowMillis = System.currentTimeMillis();
         String traceId = nextTraceId();
+        for (var run : List.copyOf(encounters)) if (run.level==level) {
+            var before=snapshot(run);
+            end(run,RunningEncounter.Result.CANCEL,nowMillis);
+            return InvasionStopResult.stopped(traceId,before);
+        }
         InvasionContextSnapshot context = contextSnapshot(level, nowMillis, true);
         if (!context.invasionActive()) {
             return InvasionStopResult.rejected(
@@ -726,7 +913,7 @@ public final class WorldAwakenedInvasionService {
             CompiledProfile compiled = compileProfile(definition);
             byId.put(compiled.id(), compiled);
             orderedIds.add(compiled.id());
-            if (compiled.triggerMode() == InvasionTriggerMode.RANDOM_PERIODIC) {
+            if (compiled.plan()==null && compiled.triggerMode() == InvasionTriggerMode.RANDOM_PERIODIC) {
                 randomPeriodic.add(compiled);
             }
         }
@@ -737,7 +924,10 @@ public final class WorldAwakenedInvasionService {
                 snapshot.generation(),
                 Map.copyOf(byId),
                 List.copyOf(randomPeriodic),
-                List.copyOf(orderedIds));
+                List.copyOf(orderedIds),
+                orderedIds.stream().map(byId::get).filter(p -> p.plan()!=null &&
+                        (p.triggerMode()==InvasionTriggerMode.RANDOM_PERIODIC || p.triggerMode()==InvasionTriggerMode.STAGE_UNLOCK_REACTION))
+                        .toList());
         cache.set(refreshed);
         return refreshed;
     }
@@ -771,7 +961,7 @@ public final class WorldAwakenedInvasionService {
                         ? definition.pressureModifier()
                         : 1.0D,
                 definition.rewardProfile(),
-                Set.copyOf(tags));
+                Set.copyOf(tags),definition.options().encounter().map(raw -> EncounterPlan.compile(raw,definition.durationSeconds())).orElse(null));
     }
 
     private static List<CompiledCondition> compileConditions(List<JsonElement> conditions) {
@@ -1096,6 +1286,13 @@ public final class WorldAwakenedInvasionService {
     }
 
     private InvasionContextSnapshot participantContext(ServerLevel level, ServerPlayer player, boolean includeWarning) {
+        for (var run : encounters) {
+            if (run.level!=level || !includeWarning && (run.warning>0 || run.settings.mode().equals("invasion"))) continue;
+            if (player==null ? !run.settings.audience().equals("shared") :
+                    !run.members.contains(player.getUUID()) || !RunningEncounter.eligible(player)
+                    || !run.origin.closerThan(player.blockPosition(),run.settings.radius())) continue;
+            return snapshot(run);
+        }
         WorldAwakenedWorldProgressionSavedData data = WorldAwakenedWorldProgressionSavedData.get(level);
         long now = System.currentTimeMillis();
         if (!data.invasionActive() || now >= data.activeInvasionEndsAtMillis()
@@ -1247,7 +1444,7 @@ public final class WorldAwakenedInvasionService {
             long generation,
             Map<Identifier, CompiledProfile> profilesById,
             List<CompiledProfile> randomPeriodicProfiles,
-            List<Identifier> orderedIds) {
+            List<Identifier> orderedIds, List<CompiledProfile> scheduledEncounters) {
     }
 
     private record CompiledProfile(
@@ -1264,7 +1461,7 @@ public final class WorldAwakenedInvasionService {
             int durationSeconds,
             double pressureModifier,
             Optional<Identifier> rewardProfile,
-            Set<String> tags) {
+            Set<String> tags, EncounterPlan plan) {
     }
 
     private record CompiledCondition(

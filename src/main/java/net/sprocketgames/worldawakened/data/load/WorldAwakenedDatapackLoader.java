@@ -615,7 +615,19 @@ public final class WorldAwakenedDatapackLoader {
             "invasion_profiles",
             InvasionProfileDefinition.CODEC,
             (sourcePath, definition, collector) -> {
-                if (definition.minPlayers() < 1) {
+                if (definition.options().encounter().isPresent()) {
+                    try {
+                        var plan = net.sprocketgames.worldawakened.invasion.EncounterPlan.compile(
+                                definition.options().encounter().get(), definition.durationSeconds());
+                        if (plan.base().maxPlayers() < definition.minPlayers())
+                            throw new IllegalArgumentException("max_players below min_players");
+                    } catch (RuntimeException error) {
+                        collector.addDiagnostic(new WorldAwakenedDiagnostic(WorldAwakenedDiagnosticSeverity.ERROR,
+                                WorldAwakenedDiagnosticCodes.INVASION_COMPOSITION_INVALID, "invasion_profiles",
+                                definition.id(), sourcePath, "Invalid encounter: " + error.getMessage(), "disabled_object"));
+                    }
+                }
+                if (definition.minPlayers() < 1) { // Minimum audience size
                     collector.addDiagnostic(new WorldAwakenedDiagnostic(
                             WorldAwakenedDiagnosticSeverity.ERROR,
                             WorldAwakenedDiagnosticCodes.MISSING_REQUIRED_FIELD,
