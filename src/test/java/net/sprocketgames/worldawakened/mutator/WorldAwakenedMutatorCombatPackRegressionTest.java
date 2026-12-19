@@ -75,7 +75,8 @@ class WorldAwakenedMutatorCombatPackRegressionTest extends WorldAwakenedMutatorT
         ArgumentCaptor<Component> zombieName = ArgumentCaptor.forClass(Component.class);
         verify(zombie).setCustomName(zombieName.capture());
         assertTrue(zombieName.getValue().getString().startsWith("Vampiric "));
-        verify(zombie).setCustomNameVisible(true);
+        verify(zombie, never()).setCustomNameVisible(true);
+        verify(zombie, org.mockito.Mockito.atLeastOnce()).setCustomNameVisible(false);
 
         CompoundTag skeletonState = new CompoundTag();
         Mob skeleton = mob(EntityType.SKELETON, skeletonState);
@@ -122,6 +123,7 @@ class WorldAwakenedMutatorCombatPackRegressionTest extends WorldAwakenedMutatorT
         assertTrue(WorldAwakenedMutationCombatState.consumeDeathExplosionPower(state).isEmpty());
         verify(zombie, never()).setCustomName(org.mockito.ArgumentMatchers.any());
         verify(zombie, never()).setCustomNameVisible(true);
+        verify(zombie, never()).setCustomNameVisible(false);
     }
 
     @Test

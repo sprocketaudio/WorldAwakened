@@ -369,3 +369,9 @@ Charged renders 20 warning points per tick and scans the local damage area only 
 ## On-hit burst budgets
 
 Each accepted application can request one burst of at most 32 particles. One victim emits at most one burst per configured cooldown, shared across attackers and effects, with a minimum of five ticks and default of ten. This visual limit never throttles effect refreshes. The cooldown map uses weak entity keys and no tick iteration. Spawn state stores the emitter parameters in NBT and the combat path reads the bounded on-hit list without parsing JSON.
+
+## Mutation nameplate visibility
+
+The client checks a UUID-bound ownership marker before any WA nameplate work. Disabled names and camera distance reject before raycasting. Eligible nameplates use one camera-to-eye collider ray, independent of glow permissions. A per-entity cache reuses results only for the same level tick and exact camera/target positions. Camera movement and mob movement invalidate immediately; block changes invalidate by the next tick. The depth-tested text pass prevents occluded pixels from leaking between checks. There is no see-through nameplate pass.
+
+At most 128 fresh nameplate rays run per rendered frame. Exhaustion hides an uncached name for that frame; it never reuses an outdated clear result. In unusually dense scenes, extra names may be hidden until a later frame has budget. Out-of-range mobs cost no rays. Tracking end, entity UUID replacement, dimension change and disconnect remove cached state. No mutation definitions, JSON or full entity collections are scanned by the production render path.

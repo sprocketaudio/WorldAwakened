@@ -11,6 +11,10 @@ public final class WorldAwakenedClientAscensionPayloadHandler {
     private WorldAwakenedClientAscensionPayloadHandler() {
     }
 
+    public static void handleMutationNameplate(net.sprocketgames.worldawakened.network.MutationNameplatePayload payload) {
+        net.sprocketgames.worldawakened.client.render.MutationNameplates.receive(payload);
+    }
+
     public static void handleFlaringEdge(net.sprocketgames.worldawakened.network.FlaringEdgePayload payload) {
         var client = Minecraft.getInstance();
         if (client.level == null) return;

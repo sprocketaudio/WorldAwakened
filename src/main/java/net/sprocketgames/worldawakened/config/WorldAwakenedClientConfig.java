@@ -9,6 +9,8 @@ public final class WorldAwakenedClientConfig {
     public static final ModConfigSpec SPEC;
 
     public static final ModConfigSpec.BooleanValue SHOW_AFFIX_NAMES;
+    public static final ModConfigSpec.BooleanValue MUTATION_NAMEPLATES;
+    public static final ModConfigSpec.DoubleValue MUTATION_NAMEPLATE_DISTANCE;
     public static final ModConfigSpec.BooleanValue SHOW_STAGE_TOASTS;
     public static final ModConfigSpec.BooleanValue SHOW_INVASION_WARNING_OVERLAY;
     public enum Position { LEFT_OF_HOTBAR, RIGHT_OF_HOTBAR, TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT, DISABLED }
@@ -23,7 +25,12 @@ public final class WorldAwakenedClientConfig {
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
         builder.push("client");
-        SHOW_AFFIX_NAMES = builder.define("show_affix_names", true);
+        SHOW_AFFIX_NAMES = builder.comment("Targeted mutation information in Jade. Independent of overhead nameplates.")
+                .translation("worldawakened.configuration.jade_mutation_details").define("show_affix_names", true);
+        MUTATION_NAMEPLATES = builder.comment("WA mutation names overhead, within camera distance and clear line of sight. Independent of Jade and outlines.")
+                .translation("worldawakened.configuration.mutation_nameplates").define("mutation_nameplates", true);
+        MUTATION_NAMEPLATE_DISTANCE = builder.comment("Maximum camera-to-mob distance in blocks. Walls and floors always hide mutation names.")
+                .translation("worldawakened.configuration.mutation_nameplate_distance").defineInRange("mutation_nameplate_distance", 12D, 1D, 64D);
         SHOW_STAGE_TOASTS = builder.define("show_stage_toasts", true);
         SHOW_INVASION_WARNING_OVERLAY = builder.define("show_invasion_warning_overlay", true);
         ASCENSION_MOTION = builder.defineEnum("ascension_motion", Motion.FULL);

@@ -43,13 +43,15 @@ import net.sprocketgames.worldawakened.rarity.RarityDefinition;
 
 public final class WorldAwakenedNetwork {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final String NETWORK_VERSION = "13";
+    private static final String NETWORK_VERSION = "14";
 
     private WorldAwakenedNetwork() {
     }
 
     public static void registerPayloadHandlers(RegisterPayloadHandlersEvent event) {
         PayloadRegistrar registrar = event.registrar(NETWORK_VERSION);
+        registrar.playToClient(MutationNameplatePayload.TYPE, MutationNameplatePayload.CODEC,
+                (payload, context) -> dispatchAscension(payload, context, "handleMutationNameplate"));
         registrar.playToClient(FlaringEdgePayload.TYPE, FlaringEdgePayload.CODEC,
                 (payload, context) -> dispatchAscension(payload, context, "handleFlaringEdge"));
         registrar.playToClient(ChargedStrikePayload.TYPE,ChargedStrikePayload.CODEC,
@@ -143,6 +145,11 @@ public final class WorldAwakenedNetwork {
 
     public static void sendGlowStyleState(ServerPlayer player, Mob mob) {
         PacketDistributor.sendToPlayer(player, toGlowStylePayload(mob));
+    }
+
+    public static MutationNameplatePayload mutationNameplate(Mob mob) {
+        return new MutationNameplatePayload(mob.getId(), mob.getUUID(),
+                net.sprocketgames.worldawakened.mutator.WorldAwakenedMutationProvenance.hasMutations(mob.getPersistentData()));
     }
 
     public static void sendGlowStyleStateToTracking(Mob mob) {

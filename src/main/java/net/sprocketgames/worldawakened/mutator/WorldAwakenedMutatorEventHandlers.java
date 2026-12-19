@@ -55,6 +55,8 @@ public final class WorldAwakenedMutatorEventHandlers {
     }
 
     public void onEntityJoinLevel(EntityJoinLevelEvent event) {
+        if (!event.isCanceled() && event.getLevel() instanceof ServerLevel && event.getEntity() instanceof Mob saved
+                && WorldAwakenedMutationProvenance.hasMutations(saved.getPersistentData())) saved.setCustomNameVisible(false);
         if (!WorldAwakenedFeatureGates.modEnabled() || !WorldAwakenedFeatureGates.mutatorsEnabled()) {
             return;
         }
@@ -191,15 +193,15 @@ public final class WorldAwakenedMutatorEventHandlers {
     }
 
     public void onPlayerStartTracking(PlayerEvent.StartTracking event) {
-        if (!WorldAwakenedFeatureGates.modEnabled() || !WorldAwakenedFeatureGates.mutatorsEnabled()) {
-            return;
-        }
         if (!(event.getEntity() instanceof ServerPlayer player)) {
             return;
         }
         if (!(event.getTarget() instanceof Mob mob) || !mob.isAlive()) {
             return;
         }
+        if (WorldAwakenedMutationProvenance.hasMutations(mob.getPersistentData()))
+            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player, WorldAwakenedNetwork.mutationNameplate(mob));
+        if (!WorldAwakenedFeatureGates.modEnabled() || !WorldAwakenedFeatureGates.mutatorsEnabled()) return;
         if (!WorldAwakenedGlowStyleState.readAll(mob.getPersistentData()).isEmpty()) {
             WorldAwakenedNetwork.sendGlowStyleState(player, mob);
         }

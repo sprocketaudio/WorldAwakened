@@ -18,6 +18,19 @@ import net.minecraft.nbt.StringTag;
 import net.minecraft.resources.Identifier;
 
 class WorldAwakenedMutationProvenanceTest {
+    @Test void mutationNameplateOwnershipUsesSavedIdentitiesNotVisibleNamesOrReplicaMarker() {
+        CompoundTag tag = new CompoundTag();
+        tag.putString("CustomName","Other mod's name");
+        tag.putBoolean("worldawakened:replica",true);
+        assertFalse(WorldAwakenedMutationProvenance.hasMutations(tag));
+        ListTag ids = new ListTag(); ids.add(StringTag.valueOf("test:mutation"));
+        tag.put(WorldAwakenedMutationProvenance.WA_MUTATION_IDS,ids);
+        assertTrue(WorldAwakenedMutationProvenance.hasMutations(tag.copy()));
+        tag.remove(WorldAwakenedMutationProvenance.WA_MUTATION_IDS);
+        tag.putString(WorldAwakenedMutationProvenance.WA_MUTATION_GENERATION_SOURCE,"generated");
+        tag.put(WorldAwakenedMutationProvenance.WA_MUTATION_COMPONENTS,ids);
+        assertTrue(WorldAwakenedMutationProvenance.hasMutations(tag.copy()));
+    }
     @Test
     void mixedNbtListsCannotInventMutationProvenance() {
         CompoundTag tag = new CompoundTag();
@@ -29,6 +42,7 @@ class WorldAwakenedMutationProvenanceTest {
 
         var read = WorldAwakenedMutationProvenance.read(tag);
         assertFalse(read.hasProvenance());
+        assertFalse(WorldAwakenedMutationProvenance.hasMutations(tag));
         assertTrue(read.mutationIds().isEmpty());
         assertTrue(read.failedComponents().isEmpty());
     }

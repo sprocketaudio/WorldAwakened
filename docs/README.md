@@ -248,3 +248,5 @@ Reactive combat components are described in [the component reference](COMPONENT_
 On-hit success particles use the existing particle schema and registered effect IDs. Update the component reference, datapack guide, composition rules, performance budgets and cookbook when changing accepted-application or refresh semantics.
 
 Barbed volley authoring and bounds are in [Component Reference](COMPONENT_REFERENCE.md#barbed-volley); the reproducible server combat check is in dev_tests/barbed.
+
+Mutation overhead nameplates: [client settings and player guidance](wiki/QUICKSTARTS.md#mutation-nameplates) and [visibility budgets](PERFORMANCE_BUDGETS.md#mutation-nameplate-visibility).

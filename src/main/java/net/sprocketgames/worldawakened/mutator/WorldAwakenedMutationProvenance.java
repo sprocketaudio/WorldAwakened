@@ -42,6 +42,12 @@ public final class WorldAwakenedMutationProvenance {
     private WorldAwakenedMutationProvenance() {
     }
 
+    public static boolean hasMutations(CompoundTag tag) {
+        return !readIdentifierList(tag, WA_MUTATION_IDS).isEmpty()
+                || "generated".equals(tag.getStringOr(WA_MUTATION_GENERATION_SOURCE, ""))
+                && !readIdentifierList(tag, WA_MUTATION_COMPONENTS).isEmpty();
+    }
+
     public static void writeProvenance(CompoundTag tag, MutationProvenancePayload payload) {
         if (payload.sourcePoolId().isPresent()) {
             tag.putString(WA_MUTATION_SOURCE_POOL, payload.sourcePoolId().get().toString());

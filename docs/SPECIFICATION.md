@@ -2674,7 +2674,7 @@ Core live combat-handler contract:
 - `life_steal.amount` is a ratio in `(0,1]` of actual post-mitigation health damage, capped at the victim's health immediately before the hit so overkill cannot inflate healing; resolved contributions add and clamp to `1.0`
 - `death_explosion.amount` is explosion power in `(0,8]`; the strongest resolved contribution wins, fires once, uses no block interaction, and cannot synchronously chain into another WA death explosion
 - spawn application writes bounded, compiled combat state to the mob; combat hot paths must not parse component JSON or scan datapack definition collections
-- successful curated mutation application composes the resolved mutators' authored display names with the vanilla entity name and makes that name visible; generated results instead use their final persisted effect-descriptor prefix (up to the bounded global setting) with the vanilla entity name. A pre-existing custom name is authoritative and must be preserved; naming never changes persistence/despawn behavior.
+- successful curated mutation application composes the resolved mutators' authored display names with the vanilla entity name and delegates overhead visibility to the client mutation-nameplate policy; generated results instead use their final persisted effect-descriptor prefix (up to the bounded global setting) with the vanilla entity name. A pre-existing custom name is authoritative and must be preserved; naming never changes persistence/despawn behavior.
 
 ### 9.5 Stat Domains
 
@@ -3476,10 +3476,14 @@ allow_world_tier_mutator_scaling = true
 ```toml
 [client]
 show_affix_names = true
+mutation_nameplates = true
+mutation_nameplate_distance = 12.0
 show_stage_toasts = true
 show_invasion_warning_overlay = true
 show_ascension_notifications = true
 ```
+
+Mutation overhead nameplates are client-controlled independently of Jade's `show_affix_names` option and mutation outlines. The maximum camera-to-mob distance is configurable from 1 to 64 blocks, default 12. Clear camera-to-eye collision visibility is always required; names use only the depth-tested rendering path. Server mutation naming preserves the custom name and identity but never forces it always visible. Loading current saved mutation provenance clears any saved always-visible flag. Ownership is synced by entity ID and UUID on tracking and live application, including generated mutations and mutated replicas. Ordinary named entities are outside this policy. See the performance budget for raycast caching and frame limits.
 
 ---
 

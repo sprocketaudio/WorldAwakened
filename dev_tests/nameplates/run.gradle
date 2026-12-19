@@ -1,0 +1,13 @@
+allprojects { project ->
+    afterEvaluate {
+        def checks = project.sourceSets.create('nameplateChecks') {
+            java.srcDir(project.file('dev_tests/nameplates'))
+            compileClasspath += project.sourceSets.main.output + project.sourceSets.main.compileClasspath
+            runtimeClasspath += project.sourceSets.main.runtimeClasspath
+        }
+        project.neoForge.mods.worldawakened.sourceSet(checks)
+        project.neoForge.runs.client.gameDirectory = project.file('build/port/hud-client')
+        project.neoForge.runs.client.programArguments.addAll('--width','1100','--height','680')
+        project.tasks.named('runClient') { dependsOn('nameplateChecksClasses') }
+    }
+}

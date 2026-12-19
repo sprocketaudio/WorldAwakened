@@ -406,6 +406,7 @@ public final class WorldAwakenedMutatorService {
     }
 
     public void reconcileMutationName(Mob mob) {
+        if (WorldAwakenedMutationProvenance.hasMutations(mob.getPersistentData())) mob.setCustomNameVisible(false);
         if (mob.hasCustomName()) {
             return;
         }
@@ -414,7 +415,6 @@ public final class WorldAwakenedMutatorService {
         if ("generated".equals(provenance.generationSource())) {
             if (!provenance.generatedName().isBlank()) {
                 mob.setCustomName(Component.literal(provenance.generatedName()));
-                mob.setCustomNameVisible(true);
             }
             return;
         }
@@ -442,7 +442,6 @@ public final class WorldAwakenedMutatorService {
         }
         name.append(" ").append(mob.getType().getDescription());
         mob.setCustomName(name);
-        mob.setCustomNameVisible(true);
     }
 
     private static ParticleOffsets resolveEmissionOffsets(
@@ -2285,8 +2284,11 @@ public final class WorldAwakenedMutatorService {
                 name = name.copy().withColor(rarityAppearance.nameColorRgb().get());
             }
             liveMob.setCustomName(name);
-            liveMob.setCustomNameVisible(true);
         }
+        liveMob.setCustomNameVisible(false);
+        if (liveMob.isAddedToLevel() && liveMob.level() instanceof ServerLevel)
+            net.neoforged.neoforge.network.PacketDistributor.sendToPlayersTrackingEntity(liveMob,
+                    net.sprocketgames.worldawakened.network.WorldAwakenedNetwork.mutationNameplate(liveMob));
     }
 
     private static void applyGeneratedRarityAppearance(Mob target, WorldAwakenedRarityAppearance appearance) {

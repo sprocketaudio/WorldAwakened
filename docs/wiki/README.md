@@ -90,3 +90,5 @@ For custom stats, see [registered player attributes](../DATAPACK_AUTHORING.md#re
 Start with [testing journal pages](QUICKSTARTS.md#testing-journal-pages). The [authoring guide](../NARRATIVES_AND_JOURNAL.md) covers illustrated chapters, timing and who sees each page.
 
 For a dodgeable spike attack, see [Barbed volley](../COMPONENT_REFERENCE.md#barbed-volley).
+
+For overhead mob names, see [mutation nameplates](QUICKSTARTS.md#mutation-nameplates), including their camera-distance controls and separate Jade setting.

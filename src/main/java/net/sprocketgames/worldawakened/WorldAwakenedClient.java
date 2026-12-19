@@ -21,6 +21,12 @@ public final class WorldAwakenedClient {
         modEventBus.addListener(ProgressHud::layers);
         NeoForge.EVENT_BUS.addListener(ProgressHud::tick);
         NeoForge.EVENT_BUS.addListener(ProgressHud::logout);
+        modEventBus.addListener(net.sprocketgames.worldawakened.client.render.MutationNameplates::register);
+        NeoForge.EVENT_BUS.addListener(net.sprocketgames.worldawakened.client.render.MutationNameplates::frame);
+        NeoForge.EVENT_BUS.addListener(net.sprocketgames.worldawakened.client.render.MutationNameplates::tick);
+        NeoForge.EVENT_BUS.addListener(net.sprocketgames.worldawakened.client.render.MutationNameplates::leave);
+        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST,
+                net.sprocketgames.worldawakened.client.render.MutationNameplates::render);
         WorldAwakenedOwnedClientVisualCarrierEventHandlers visualCarrierHandlers = new WorldAwakenedOwnedClientVisualCarrierEventHandlers();
         WorldAwakenedClientGlowStyleEventHandlers glowStyleHandlers = new WorldAwakenedClientGlowStyleEventHandlers();
         NeoForge.EVENT_BUS.addListener(visualCarrierHandlers::onComputeFogColor);

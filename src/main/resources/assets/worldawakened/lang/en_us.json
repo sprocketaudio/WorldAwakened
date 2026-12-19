@@ -262,5 +262,8 @@
   "worldawakened.configuration.ascension_sounds": "Ascension sounds",
   "worldawakened.configuration.ascension_theme": "Ascension theme",
   "worldawakened.ascension.generated": "Generated Ascension",
-  "worldawakened.ascension.generated.desc": "A generated permanent adaptation."
+  "worldawakened.ascension.generated.desc": "A generated permanent adaptation.",
+  "worldawakened.configuration.jade_mutation_details": "Jade: Show mutation details",
+  "worldawakened.configuration.mutation_nameplates": "Show WA mutation nameplates",
+  "worldawakened.configuration.mutation_nameplate_distance": "WA mutation nameplate distance (blocks)"
 }

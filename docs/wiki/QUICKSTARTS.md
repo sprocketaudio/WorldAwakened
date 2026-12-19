@@ -317,6 +317,10 @@ Open **Mods → World Awakened → Config → Client**. Choose either side of th
 
 The timer at the top left warns you before pressure increases. **Time remaining** means the event is active. Leaving the affected dimension hides the timer. Returning while still eligible restores it. With Jade installed, look at a mutated mob and use Jade's details key for more abilities.
 
+### Mutation nameplates
+
+In **Mods → World Awakened → Config → Client**, **Show WA mutation nameplates** controls overhead mutation names. **WA mutation nameplate distance (blocks)** defaults to 12 and accepts 1–64. Names require a clear view from the camera, so walls and floors hide them. Third-person camera distance counts too. Disabling overhead names does not rename mobs, hide their mutation outlines or change Field Notes. **Jade: Show mutation details** is a separate setting for the mob you are targeting. Ordinary named mobs retain their normal nameplates. These controls also apply to saved mutated mobs and replicas that gained a mutation.
+
 ## Checking weighted Ascension offers
 
 Close an offer and reopen it after a restart. The same cards should appear in the same order. A copied world keeps the original draws. Create a fresh world for an independent draw, even if you reuse the terrain seed. Two draws can still match by chance. Existing worlds keep their pending cards and earlier choices after updating.
