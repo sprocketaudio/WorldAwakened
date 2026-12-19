@@ -196,3 +196,5 @@ Pack authors can deliver themed stories, write milestone recaps with optional il
 Encounter plans add bounded active hostile spawns, wave objectives and participation-based rewards to the existing invasion profiles. Existing pressure-only definitions still load. Resource packs can restyle the event HUD through the Ascension theme's `pressure_hud` section.
 
 Mutation outlines can retain and cycle through distinct role colours. On-hit effects can show configurable victim bursts after accepted applications or refreshes. See the [component guide](docs/COMPONENT_REFERENCE.md) for examples.
+
+Mutation components include a configurable three-spike dripstone volley with a visible aim lock, block cover and one hit per victim per volley. See [the authoring example](docs/COMPONENT_REFERENCE.md#barbed-volley).

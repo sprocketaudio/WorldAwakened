@@ -11,8 +11,6 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.phys.*;
 import net.minecraft.world.level.ClipContext;
 
@@ -33,10 +31,11 @@ public final class ReactiveMoves {
     }
     private ReactiveMoves() {}
     public static boolean handles(String type) {
-        return Set.of("charged_strike","flaring_ring","barbed_guard","replication").contains(type);
+        return Set.of("charged_strike","flaring_ring","barbed_volley","replication").contains(type);
     }
     public static Optional<String> validate(String type, JsonObject p) {
-        Set<String> keys = type.equals("replication") ? Set.of("warning_threshold","copy_count","size","health_fraction","mutation_chance") : type.equals("barbed_guard") ? Set.of("damage","duration_ticks","cooldown_ticks") :
+        if (type.equals("barbed_volley")) return BarbedVolley.validate(p);
+        Set<String> keys = type.equals("replication") ? Set.of("warning_threshold","copy_count","size","health_fraction","mutation_chance") :
                 type.equals("charged_strike") ? Set.of("range","warning_ticks","radius","damage","cooldown_ticks","shared_pause_ticks") :
                 Set.of("warning_ticks","expansion_speed","radius","thickness","damage","cooldown_ticks","shared_pause_ticks");
         for (var key : p.keySet()) {
@@ -63,29 +62,14 @@ public final class ReactiveMoves {
         root.put(type,settings);
         mob.getPersistentData().put(ROOT,root);
     }
-    static boolean has(Mob mob,String type) { return mob.getPersistentData().getCompoundOrEmpty(ROOT).contains(type); }
     private static double n(CompoundTag p,String key,double fallback) { return p.getDoubleOr(key,fallback); }
-
-    static void melee(ServerLevel level,Mob mob,DamageSource source) {
-        if (!has(mob,"barbed_guard") || !mob.isAlive() || !source.isDirect() || source.is(DamageTypeTags.IS_PROJECTILE)
-                || source.is(net.minecraft.world.damagesource.DamageTypes.THORNS)
-                || !(source.getEntity() instanceof LivingEntity hitter) || hitter==mob) return;
-        var p=mob.getPersistentData().getCompoundOrEmpty(ROOT).getCompoundOrEmpty("barbed_guard");
-        long now=level.getGameTime(), until=p.getLongOr("until",0);
-        if(now<until) {
-            MobCombatTraits.secondary(()->hitter.hurtServer(level,level.damageSources().thorns(mob),(float)n(p,"damage",3)));
-        } else if(now>=p.getLongOr("ready",0)) {
-            long end=now+(long)n(p,"duration_ticks",40);
-            p.putLong("until",end);
-            p.putLong("ready",end+(long)n(p,"cooldown_ticks",100));
-            level.playSound(null, mob.getX(), mob.getY(), mob.getZ(),
-                    SoundEvents.BONE_BLOCK_BREAK, SoundSource.HOSTILE, 0.8F, 1.0F);
-        }
+    private static boolean has(Mob mob,String type) {
+        return mob.getPersistentData().getCompoundOrEmpty(ROOT).contains(type);
     }
 
     public static boolean replica(net.minecraft.world.entity.Entity entity) { return entity.getPersistentData().getBooleanOr("worldawakened:replica",false); }
     static void tick(ServerLevel level,Mob mob) {
-        if(!mob.isAlive()) { ATTACKS.remove(mob); return; }
+        if(!mob.isAlive()) { ATTACKS.remove(mob); BarbedVolley.cancel(mob); return; }
         var root=mob.getPersistentData().getCompoundOrEmpty(ROOT);
         long now=level.getGameTime();
         if(root.contains("replication") && !replica(mob)) {
@@ -95,13 +79,7 @@ public final class ReactiveMoves {
                 level.sendParticles(ParticleTypes.WITCH,mob.getX(),mob.getY()+mob.getBbHeight()*.5,mob.getZ(),18,mob.getBbWidth()*.5,.25,mob.getBbWidth()*.5,.03);
             }
         }
-        if(root.contains("barbed_guard")) {
-            var guard=root.getCompoundOrEmpty("barbed_guard");
-            if(now<guard.getLongOr("until",0)) {
-                net.neoforged.neoforge.network.PacketDistributor.sendToPlayersTrackingEntity(mob,
-                        new net.sprocketgames.worldawakened.network.GuardOrbitPayload(mob.getId(),now));
-            }
-        }
+        if(root.contains("barbed_volley")) BarbedVolley.tick(level, mob, root.getCompoundOrEmpty("barbed_volley"));
         var pending=ATTACKS.get(mob);
         String type=pending!=null?pending.type:root.contains("charged_strike") && now>=root.getCompoundOrEmpty("charged_strike").getLongOr("ready",0)?"charged_strike":root.contains("flaring_ring")?"flaring_ring":null;
         if(type==null) return;

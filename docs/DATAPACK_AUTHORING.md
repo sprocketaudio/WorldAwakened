@@ -2445,7 +2445,7 @@ For example, add `"summoned_mutation_chance": 0.25` to a mutation pool for a 25%
 
 ## Reactive mutation components
 
-The component reference documents `charged_strike`, `flaring_ring`, `barbed_guard` and `replication` with complete component JSON examples. Add these entries to an authored mutation's `components` array. They preserve that mutation's name, rarity and discovery ID. Remove the older aura, lightning bonus or passive thorns component from the same definition when adopting its active replacement. Existing health and attribute components can stay.
+The component reference documents `charged_strike`, `flaring_ring`, `barbed_volley` and `replication` with complete component JSON examples. Add these entries to an authored mutation's `components` array. They preserve that mutation's name, rarity and discovery ID. Remove the older aura, lightning bonus or passive thorns component from the same definition when adopting its active replacement. Existing health and attribute components can stay.
 
 Flaring settings are editable in the existing component settings screen. Other reactive settings can be authored directly in the datapack. Numeric stage overrides apply through the existing component pipeline.
 

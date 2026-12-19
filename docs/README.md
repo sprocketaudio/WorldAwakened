@@ -246,3 +246,5 @@ Read [Narratives and journal](NARRATIVES_AND_JOURNAL.md) with the journal contra
 Reactive combat components are described in [the component reference](COMPONENT_REFERENCE.md#reactive-mutation-moves). Changes to their server timing, shared pauses, placement or damage geometry require corresponding authoring, validation, performance and cookbook updates.
 
 On-hit success particles use the existing particle schema and registered effect IDs. Update the component reference, datapack guide, composition rules, performance budgets and cookbook when changing accepted-application or refresh semantics.
+
+Barbed volley authoring and bounds are in [Component Reference](COMPONENT_REFERENCE.md#barbed-volley); the reproducible server combat check is in dev_tests/barbed.

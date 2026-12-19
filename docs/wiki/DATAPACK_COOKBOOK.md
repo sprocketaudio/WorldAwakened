@@ -547,7 +547,7 @@ Create an invasion profile in `data/<your namespace>/invasion_profiles/` and add
 
 ## Give mobs reactive combat moves
 
-Use the [reactive components](../COMPONENT_REFERENCE.md#reactive-mutation-moves) in named mutation definitions. Flaring forms a warning circle and sends one expanding edge across reachable ground. Jump to clear its low edge or retreat beyond its maximum radius. Barbed gives the first melee attacker a clean hit and then shows three orbiting points during its guard. Stop melee attacks until those points disappear. Replicating uses fresh copies and suppresses their loot and XP. Try an enclosed test room before deploying a new pool and check placement failures rather than weakening spawn protections.
+Use the [reactive components](../COMPONENT_REFERENCE.md#reactive-mutation-moves) in named mutation definitions. Flaring forms a warning circle and sends one expanding edge across reachable ground. Jump to clear its low edge or retreat beyond its maximum radius. Barbed volley shows three orbiting dripstone spikes, then locks their firing directions before release. Sidestep after they point at you or take cover behind a solid block. Use barbed_volley from the component reference and omit passive thorns if you want only the dodgeable move. Replicating uses fresh copies and suppresses their loot and XP. Try an enclosed test room before deploying a new pool and check placement failures rather than weakening spawn protections.
 
 ## Shared mutation role colours
 

@@ -333,7 +333,7 @@ Numeric attribute bonuses, multipliers and the generic mob attribute modifier ac
 
 ## Reactive move composition
 
-The new active behaviours use ordinary mutation component identities and preserve authored mutation IDs. Barbed suppresses old retaliation_thorns on the same mob. Charged and Flaring do not silently remove other authored effects. Authors should remove superseded effects from their definitions. The existing attribute stacking and mutation selection budgets still apply. Replica selection rejects any authored mutation containing replication or death_spawn. Generated replicas also reject those components at support evaluation.
+The new active behaviours use ordinary mutation component identities and preserve authored mutation IDs. Barbed volley shares one hit ledger across three spikes, limiting each victim to one damage attempt per volley. It does not suppress independent retaliation_thorns components. The retired guard has no execution or suppression path. Charged and Flaring do not silently remove other authored effects. Authors should remove superseded effects from their definitions. The existing attribute stacking and mutation selection budgets still apply. Replica selection rejects any authored mutation containing replication or death_spawn. Generated replicas also reject those components at support evaluation.
 
 ## Glow source composition
 

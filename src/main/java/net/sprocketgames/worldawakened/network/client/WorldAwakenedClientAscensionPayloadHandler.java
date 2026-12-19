@@ -24,8 +24,8 @@ public final class WorldAwakenedClientAscensionPayloadHandler {
     public static void handleChargedStrike(net.sprocketgames.worldawakened.network.ChargedStrikePayload payload) {
         net.sprocketgames.worldawakened.client.render.ChargedStrikeVisual.show(payload);
     }
-    public static void handleGuardOrbit(net.sprocketgames.worldawakened.network.GuardOrbitPayload payload) {
-        net.sprocketgames.worldawakened.client.render.BarbedOrbitVisual.show(payload);
+    public static void handleBarbedVolley(net.sprocketgames.worldawakened.network.BarbedVolleyPayload payload) {
+        net.sprocketgames.worldawakened.client.render.BarbedVolleyVisual.show(payload);
     }
 
     public static void handleDetection(net.sprocketgames.worldawakened.network.DetectionPayload payload) {

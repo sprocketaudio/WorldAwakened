@@ -43,7 +43,7 @@ import net.sprocketgames.worldawakened.rarity.RarityDefinition;
 
 public final class WorldAwakenedNetwork {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final String NETWORK_VERSION = "12";
+    private static final String NETWORK_VERSION = "13";
 
     private WorldAwakenedNetwork() {
     }
@@ -54,8 +54,8 @@ public final class WorldAwakenedNetwork {
                 (payload, context) -> dispatchAscension(payload, context, "handleFlaringEdge"));
         registrar.playToClient(ChargedStrikePayload.TYPE,ChargedStrikePayload.CODEC,
                 (payload,context)->dispatchAscension(payload,context,"handleChargedStrike"));
-        registrar.playToClient(GuardOrbitPayload.TYPE,GuardOrbitPayload.CODEC,
-                (payload,context)->dispatchAscension(payload,context,"handleGuardOrbit"));
+        registrar.playToClient(BarbedVolleyPayload.TYPE,BarbedVolleyPayload.CODEC,
+                (payload,context)->dispatchAscension(payload,context,"handleBarbedVolley"));
         registrar.playToClient(DetectionPayload.TYPE, DetectionPayload.CODEC,
                 (payload, context) -> dispatchAscension(payload, context, "handleDetection"));
         registrar.playToClient(NarrativePayload.TYPE, NarrativePayload.CODEC,

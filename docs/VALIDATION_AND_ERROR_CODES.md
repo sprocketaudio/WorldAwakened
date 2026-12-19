@@ -579,3 +579,5 @@ Reactive move settings reject unknown fields, nonnumeric and non-finite values, 
 ## Success burst validation
 
 on_hit_effect validates the optional success_particles object through the existing particle validator. It rejects unsupported fields, particle IDs without supported options, non-finite values, counts over 32, invalid dust colours or sizes and cooldowns outside 5 to 200 ticks. The normal component-parameter diagnostic disables the offending definition.
+
+Barbed volley rejects unknown fields (including the retired duration_ticks), non-finite values, fractional tick counts and settings outside its component-reference bounds. warning_ticks must be at least 20 to retain a visible lock phase. The removed barbed_guard ID is an unknown component, not an alias. Existing unknown-component and parameter diagnostics isolate the affected definition.

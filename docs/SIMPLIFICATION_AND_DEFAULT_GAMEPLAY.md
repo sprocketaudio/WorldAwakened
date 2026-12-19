@@ -118,3 +118,5 @@ The retired hosted web plan is retained only as historical context in [WEB_AUTHO
 ## Optional journal content
 
 Narratives and Journal in `/wa config` edit the same sequence and entry formats as datapacks. The Story panel edits recap paragraphs and optional chapters under one set of gates. Preview stays local and Apply uses the revisioned world profile. Standard provides no story or bestiary catalogue. See [examples](NARRATIVES_AND_JOURNAL.md).
+
+Barbed volley replaces the former retaliation guard. The mutation editor exposes range, warning ticks, fan half-angle, projectile speed, volley damage, cooldown and shared pause through the same datapack component parameters. No preset identity controls the mechanic.

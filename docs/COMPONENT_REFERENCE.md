@@ -3256,13 +3256,39 @@ Electric sparks mark a fixed target position. Damage follows the warning, with a
 
 The source stops navigation during the pulse. A small flame ring forms for 30 ticks, then expands at 0.15 blocks per tick to radius 5. Its narrow moving edge damages each player once. Flame particles expire after two client ticks so the area behind the edge clears as it moves. A lower-pitched Blaze shoot cue plays when the warning appears. The edge then plays the vanilla Blaze shoot sound on release and every five ticks while advancing. Players whose feet are more than 0.35 blocks above the ground edge are clear. Ground traces follow steps within one block of the original elevation. Walls, missing support, unloaded chunks and larger elevation changes block propagation. Damage uses the same ground trace as particles. Neighbouring Flaring sources share a pause independently from Charged. Expansion speed is limited to 0.25 blocks per tick. Thickness is 0.1 to 0.5 blocks. The editor exposes all Flaring settings.
 
-### Barbed guard
+### Barbed volley
 
 ```json
-{"type":"worldawakened:barbed_guard","parameters":{"damage":3,"duration_ticks":40,"cooldown_ticks":100}}
+{
+  "type": "worldawakened:barbed_volley",
+  "parameters": {
+    "range": 16,
+    "warning_ticks": 40,
+    "spread_degrees": 15,
+    "projectile_speed": 0.45,
+    "damage": 6,
+    "cooldown_ticks": 100,
+    "shared_pause_ticks": 40
+  },
+  "power_contribution": 0
+}
 ```
 
-An eligible melee hit opens the guard after landing, with one vanilla bone block break sound. It does not retaliate. Later melee hits during the guard deal thorns damage to the attacker. Projectiles never open or trigger the guard. Three pointed dripstone visuals orbit outside the mob once each second. They disappear when the guard updates stop. The server deadline also ends retaliation and begins the cooldown. This component suppresses the old passive thorns handler on the same mob.
+Status: `implemented`. The first half of the warning shows three pointed dripstone spikes orbiting the combat source. The second half points them along a fixed fan aimed at the target's body at lock time. The target can then sidestep or take cover. On release the spikes travel straight, with swept block and victim collision checks. A victim can take damage only once across the entire volley, including overlapping spikes at point-blank range. Each spike stops at solid collision shapes. No terrain changes, server dropped items or recoverable dripstone are created.
+
+| Parameter | Default | Allowed values |
+|---|---:|---|
+| `range` | 16 | 1 to 48 blocks; maximum travel and combat start distance |
+| `warning_ticks` | 40 | Integer 20 to 12000; half orbit, half locked |
+| `spread_degrees` | 15 | 0 to 60 degrees from centre to either side |
+| `projectile_speed` | 0.45 | 0.05 to 2 blocks per tick |
+| `damage` | 6 | 1 to 100 per victim per volley, before normal defenses |
+| `cooldown_ticks` | 100 | Integer 1 to 12000 after reserved flight duration |
+| `shared_pause_ticks` | 40 | Integer 0 to 12000 after reserved flight duration |
+
+Sources within 32 blocks share the warning, maximum flight duration and additional pause. A bone block break cue starts the warning. The source stops navigation during the warning. Teleport events, death and unload cancel the attack and visuals. Discontinuous movement over two blocks per tick also cancels an unreleased volley. Late observers receive current server samples. Saved cooldowns remain in force after reload; interrupted attacks do not resume.
+
+The mutation editor exposes all seven parameters. Keep the authored mutation ID when replacing its components so Field Notes still identifies the same mutation. The former `barbed_guard` component is removed and rejected as unknown. Saved guard deadlines and passive-retaliation suppression have no runtime authority. Generic `retaliation_thorns` remains independent and should be omitted when authoring a volley-only move.
 
 ### Replication
 
@@ -3276,7 +3302,7 @@ Replica-specific chance still composes with the existing global mutation frequen
 
 ### Verification status
 
-The dedicated GameTest fixture under dev_tests/reactive verifies equipped Vindicator, Evoker and zombie copies, reduced size and health, Barbed opening and subsequent attackers, and ground traversal blocked by a wall. Its replica permission listener explicitly grants test spawn permission to isolate copy behaviour. The fixture also checks raised-player clearance, grounded-player damage and one hit per Flaring pulse using controlled server actors. Human jump timing, moving ship transforms, visual readability, save/reload and the forced narrow-pool selection scenario still require live verification.
+The dedicated GameTest fixture under dev_tests/reactive verifies equipped Vindicator, Evoker and zombie copies, reduced size and health, ground traversal blocked by a wall. Its replica permission listener explicitly grants test spawn permission to isolate copy behaviour. The fixture also checks raised-player clearance, grounded-player damage and one hit per Flaring pulse using controlled server actors. Human jump timing, moving ship transforms, visual readability, save/reload and the forced narrow-pool selection scenario still require live verification.
 
 ## Multiple mutation outline colours
 
@@ -3380,3 +3406,5 @@ For Corrupted, replace your_provider:grievous with the installed provider's regi
 ```
 
 These custom effects must exist in the server registry when datapacks load. Unknown effect IDs fail validation. The mutation editor's on-hit component settings include Impact particles with a searchable particle selector, spread, count, speed, colour, size and cooldown controls.
+
+Barbed volley verification: the fixture in dev_tests/barbed checks point-blank and ranged damage, post-lock sidestepping, cover, teleport, unload, death and shared pauses. The Minecraft client smoke checked an Enderman with other mobs in an enclosed area, three spike displays, one warning cue and visual cleanup. A stationary connected player took exactly 6 damage; moving sideways after lock avoided the volley. Human reaction timing, a moving crowd and two connected observers remain unverified.

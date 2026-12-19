@@ -7848,7 +7848,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         case "armor_bonus" -> "2"; default -> "4";
     }; }
     private static String nextTemplate(String template) { List<String> values = List.of("max_health_bonus", "armor_bonus", "attack_damage_multiplier", "movement_speed_multiplier"); return values.get((values.indexOf(template) + 1) % values.size()); }
-    private static List<String> mutatorEffectOptions() { return List.of("charged_strike","flaring_ring","barbed_guard","replication",
+    private static List<String> mutatorEffectOptions() { return List.of("charged_strike","flaring_ring","barbed_volley","replication",
             "attribute_modifier", "armor_penetration", "protection_penetration",
             "max_health_bonus", "max_health_multiplier", "attack_damage_bonus", "attack_damage_multiplier",
             "armor_bonus", "armor_multiplier", "armor_toughness_bonus", "movement_speed_bonus",
@@ -7860,6 +7860,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
             "damage_aura", "death_explosion", "retaliation_thorns", "glow_style", "effect_particles", "ambient_particles"); }
 
     private static String mutatorEffectCategory(String type) { return switch (type) {
+        case "barbed_volley" -> "COMBAT EFFECTS";
         case "attribute_modifier", "armor_penetration", "protection_penetration", "max_health_bonus", "max_health_multiplier", "attack_damage_bonus", "attack_damage_multiplier",
                 "armor_bonus", "armor_multiplier", "armor_toughness_bonus", "movement_speed_bonus",
                 "movement_speed_multiplier", "follow_range_bonus", "knockback_resistance_bonus", "target_range_bonus" -> "STATS AND DEFENCE";
@@ -8051,6 +8052,14 @@ public final class WorldAwakenedClientConfigPayloadHandler {
                     ParameterKind.NUMBER));
         }
         return switch (type) {
+            case "barbed_volley" -> List.of(
+                    new MutatorParameter("Range (blocks)","range","16",ParameterKind.NUMBER),
+                    new MutatorParameter("Warning ticks (half orbit, half locked)","warning_ticks","40",ParameterKind.NUMBER),
+                    new MutatorParameter("Fan half-angle (degrees)","spread_degrees","15",ParameterKind.NUMBER),
+                    new MutatorParameter("Projectile speed (blocks/tick)","projectile_speed","0.45",ParameterKind.NUMBER),
+                    new MutatorParameter("Damage per volley","damage","6",ParameterKind.NUMBER),
+                    new MutatorParameter("Cooldown ticks","cooldown_ticks","100",ParameterKind.NUMBER),
+                    new MutatorParameter("Shared pause ticks","shared_pause_ticks","40",ParameterKind.NUMBER));
             case "flaring_ring" -> List.of(
                     new MutatorParameter("Warning ticks","warning_ticks","30",ParameterKind.NUMBER),
                     new MutatorParameter("Expansion speed","expansion_speed","0.15",ParameterKind.NUMBER),
@@ -8077,6 +8086,7 @@ public final class WorldAwakenedClientConfigPayloadHandler {
         };
     }
     private static String effectDescription(String type) { return switch (type) {
+        case "barbed_volley" -> "Three orbiting dripstone spikes lock their aim and fire in a dodgeable fan. Solid cover blocks them. Each victim takes damage at most once per volley.";
         case "max_health_bonus" -> "Adds maximum health.";
         case "max_health_multiplier" -> "Multiplies maximum health.";
         case "attack_damage_bonus" -> "Adds attack damage.";

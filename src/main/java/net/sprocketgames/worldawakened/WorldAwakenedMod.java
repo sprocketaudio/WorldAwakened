@@ -129,6 +129,8 @@ public final class WorldAwakenedMod {
         net.sprocketgames.worldawakened.ascension.WorldAwakenedAscensionPassives.register(NeoForge.EVENT_BUS);
         NeoForge.EVENT_BUS.addListener(mutatorHandlers::onFinalizeSpawn);
         NeoForge.EVENT_BUS.addListener(mutatorHandlers::onEntityJoinLevel);
+        NeoForge.EVENT_BUS.addListener(mutatorHandlers::onEntityLeaveLevel);
+        NeoForge.EVENT_BUS.addListener(mutatorHandlers::onEntityTeleport);
         NeoForge.EVENT_BUS.addListener(mutatorHandlers::onEntityTickPost);
         NeoForge.EVENT_BUS.addListener(mutatorHandlers::onEffectApplicable);
         NeoForge.EVENT_BUS.addListener(mutatorHandlers::onLivingDamagePre);

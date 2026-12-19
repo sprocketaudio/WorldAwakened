@@ -39,6 +39,7 @@ public final class ProgressHud {
 
     public static void tick(ClientTickEvent.Post event) {
         var mc = Minecraft.getInstance();
+        net.sprocketgames.worldawakened.client.render.BarbedVolleyVisual.tick();
         if (mc.player == null) return;
         boolean visible = mc.screen == null && !mc.options.hideGui && mc.getOverlay() == null;
         NarrativeClient.tick(visible && banners.current()==null);
@@ -54,6 +55,7 @@ public final class ProgressHud {
     }
 
     public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        net.sprocketgames.worldawakened.client.render.BarbedVolleyVisual.clear();
         net.sprocketgames.worldawakened.client.render.DetectionOverlay.clear();
         banners.clear();
         NarrativeClient.clear();

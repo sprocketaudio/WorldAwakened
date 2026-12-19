@@ -134,8 +134,7 @@ public final class WorldAwakenedMutatorEventHandlers {
             }
         }
         if (target instanceof Mob defender) {
-            ReactiveMoves.melee(level,defender,source);
-            if (!ReactiveMoves.has(defender,"barbed_guard")) MobCombatTraits.of(defender).retaliate(level, defender, source);
+            MobCombatTraits.of(defender).retaliate(level, defender, source);
         }
     }
 
@@ -151,6 +150,7 @@ public final class WorldAwakenedMutatorEventHandlers {
     }
 
     public void onLivingDeath(LivingDeathEvent event) {
+        if (!event.isCanceled() && event.getEntity() instanceof Mob source) BarbedVolley.cancel(source);
         if (!event.isCanceled() && event.getEntity() instanceof Mob dying && dying.level() instanceof ServerLevel world && WorldAwakenedFeatureGates.modEnabled() && WorldAwakenedFeatureGates.mutatorsEnabled()) ReactiveMoves.death(world,dying);
         if (!WorldAwakenedFeatureGates.modEnabled()
                 || !WorldAwakenedFeatureGates.mutatorsEnabled()
@@ -167,6 +167,14 @@ public final class WorldAwakenedMutatorEventHandlers {
         }
         runWithDeathExplosionGuard(
                 () -> level.explode(mob, mob.getX(), mob.getY(), mob.getZ(), (float) power.getAsDouble(), Level.ExplosionInteraction.NONE));
+    }
+
+    public void onEntityLeaveLevel(net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent event) {
+        if (event.getEntity() instanceof Mob mob && mob.level() instanceof ServerLevel) BarbedVolley.cancel(mob);
+    }
+
+    public void onEntityTeleport(net.neoforged.neoforge.event.entity.EntityTeleportEvent event) {
+        if (!event.isCanceled() && event.getEntity() instanceof Mob mob) BarbedVolley.cancel(mob);
     }
 
     static boolean runWithDeathExplosionGuard(Runnable explosion) {
