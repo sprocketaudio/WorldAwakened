@@ -34,30 +34,36 @@ public final class WorldAwakenedClientGlowStyleService {
     // Use the normal outline pass so culling, interpolation and render ordering stay with Minecraft.
     static void applyGlowStyle(Entity entity, EntityRenderState state) {
         int sensed = DetectionOverlay.outline(entity);
-        if (sensed != 0) {
-            state.outlineColor = sensed;
-            return;
-        }
+        int mutation = mutationOutline(entity, state.partialTick);
+        if (mutation != 0) state.outlineColor = mutation;
+        else if (sensed != 0) state.outlineColor = sensed;
+    }
+
+    static int preferredOutline(int mutation, int sensed) {
+        return mutation != 0 ? mutation : sensed;
+    }
+
+    private static int mutationOutline(Entity entity, float partialTick) {
         if (ACTIVE_GLOW_STYLES.isEmpty()) {
-            return;
+            return 0;
         }
         var style = ACTIVE_GLOW_STYLES.get(entity.getId());
         if (style == null) {
-            return;
+            return 0;
         }
         if (!entity.isAlive()) {
             removeGlowStyle(entity.getId());
-            return;
+            return 0;
         }
         Minecraft minecraft = Minecraft.getInstance();
         if (entity.level() != minecraft.level) {
-            return;
+            return 0;
         }
         if (!style.seeThroughWalls() && isFullyOccluded(minecraft, minecraft.getCameraEntity(),
                 minecraft.gameRenderer.getMainCamera().position(), entity)) {
-            return;
+            return 0;
         }
-        state.outlineColor = ARGB.opaque(resolvePulsedColor(entity, state.partialTick, style));
+        return ARGB.opaque(resolvePulsedColor(entity, partialTick, style));
     }
 
     private static boolean isFullyOccluded(
@@ -113,3 +119,4 @@ public final class WorldAwakenedClientGlowStyleService {
         return (red << 16) | (green << 8) | blue;
     }
 }
+
