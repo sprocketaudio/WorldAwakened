@@ -63,7 +63,35 @@ public final class NarrativeScreen extends Screen {
     private Button action;
     private RecapPages sheets;
     private int sheet, bodyStart, savedSheet, savedChapter = 1, savedChapterSheet;
-    private boolean prose;
+    private boolean prose, contents;
+    private int unreadChapters, firstRow, rowCount;
+    private long chapterToken;
+    private Button chapterButton;
+
+    static int firstUnread(int mask) {
+        return mask == 0 ? 1 : Integer.numberOfTrailingZeros(mask) + 1;
+    }
+
+    void chapterState(long receipt, int unread) {
+        chapterToken = receipt;
+        unreadChapters = unread;
+        savedChapter = firstUnread(unread);
+        if (parent instanceof JourneyScreen journal) journal.chaptersUpdated(unread != 0);
+    }
+
+    private Component chaptersLabel() {
+        return JourneyScreen.marked(theme, Component.translatable("worldawakened.story.chapters"), unreadChapters != 0);
+    }
+
+    private void chapterDisplayed() {
+        if (!book() || index == 0 || chapterToken == 0 || sheet + 1 != sheets.count()) return;
+        int bit = 1 << (index - 1);
+        if ((unreadChapters & bit) == 0) return;
+        unreadChapters &= ~bit;
+        NarrativeClient.request(Integer.toString(index), "chapter_read", chapterToken);
+        if (parent instanceof JourneyScreen journal) journal.chaptersUpdated(unreadChapters != 0);
+        chapterButton.setMessage(chaptersLabel());
+    }
     private boolean recap() { return mode.equals("recap"); }
     private boolean book() { return recap() && story.pages().size() > 1; }
     private static long now() { return System.nanoTime()/1_000_000; }
@@ -96,6 +124,10 @@ public final class NarrativeScreen extends Screen {
         generation=AscensionThemes.generation();
         audio=new AscensionAudio(theme);
         page=story.pages().get(index);
+        if (contents) {
+            chapterIndex();
+            return;
+        }
         instant=mode.equals("recap") || mode.equals("field") || ASCENSION_MOTION.get()==Motion.OFF;
         full=!instant && ASCENSION_MOTION.get()==Motion.FULL;
         fade=instant ? 0 : Math.min(page.fade(),full ? 3000 : 150);
@@ -152,19 +184,67 @@ public final class NarrativeScreen extends Screen {
     }
 
     private void readingControls() {
-        int available = Math.min(w-36, 382);
+        int available = Math.min(w-28, 416);
         int x = (width-available)/2;
         boolean arrows = index>0 || sheets.count()>1;
-        int middle = available-82;
-        if (arrows) control(x,35,Component.literal("<"),()->turn(-1)).active = sheet>0 || index>1;
-        int doneWidth = book() ? middle*2/5 : middle;
+        int arrow = Math.clamp(available/12, 21, 35);
+        int gap = 4;
+        int inset = arrows ? arrow+gap : 0;
+        int middle = available-2*inset;
+        if (arrows) control(x,arrow,Component.literal("<"),()->turn(-1)).active = sheet>0 || index>1;
+        int doneWidth = book() ? middle/5 : middle;
         if (book()) {
             var label = Component.translatable(index==0 ? "worldawakened.story.full" : "worldawakened.story.quick");
-            control(x+41,middle-doneWidth-6,label,this::toggleBook);
+            int half = (middle-doneWidth-2*gap)/2;
+            control(x+inset,half,label,this::toggleBook);
+            chapterButton=control(x+inset+half+gap,half,chaptersLabel(),()-> {
+                contents=true;
+                firstRow=Math.max(0,(index==0 ? firstUnread(unreadChapters) : index)-1);
+                rebuildWidgets();
+            });
         }
-        action=control(x+41+middle-doneWidth,doneWidth,story.dismiss(),this::onClose);
-        if (arrows) control(x+available-35,35,Component.literal(">"),()->turn(1)).active =
+        action=control(x+inset+middle-doneWidth,doneWidth,story.dismiss(),this::onClose);
+        if (arrows) control(x+available-arrow,arrow,Component.literal(">"),()->turn(1)).active =
                 sheet+1<sheets.count() || (index>0 && !last());
+    }
+
+    private void chapterIndex() {
+        int count=story.pages().size()-1;
+        rowCount=Math.clamp((height-112)/25,1,count);
+        firstRow=Math.clamp(firstRow,0,count-rowCount);
+        w=Math.min(width-28,430);
+        h=88+rowCount*25;
+        left=(width-w)/2;
+        top=(height-h)/2;
+        for (int i=0;i<rowCount;i++) {
+            int chapter=firstRow+i+1;
+            var name=story.pages().get(chapter).title();
+            if (name.getString().isBlank()) name=Component.translatable("worldawakened.story.untitled",chapter);
+            var label=JourneyScreen.marked(theme,name,(unreadChapters & (1 << (chapter-1)))!=0);
+            var row=control(left+18,w-36,label,()-> {
+                if (index==0) savedSheet=sheet;
+                contents=false;
+                index=chapter;
+                sheet=0;
+                rebuildWidgets();
+            });
+            row.setY(top+40+i*25);
+        }
+        boolean overflow=count>rowCount;
+        int backWidth=overflow ? w-132 : Math.min(w-36,156);
+        if (overflow) {
+            control(left+18,42,Component.literal("<"),()->scrollIndex(-rowCount)).active=firstRow>0;
+            control(left+w-60,42,Component.literal(">"),()->scrollIndex(rowCount)).active=firstRow+rowCount<count;
+        }
+        action=control((width-backWidth)/2,backWidth,Component.translatable("gui.back"),this::onClose);
+    }
+
+    private void scrollIndex(int delta) {
+        int next=Math.clamp(firstRow+delta,0,story.pages().size()-1-rowCount);
+        if (next!=firstRow) {
+            firstRow=next;
+            rebuildWidgets();
+        }
     }
 
     private void toggleBook() {
@@ -207,7 +287,9 @@ public final class NarrativeScreen extends Screen {
                     JournalButtonGlow.draw(canvas,JournalButtonGlow.forTheme(theme),getX(),getY(),getWidth(),getHeight(),
                             theme.color(isFocused() ? "focus" : "heading"),opacity*(isFocused() ? .9f : .55f));
                 }
-                canvas.line(AscensionCanvas.line(font,theme,getMessage().getString(),getWidth()-14,theme.color("title"),1),getX()+getWidth()/2,getY()+7,1);
+                if (isHoveredOrFocused() && font.width(getMessage())>getWidth()-14)
+                    g.setTooltipForNextFrame(font,font.split(getMessage(),Math.min(280,NarrativeScreen.this.width-32)),mx,my);
+                canvas.line(AscensionCanvas.styledLine(font,theme,getMessage(),getWidth()-14,theme.color("title")),getX()+getWidth()/2,getY()+7,1);
             }
         });
     }
@@ -255,7 +337,10 @@ public final class NarrativeScreen extends Screen {
         minecraft.setScreen(parent);
     }
 
-    @Override public void onClose() { close(false); }
+    @Override public void onClose() {
+        if (contents) { contents=false; rebuildWidgets(); return; }
+        close(false);
+    }
 
     @Override public void tick() {
         if (minecraft.player==null || !minecraft.player.isAlive() || minecraft.player.hurtTime>0
@@ -271,10 +356,20 @@ public final class NarrativeScreen extends Screen {
             return;
         }
         if (!last() && !instant && !skipped && maxScroll==0 && page.advance()>0 && elapsed>=finish+page.advance()) advance();
-        if (!action.getMessage().equals(label())) action.setMessage(label());
+        if (!contents && !action.getMessage().equals(label())) action.setMessage(label());
     }
 
     @Override public boolean keyPressed(KeyEvent e) {
+        if (contents) {
+            switch (e.key()) {
+                case GLFW_KEY_PAGE_UP -> scrollIndex(-rowCount);
+                case GLFW_KEY_PAGE_DOWN -> scrollIndex(rowCount);
+                case GLFW_KEY_HOME -> scrollIndex(-15);
+                case GLFW_KEY_END -> scrollIndex(15);
+                default -> { return super.keyPressed(e); }
+            }
+            return true;
+        }
         if (recap()) {
             switch (e.key()) {
                 case GLFW_KEY_LEFT,GLFW_KEY_UP,GLFW_KEY_PAGE_UP -> turn(-1);
@@ -300,6 +395,7 @@ public final class NarrativeScreen extends Screen {
         return true;
     }
     @Override public boolean mouseScrolled(double x,double y,double dx,double dy) {
+        if (contents && dy!=0) { scrollIndex(dy<0?1:-1); return true; }
         if (recap() && dy!=0) { turn(dy<0?1:-1); return true; }
         scroll=Math.clamp(scroll-(int)(dy*20),0,maxScroll);return true;
     }
@@ -317,6 +413,15 @@ public final class NarrativeScreen extends Screen {
         var c=new AscensionCanvas(g,theme,font,minecraft.options.highContrast().get(),width/2);
         c.backdrop(width,height,time,(index==0?enter:1)*(last()?1-leave:1),full && ASCENSION_PARTICLES.get() && page.particles(),
                 page.artwork(),page.dim()/100f);
+        if (contents) {
+            g.fill(left+4,top+4,left+w-4,top+h-4,color(theme.color("background"),.97f));
+            c.sprite("border",left,top,w,h,color(0xffffff,1));
+            c.line(AscensionCanvas.line(font,theme,Component.translatable("worldawakened.story.chapters").getString(),
+                    w-40,theme.color("heading"),1.35f),width/2,top+13,1);
+            c.sprite("divider",left+20,top+28,w-40,6,color(0xffffff,1));
+            super.extractRenderState(g,mx,my,partial);
+            return;
+        }
         int y=top+(full ? Math.round((1-enter-leave)*12):0);
         if (page.panel()) {
             g.fill(left+4,y+4,left+w-4,y+h-4,color(theme.color("background"),opacity*.97f));
@@ -374,6 +479,7 @@ public final class NarrativeScreen extends Screen {
             int pos=start+(span-thumb)*scroll/maxScroll;
             g.fill(left+w-14,pos,left+w-12,pos+thumb,color(accent,opacity));
         }
+        chapterDisplayed();
         action.visible=opacity>.85f && exit==0;
         super.extractRenderState(g,mx,my,partial);
     }

@@ -13,7 +13,7 @@ import net.sprocketgames.worldawakened.narrative.NarrativeInbox;
 import net.sprocketgames.worldawakened.rules.runtime.WorldAwakenedRuleEngine;
 
 public record JournalDefinition(int schemaVersion, Identifier id, boolean enabled, boolean bestiary,
-        int order, boolean branch, List<Gate> conditions, NarrativeDefinition page, String json)
+        int order, boolean branch, List<Gate> conditions, NarrativeDefinition page, List<Identifier> chapterKeys, String json)
         implements WorldAwakenedDataDefinition {
     public static final Codec<JournalDefinition> CODEC=WorldAwakenedJsonCodecs.JSON_OBJECT.comapFlatMap(o->{
         try {return DataResult.success(parse(o));}
@@ -100,6 +100,7 @@ public record JournalDefinition(int schemaVersion, Identifier id, boolean enable
         page.add("lines",lines);
         var pages=new JsonArray();
         pages.add(page);
+        var chapterKeys = new ArrayList<Identifier>();
         if (o.has("chapters")) {
             var chapters = o.getAsJsonArray("chapters");
             if (chapters.isEmpty() || chapters.size() > 15)
@@ -109,8 +110,11 @@ public record JournalDefinition(int schemaVersion, Identifier id, boolean enable
                 keys(chapter, "title body image");
                 var part = new JsonObject();
                 if (chapter.has("title")) part.add("title", chapter.get("title"));
-                if (chapter.has("image")) part.add("image", chapter.get("image"));
                 part.add("lines", paragraphs(chapter.get("body")));
+                // Recap variants can reorder chapters and change artwork. Share receipts for identical prose.
+                var key = java.util.UUID.nameUUIDFromBytes(part.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                chapterKeys.add(Identifier.fromNamespaceAndPath(id.getNamespace(), "chapter/" + key));
+                if (chapter.has("image")) part.add("image", chapter.get("image"));
                 part.addProperty("fade_ms", 0);
                 part.addProperty("particles", false);
                 pages.add(part);
@@ -118,7 +122,15 @@ public record JournalDefinition(int schemaVersion, Identifier id, boolean enable
         }
         view.add("pages",pages);
         return new JournalDefinition(number(o,"schema_version",1,1,1),id,bool(o,"enabled",true),beast,order,branch,
-                List.copyOf(gates),NarrativeDefinition.parse(view),o.toString());
+                List.copyOf(gates),NarrativeDefinition.parse(view),List.copyOf(chapterKeys),o.toString());
+    }
+
+    int unreadChapters(Set<Identifier> read) {
+        int mask = 0;
+        for (int i = 0; i < chapterKeys.size(); i++) {
+            if (!read.contains(chapterKeys.get(i))) mask |= 1 << i;
+        }
+        return mask;
     }
 
     private static JsonArray paragraphs(JsonElement body) {

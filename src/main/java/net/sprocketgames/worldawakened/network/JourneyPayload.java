@@ -28,10 +28,11 @@ public record JourneyPayload(
         static final StreamCodec<RegistryFriendlyByteBuf,Bonus> CODEC = StreamCodec.composite(
                 ComponentSerialization.STREAM_CODEC,Bonus::text,ComponentSerialization.STREAM_CODEC,Bonus::hint,Bonus::new);
     }
-    public record Sections(List<NarrativeEntry> stories,boolean recap,boolean bestiary,List<NarrativeEntry> discoveries) {
+    public record Sections(List<NarrativeEntry> stories,boolean recap,boolean unreadChapters,boolean currentUnread,boolean bestiary,List<NarrativeEntry> discoveries) {
         static final StreamCodec<RegistryFriendlyByteBuf,Sections> CODEC=StreamCodec.composite(
                 NarrativeEntry.CODEC.apply(ByteBufCodecs.list(512)), Sections::stories,
-                ByteBufCodecs.BOOL, Sections::recap, ByteBufCodecs.BOOL, Sections::bestiary,
+                ByteBufCodecs.BOOL, Sections::recap, ByteBufCodecs.BOOL, Sections::unreadChapters,
+                ByteBufCodecs.BOOL, Sections::currentUnread, ByteBufCodecs.BOOL, Sections::bestiary,
                 NarrativeEntry.CODEC.apply(ByteBufCodecs.list(512)), Sections::discoveries, Sections::new);
     }
     public static final Type<JourneyPayload> TYPE = new Type<>(WorldAwakenedConstants.id("journey"));

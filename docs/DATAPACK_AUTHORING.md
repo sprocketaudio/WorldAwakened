@@ -656,7 +656,7 @@ Field defaults:
 - `icon`: absent
 - `sort_index`: `0`
 - `visible_to_players`: `true`
-- `journal_current` defaults to `true`. Set it to `false` for an optional challenge or integration milestone to keep it out of Current Phase. The latest eligible active unlock wins, then highest `sort_index` and canonical ID. Visibility, unlock banners and gameplay are independent of this setting. You can also toggle **Show as current journal phase** in the phase editor.
+- `journal_current` defaults to `true`. Set it to `false` for an optional challenge or integration milestone to keep it out of Latest Entry. The latest eligible active unlock wins, then highest `sort_index` and canonical ID. Visibility, unlock banners and gameplay are independent of this setting. You can also toggle **Show as current journal phase** in the phase editor.
 - `enabled`: `true`
 - `tags`: `[]`
 - `style`: absent
@@ -758,8 +758,8 @@ Manual debug flow:
 
 Note:
 - `world_day_milestone` is a bounded generic evaluation event, not a hardcoded day threshold; author `worldawakened:world_day_gte` plus `one_shot` to define the actual milestone
-- on player login, World Awakened replays only unconsumed `source_scope: "player"`, `one_shot: true`, `advancement_completed` triggers whose authored advancement is already complete; this supports personal milestone catch-up through the normal matcher/action pipeline
-- world-scoped and repeatable advancement triggers are not login-replayed
+- Use `source_scope: "player"`, `one_shot: true` and an explicit `advancement_completed` condition for a recoverable milestone. Completion is immediate. Login and FTB party changes also check the player's completed advancements against unconsumed triggers for the current owner. Editor milestone groups can recover individual conditions.
+- Recovery excludes ordinary repeatable triggers, world triggers and generic event rules, even if they share an advancement ID.
 - other world-context checks like player distance from spawn remain conditions evaluated by an appropriate surrounding event/rule context
 
 Field defaults:
@@ -2355,7 +2355,7 @@ Before shipping a pack:
 
 Automatic narratives can set `"allow_while_ascension_pending": true` at the top level to play while choices are deferred. Playback still waits until the player is safe and free of open screens. The default is false. Set `image` and `image_size` on a narrative page to show larger artwork from a resource pack.
 
-Use `data/<namespace>/narratives/<path>.json` for a sequence and `data/<namespace>/journal_entries/<path>.json` for a recap or bestiary page. Both use schema 1. Recap bodies accept one text component or a paragraph array. Optional chapters share the recap’s gates and add titles, images and their own paragraphs. Match bestiary IDs to the mutator. The [complete format](NARRATIVES_AND_JOURNAL.md) includes timings, receipt gates, script hooks and examples.
+Use `data/<namespace>/narratives/<path>.json` for a sequence and `data/<namespace>/journal_entries/<path>.json` for a recap or bestiary page. Both use schema 1. Recap bodies accept one text component or a paragraph array. Optional chapters share the recap’s gates and add titles, images and their own paragraphs. Matching chapter titles and paragraphs within the same namespace share a personal read marker across recap variants. Match bestiary IDs to the mutator. The [complete format](NARRATIVES_AND_JOURNAL.md) includes timings, receipt gates, script hooks and examples.
 
 ## Stage-scaled mutations
 

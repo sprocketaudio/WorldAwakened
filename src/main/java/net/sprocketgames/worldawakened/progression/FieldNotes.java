@@ -21,6 +21,7 @@ public final class FieldNotes {
     private static Map<Identifier,JournalDefinition> beasts=Map.of();
     private record Receipt(Identifier id,long token,long generation) {}
     private static final Map<ServerPlayer,Receipt> opened=new WeakHashMap<>();
+    private static final Map<ServerPlayer,Receipt> reading = new WeakHashMap<>();
     private static long serial;
 
     public static void compile() {
@@ -48,6 +49,7 @@ public final class FieldNotes {
         recaps=List.copyOf(summaries);
         beasts=Map.copyOf(catalog);
         opened.clear();
+        reading.clear();
     }
 
     private static WorldAwakenedPlayerProgressionSavedData.PlayerStageState state(ServerPlayer player) {
@@ -58,6 +60,7 @@ public final class FieldNotes {
         var state=state(player);
         if (!state.journalFlags.add(id)) return false;
         state.markDirty();
+        PlayerJourney.changed(player);
         return true;
     }
 
@@ -67,6 +70,11 @@ public final class FieldNotes {
         return JournalDefinition.select(recaps,new JournalDefinition.Knowledge(
                 STAGE_SERVICE.getActiveStages(player.level(),player),STAGE_SERVICE.stageRegistry(),
                 s.chosenAscensionRewards(),s.narratives,s.journalFlags));
+    }
+
+    static int unreadChapters(ServerPlayer player) {
+        var entry = recap(player);
+        return entry == null ? 0 : entry.unreadChapters(state(player).readChapters);
     }
 
     static boolean configured() {return !beasts.isEmpty();}
@@ -123,6 +131,21 @@ public final class FieldNotes {
     public static void request(ServerPlayer player,NarrativeRequest request) {
         if (!WorldAwakenedFeatureGates.modEnabled()) return;
         var state=state(player);
+        if (request.operation().equals("chapter_read")) {
+            var receipt = reading.get(player);
+            if (receipt == null || receipt.token() != request.token()
+                    || receipt.generation() != DATAPACK_SERVICE.currentSnapshot().generation()) return;
+            int index;
+            try { index = Integer.parseInt(request.id()) - 1; }
+            catch (NumberFormatException ignored) { return; }
+            var entry = recap(player);
+            if (entry == null || !entry.id().equals(receipt.id()) || index < 0 || index >= entry.chapterKeys().size()) return;
+            if (state.readChapters.add(entry.chapterKeys().get(index))) {
+                state.markDirty();
+                PlayerJourney.changed(player);
+            }
+            return;
+        }
         boolean recap=request.operation().equals("recap");
         var id=Identifier.tryParse(request.id());
         if (!recap && (id==null || !state.discoveries.contains(id) || !beasts.containsKey(id))) return;
@@ -137,10 +160,11 @@ public final class FieldNotes {
         }
         var entry=recap ? recap(player) : beasts.get(id);
         if (entry==null) return;
-        long token=recap ? 0 : ++serial;
-        if (!recap) opened.put(player,new Receipt(id,token,generation));
+        long token=++serial;
+        if (recap) reading.put(player,new Receipt(entry.id(),token,generation));
+        else opened.put(player,new Receipt(id,token,generation));
         PacketDistributor.sendToPlayer(player,new NarrativePayload(entry.page().json(),
-                WorldAwakenedConfigService.settings().ascensionTheme(),request.operation(),token));
+                WorldAwakenedConfigService.settings().ascensionTheme(),request.operation(),token,entry.unreadChapters(state.readChapters)));
     }
 
     public static String inspect(ServerPlayer player) {
@@ -153,7 +177,7 @@ public final class FieldNotes {
         int count=flags?s.journalFlags.size():s.discoveries.size();
         if (flags) s.journalFlags.clear();
         else {s.discoveries.clear();s.readDiscoveries.clear();opened.remove(player);}
-        if (count>0) s.markDirty();
+        if (count>0) { s.markDirty(); PlayerJourney.changed(player); }
         return count;
     }
 }

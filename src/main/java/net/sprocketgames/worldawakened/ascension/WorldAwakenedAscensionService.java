@@ -119,7 +119,8 @@ public final class WorldAwakenedAscensionService {
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             if (enabled) grantEligibleOffersForPlayer(player.level(), player, "automatic_reconcile", reason);
             reconcilePlayerRewards(player.level(), player, reason);
-            PlayerJourney.invalidate(player);
+            if (WorldAwakenedFeatureGates.modEnabled()) PlayerJourney.refresh(player);
+            else PlayerJourney.invalidate(player);
             reconciled++;
         }
         return reconciled;

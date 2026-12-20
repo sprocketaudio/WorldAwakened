@@ -211,7 +211,8 @@ Performance/safety goal:
 - keep carrier systems cheap by treating them as derived cached state, not a per-tick simulation engine
 
 Personal advancement catch-up guardrail:
-- login reconciliation inspects only enabled, player-scoped, one-shot `advancement_completed` trigger definitions
+- Compile recovery candidates by advancement ID at publication, retaining enabled player one-shots and editor milestone conditions in priority order.
+- Check on login and once per affected online player at the end of a tick with FTB membership changes. No periodic advancement polling.
 - consumed triggers are removed before advancement-state lookup
 - advancement IDs are deduplicated before replay
 - replay uses the normal compiled trigger matcher and does not enumerate or synthesize unrelated advancements
@@ -360,7 +361,7 @@ Roadmap sync rule:
 
 ## Journal
 
-Index stage deliveries and mutator pages on publish. Combat checks only the involved pair and successful provenance, skipping known IDs. No sight polling or discovery packets. Resolve ordered recaps on journal open and request, with up to 32 gates per entry. Limit each library to 512 labels. Fetch individual pages on demand. Narrative payloads contain up to 48,000 JSON characters including the recap and all its chapters. Page turns within a chapter reuse wrapped rows locally.
+Index stage deliveries and mutator pages on publish. Combat checks only the involved pair and successful provenance, skipping known IDs. No sight polling or discovery packets. Resolve ordered recaps on journal open, request and coalesced status changes, with up to 32 gates per entry. Compile chapter keys at publication. The selected recap uses at most 15 read lookups and a single unread bitmask. Limit each library to 512 labels. Fetch individual pages on demand. Narrative payloads contain up to 48,000 JSON characters including the recap and all its chapters. Page turns within a chapter reuse wrapped rows locally.
 
 ## Reactive move budgets
 

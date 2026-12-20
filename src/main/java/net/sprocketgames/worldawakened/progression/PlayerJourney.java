@@ -94,6 +94,12 @@ public final class PlayerJourney {
         dirty.putIfAbsent(player, false);
     }
 
+    /** Refresh journal data without cancelling earned banners waiting behind an open screen. */
+    public static void refresh(ServerPlayer player) {
+        views.remove(player);
+        changed(player);
+    }
+
     public static void invalidate(ServerPlayer player) {
         views.remove(player);
         dirty.put(player, true);
@@ -111,8 +117,8 @@ public final class PlayerJourney {
 
     private static void publish(ServerPlayer player, boolean clear) {
         boolean enabled = WorldAwakenedFeatureGates.modEnabled();
-        var status = Narratives.status(player,theme(), enabled ? snapshot(player).unread().size() : 0,
-                enabled ? pending(player) : 0);
+        int unread = enabled ? snapshot(player).unread().size() + Integer.bitCount(FieldNotes.unreadChapters(player)) : 0;
+        var status = Narratives.status(player,theme(),unread,enabled ? pending(player) : 0);
         if (clear || !status.equals(sent.get(player))) {
             var packet = clear ? new JournalStatus(status.theme(), status.unread(), status.pending(), true,status.stories(),status.next(),status.delay()) : status;
             if (send(player, packet)) sent.put(player, status);
@@ -163,15 +169,18 @@ public final class PlayerJourney {
         List<Component> current = phase==null ? List.of() : List.of(name(phase),description(phase));
         long token = data.unread().isEmpty() ? 0 : ++sequence;
         views.remove(player);
-        // One current-phase panel replaces the history. Acknowledge only events in this exact snapshot.
+        // Opening this snapshot acknowledges phase events only. Chapter receipts are separate.
         if (token!=0) views.put(player,new View(token,data.owner(),Map.copyOf(data.unread())));
         changed(player);
         List<JourneyPayload.Claim> claims = WorldAwakenedFeatureGates.ascensionEnabled()
                 ? ASCENSION_SERVICE.claimedLabels(player).entrySet().stream()
                     .map(e -> new JourneyPayload.Claim(e.getKey(),e.getValue())).toList() : List.of();
+        var recap = FieldNotes.recap(player);
         return send(player, new JourneyPayload(theme(), WorldAwakenedConfigService.settings().journalTitle(),
                 pending(player), token, current, claims, bonuses(player),
-                new JourneyPayload.Sections(Narratives.archive(player),FieldNotes.recap(player)!=null,
+                new JourneyPayload.Sections(Narratives.archive(player),recap!=null,
+                        recap!=null && recap.unreadChapters(personal(player).readChapters)!=0,
+                        phase!=null && data.unread().containsKey(phase.id()),
                         FieldNotes.configured(),FieldNotes.list(player)))) ? 1 : 0;
     }
 

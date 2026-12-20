@@ -66,6 +66,7 @@ public final class NarrativeClient {
         var screen=new NarrativeScreen(mc.screen,story,packet.theme(),packet.mode(),reading?0:packet.token());
         if (reading) {
             var parent=(JourneyScreen)mc.screen;
+            if (packet.mode().equals("recap")) screen.chapterState(packet.token(), packet.unreadChapters());
             mc.setScreen(screen);
             if (mc.screen==screen && packet.mode().equals("field")) {
                 parent.fieldRead(story.id().toString());

@@ -1,5 +1,6 @@
 package net.sprocketgames.worldawakened.progression.trigger;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
@@ -17,7 +18,8 @@ import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
 
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.advancements.AdvancementHolder;
+import net.minecraft.advancements.AdvancementProgress;
+import net.minecraft.advancements.AdvancementRequirements;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
@@ -91,7 +93,11 @@ public final class WorldAwakenedTriggerService {
     }
 
     public WorldAwakenedTriggerRunResult onAdvancementCompleted(ServerPlayer player, Identifier advancementId) {
-        return evaluateAndApply(new TriggerEventContext(
+        return evaluateAndApply(advancementContext(player, advancementId), Optional.empty(), true);
+    }
+
+    private static TriggerEventContext advancementContext(ServerPlayer player, Identifier advancementId) {
+        return new TriggerEventContext(
                 WorldAwakenedTriggerTypes.ADVANCEMENT_COMPLETED,
                 player.level(),
                 player,
@@ -101,9 +107,13 @@ public final class WorldAwakenedTriggerService {
                 Optional.empty(),
                 Set.of(),
                 false,
-                Optional.empty(), Optional.empty()),
-                Optional.empty(),
-                true);
+                Optional.empty(), Optional.empty());
+    }
+
+    public void onMembershipChanged(ServerPlayer player) {
+        reconcileCompletedAdvancementTriggers(player);
+        // An established party may have unlocked the stage before this player joined.
+        ascensionService.grantEligibleOffersForPlayer(player.level(), player, "automatic_reconcile", "membership_change");
     }
 
     public int reconcileCompletedAdvancementTriggers(ServerPlayer player) {
@@ -114,20 +124,46 @@ public final class WorldAwakenedTriggerService {
         Set<String> consumed = readTriggerSnapshots(player.level(), player)
                 .playerSnapshot()
                 .consumedOneShotRules();
-        int replayed = 0;
-        for (Identifier advancementId : completedAdvancementTriggerIds(
-                snapshot.data().triggerRules().values(),
-                consumed)) {
-            AdvancementHolder advancement = player.level().getServer().getAdvancements().get(advancementId);
-            if (advancement == null || !player.getAdvancements().getOrStartProgress(advancement).isDone()) {
-                continue;
+        record Completion(Identifier id, Instant when, WorldAwakenedTriggerMatcher.Index matcher) {}
+        var completed = new ArrayList<Completion>();
+        for (var entry : index(snapshot).recovery().entrySet()) {
+            if (!entry.getValue().needsRecovery(consumed)) continue;
+            Identifier advancementId = entry.getKey();
+            var advancement = player.level().getServer().getAdvancements().get(advancementId);
+            if (advancement == null) continue;
+            var progress = player.getAdvancements().getOrStartProgress(advancement);
+            if (progress.isDone()) {
+                completed.add(new Completion(advancementId, completionTime(advancement.value().requirements(), progress),
+                        entry.getValue()));
             }
-            WorldAwakenedTriggerRunResult result = onAdvancementCompleted(player, advancementId);
+        }
+        // Preserve campaign order across distinct events. Equal timestamps retain compiled priority order.
+        completed.sort(Comparator.comparing(Completion::when));
+        int replayed = 0;
+        for (var completion : completed) {
+            var result = evaluateAndApply(snapshot, advancementContext(player, completion.id()),
+                    Optional.empty(), false, completion.matcher());
             if (result.executedRules() > 0) {
                 replayed++;
             }
         }
         return replayed;
+    }
+
+    static Instant completionTime(AdvancementRequirements requirements, AdvancementProgress progress) {
+        // Each OR group is satisfied by its earliest grant. The last required group completes the advancement.
+        Instant completion = Instant.MIN;
+        for (var group : requirements.requirements()) {
+            Instant first = Instant.MAX;
+            for (var name : group) {
+                var criterion = progress.getCriterion(name);
+                if (criterion == null) continue;
+                var granted = criterion.getObtained();
+                if (granted != null && granted.isBefore(first)) first = granted;
+            }
+            if (first.isAfter(completion)) completion = first;
+        }
+        return completion;
     }
 
     /** Replays only inspectable evidence when a player joins; it does not invent historical kills or manual events. */
@@ -149,34 +185,6 @@ public final class WorldAwakenedTriggerService {
             replayed++;
         }
         return replayed;
-    }
-
-    static Set<Identifier> completedAdvancementTriggerIds(
-            Iterable<TriggerRuleDefinition> definitions,
-            Set<String> consumedOneShotTriggers) {
-        LinkedHashSet<Identifier> advancementIds = new LinkedHashSet<>();
-        for (TriggerRuleDefinition definition : definitions) {
-            if (!definition.enabled()
-                    || (!definition.oneShot() && !hasAction(definition, "record_unlock_condition"))
-                    || definition.sourceScope() != SourceScope.PLAYER
-                    || !WorldAwakenedTriggerTypes.ADVANCEMENT_COMPLETED.equals(definition.triggerType())
-                    || (definition.oneShot() && consumedOneShotTriggers.contains(definition.id().toString()))) {
-                continue;
-            }
-            for (JsonElement rawCondition : definition.conditions()) {
-                if (!rawCondition.isJsonObject()) {
-                    continue;
-                }
-                JsonObject condition = rawCondition.getAsJsonObject();
-                Optional<Identifier> type = readIdentifier(condition, "type");
-                if (type.isEmpty() || !"advancement_completed".equals(type.get().getPath())) {
-                    continue;
-                }
-                readIdentifier(readParametersObject(condition), "advancement")
-                        .ifPresent(advancementIds::add);
-            }
-        }
-        return Set.copyOf(advancementIds);
     }
 
     public WorldAwakenedTriggerRunResult onEntityKilled(ServerLevel level, ServerPlayer killer, Entity killedEntity) {
@@ -302,12 +310,22 @@ public final class WorldAwakenedTriggerService {
             TriggerEventContext eventContext,
             Optional<Identifier> targetedRuleId,
             boolean runRules) {
+        return evaluateAndApply(pinnedSnapshot, eventContext, targetedRuleId, runRules, null);
+    }
+
+    private WorldAwakenedTriggerRunResult evaluateAndApply(
+            WorldAwakenedDatapackSnapshot pinnedSnapshot,
+            TriggerEventContext eventContext,
+            Optional<Identifier> targetedRuleId,
+            boolean runRules,
+            WorldAwakenedTriggerMatcher.Index recoveryMatcher) {
         WorldAwakenedDatapackSnapshot snapshot = datapackService.pinSnapshot(
                 pinnedSnapshot,
                 "trigger.evaluate_and_apply:" + eventContext.triggerType());
 
         TriggerIndex index = index(snapshot);
-        if (!index.matcher().accepts(eventContext.triggerType()) && (!runRules || snapshot.data().rules().isEmpty())) {
+        var matcher = recoveryMatcher == null ? index.matcher() : recoveryMatcher;
+        if (!matcher.accepts(eventContext.triggerType()) && (!runRules || snapshot.data().rules().isEmpty())) {
             return WorldAwakenedTriggerRunResult.empty();
         }
         long nowMillis = System.currentTimeMillis();
@@ -317,7 +335,7 @@ public final class WorldAwakenedTriggerService {
 
         WorldAwakenedTriggerMatchResult matchResult = snapshot.data().triggerRules().isEmpty()
                 ? new WorldAwakenedTriggerMatchResult(0, List.of())
-                : index.matcher().match(
+                : matcher.match(
                         stageRegistry,
                         new WorldAwakenedTriggerMatchContext(
                                 eventContext.triggerType(),
@@ -603,19 +621,6 @@ public final class WorldAwakenedTriggerService {
         return List.copyOf(values);
     }
 
-    private static boolean hasAction(TriggerRuleDefinition definition, String path) {
-        for (JsonElement element : definition.actions()) {
-            if (!element.isJsonObject()) {
-                continue;
-            }
-            Optional<Identifier> type = readIdentifier(element.getAsJsonObject(), "type");
-            if (type.isPresent() && path.equals(type.get().getPath())) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private static String readMessageText(JsonObject action) {
         if (!action.has("message")) {
             return "";
@@ -642,6 +647,7 @@ public final class WorldAwakenedTriggerService {
     }
 
     private record TriggerIndex(WorldAwakenedDatapackSnapshot source, WorldAwakenedTriggerMatcher.Index matcher,
+            Map<Identifier, WorldAwakenedTriggerMatcher.Index> recovery,
             Map<Identifier,List<CompiledTriggerAction>> actions, Map<Identifier,Long> cooldowns) {}
     private TriggerIndex compiled;
 
@@ -658,7 +664,13 @@ public final class WorldAwakenedTriggerService {
                 actions.put(rule.id(), compileActions(rule.actions()));
                 cooldowns.put(rule.id(), WorldAwakenedTriggerMatcher.cooldownDurationMillis(rule));
             }
-            compiled = new TriggerIndex(snapshot, WorldAwakenedTriggerMatcher.compile(rules), Map.copyOf(actions), Map.copyOf(cooldowns));
+            var matcher = WorldAwakenedTriggerMatcher.compile(rules);
+            var groups = new LinkedHashSet<Identifier>();
+            actions.forEach((id, list) -> {
+                if (list.stream().anyMatch(action -> action.actionPath().equals("record_unlock_condition"))) groups.add(id);
+            });
+            compiled = new TriggerIndex(snapshot, matcher, matcher.advancementRecovery(groups),
+                    Map.copyOf(actions), Map.copyOf(cooldowns));
         }
         return compiled;
     }

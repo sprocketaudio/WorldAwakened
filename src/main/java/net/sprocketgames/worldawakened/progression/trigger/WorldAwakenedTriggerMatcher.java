@@ -104,6 +104,32 @@ public final class WorldAwakenedTriggerMatcher {
     }
 
     record Index(Map<Identifier, List<Candidate>> byType) {
+        // Keep the normal priority order within each advancement. Only explicit, enabled
+        // advancement conditions can supply evidence for a historical completion.
+        Map<Identifier, Index> advancementRecovery(Set<Identifier> conditionGroups) {
+            var type = WorldAwakenedTriggerTypes.ADVANCEMENT_COMPLETED;
+            var buckets = new java.util.LinkedHashMap<Identifier, List<Candidate>>();
+            for (var candidate : byType.getOrDefault(type, List.of())) {
+                var rule = candidate.rule();
+                if (rule.sourceScope() != SourceScope.PLAYER
+                        || (!rule.oneShot() && !conditionGroups.contains(rule.id()))) continue;
+                for (var filter : candidate.filters()) {
+                    if (filter.kind().equals("advancement_completed") && filter.id() != null) {
+                        buckets.computeIfAbsent(filter.id(), ignored -> new ArrayList<>()).add(candidate);
+                        break;
+                    }
+                }
+            }
+            var result = new java.util.LinkedHashMap<Identifier, Index>();
+            buckets.forEach((id, candidates) -> result.put(id, new Index(Map.of(type, List.copyOf(candidates)))));
+            return java.util.Collections.unmodifiableMap(result);
+        }
+
+        boolean needsRecovery(Set<String> consumed) {
+            return byType.get(WorldAwakenedTriggerTypes.ADVANCEMENT_COMPLETED).stream()
+                    .anyMatch(candidate -> !candidate.rule().oneShot() || !consumed.contains(candidate.rule().id().toString()));
+        }
+
         boolean accepts(Identifier type) { return byType.containsKey(type); }
 
         WorldAwakenedTriggerMatchResult match(WorldAwakenedStageRegistry stageRegistry, WorldAwakenedTriggerMatchContext context) {

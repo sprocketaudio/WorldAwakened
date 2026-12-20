@@ -5,6 +5,7 @@ import java.util.Optional;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.fml.ModList;
+import net.sprocketgames.worldawakened.config.WorldAwakenedConfigService;
 
 /** Optional, reflection-only FTB Teams bridge. A missing or changed API simply means solo progress. */
 public final class WorldAwakenedFtbTeamsIntegration {
@@ -68,20 +69,39 @@ public final class WorldAwakenedFtbTeamsIntegration {
         }
     }
 
-    public static void watchMembership() {
+    public static void watchMembership(java.util.function.Consumer<ServerPlayer> reconcile) {
         if (!ModList.get().isLoaded("ftbteams")) return;
         try {
             var type = Class.forName("dev.ftb.mods.ftbteams.api.neoforge.FTBTeamsEvent$PlayerChangedTeam")
                     .asSubclass(net.neoforged.bus.api.Event.class);
             var data = type.getMethod("getEventData");
             var player = Class.forName("dev.ftb.mods.ftbteams.api.event.PlayerChangedTeamEvent$Data").getMethod("player");
-            net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(type, event -> {
+            // FTB may still be updating its membership maps during the callback. Resolve the final
+            // owner once per changed member before the journal publishes this tick's updates.
+            var pending = new java.util.LinkedHashSet<java.util.UUID>();
+            var bus = net.neoforged.neoforge.common.NeoForge.EVENT_BUS;
+            bus.addListener(type, event -> {
                 try {
-                    if (player.invoke(data.invoke(event)) instanceof ServerPlayer member) PlayerJourney.invalidate(member);
+                    if (player.invoke(data.invoke(event)) instanceof ServerPlayer member
+                            && WorldAwakenedConfigService.settings().progressionMode() == WorldAwakenedProgressionMode.PER_PLAYER) {
+                        // Mark the old view stale before any new-owner unlock can send a banner.
+                        PlayerJourney.invalidate(member);
+                        pending.add(member.getUUID());
+                    }
                 } catch (ReflectiveOperationException ex) {
                     warn(ex);
                 }
             });
+            bus.addListener((net.neoforged.neoforge.event.tick.ServerTickEvent.Post tick) -> {
+                if (pending.isEmpty()) return;
+                var batch = java.util.List.copyOf(pending);
+                pending.clear();
+                for (var id : batch) {
+                    var member = tick.getServer().getPlayerList().getPlayer(id);
+                    if (member != null) reconcile.accept(member);
+                }
+            });
+            bus.addListener((net.neoforged.neoforge.event.server.ServerStoppedEvent event) -> pending.clear());
         } catch (ReflectiveOperationException | LinkageError | RuntimeException ex) {
             com.mojang.logging.LogUtils.getLogger().warn("FTB Teams change events unavailable. Journal membership refreshes on login or next progress update.", ex);
         }

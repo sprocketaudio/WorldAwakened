@@ -25,7 +25,7 @@ final class ThemeReader {
     private static final Set<String> STATES = Set.of("normal", "hovered", "selected", "disabled", "confirmed", "pressed");
     private static final Set<String> CUES = Set.of("open", "reveal", "hover", "select", "change", "confirm", "success");
     private static final Set<String> LABELS = Set.of("available", "queued", "heading", "confirm", "later",
-            "complete", "waiting", "details", "back", "replay", "recap", "bestiary", "prev", "next", "skip", "continue", "position", "range");
+            "complete", "waiting", "details", "back", "replay", "recap", "current", "bestiary", "prev", "next", "skip", "continue", "position", "range");
     private final Predicate<Identifier> exists;
     private final Predicate<Identifier> sound;
 

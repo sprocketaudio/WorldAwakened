@@ -139,6 +139,7 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
 
         public final net.sprocketgames.worldawakened.narrative.NarrativeInbox narratives =
                 new net.sprocketgames.worldawakened.narrative.NarrativeInbox(this::markDirty);
+        final Set<Identifier> readChapters = new LinkedHashSet<>();
         final Set<Identifier> discoveries=new LinkedHashSet<>(),readDiscoveries=new LinkedHashSet<>(),journalFlags=new LinkedHashSet<>();
         private final Set<String> viewedOffers = new LinkedHashSet<>();
         public Set<String> viewedOffers() { return viewedOffers; }
@@ -186,6 +187,8 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
             readDiscoveries.addAll(WorldAwakenedProgressionNbt.readIdentifierSet(tag,"read_mutators"));
             readDiscoveries.retainAll(discoveries);
             journalFlags.addAll(WorldAwakenedProgressionNbt.readIdentifierSet(tag,"journal_flags"));
+            readChapters.clear();
+            readChapters.addAll(WorldAwakenedProgressionNbt.readIdentifierSet(tag,"read_chapters"));
             journal.load(tag);
             claimHistory.clear();
             var history = tag.getCompoundOrEmpty("claim_history");
@@ -437,6 +440,7 @@ public final class WorldAwakenedPlayerProgressionSavedData extends SavedData {
             WorldAwakenedProgressionNbt.writeIdentifierSet(tag,"discovered_mutators",discoveries);
             WorldAwakenedProgressionNbt.writeIdentifierSet(tag,"read_mutators",readDiscoveries);
             WorldAwakenedProgressionNbt.writeIdentifierSet(tag,"journal_flags",journalFlags);
+            WorldAwakenedProgressionNbt.writeIdentifierSet(tag,"read_chapters",readChapters);
             journal.save(tag);
             WorldAwakenedProgressionNbt.writeStringSet(tag,"viewed_offers",viewedOffers);
             var history = new CompoundTag();

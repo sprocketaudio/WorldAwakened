@@ -142,7 +142,7 @@ public final class Narratives {
     }
 
     private static boolean send(ServerPlayer player,NarrativeDefinition n,String mode,long token) {
-        var packet=new NarrativePayload(n.json(),WorldAwakenedConfigService.settings().ascensionTheme(),mode,token);
+        var packet=new NarrativePayload(n.json(),WorldAwakenedConfigService.settings().ascensionTheme(),mode,token,0);
         if (player.connection==null || !player.connection.hasChannel(packet)) return false;
         PacketDistributor.sendToPlayer(player,packet);
         return true;
@@ -150,7 +150,7 @@ public final class Narratives {
 
     public static void request(ServerPlayer player,NarrativeRequest request) {
         if (!WorldAwakenedFeatureGates.modEnabled()) return;
-        if (request.operation().equals("recap") || request.operation().equals("field") || request.operation().equals("field_read")) {
+        if (request.operation().equals("recap") || request.operation().equals("field") || request.operation().equals("field_read") || request.operation().equals("chapter_read")) {
             FieldNotes.request(player,request);
             return;
         }

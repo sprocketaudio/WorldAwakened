@@ -43,7 +43,7 @@ import net.sprocketgames.worldawakened.rarity.RarityDefinition;
 
 public final class WorldAwakenedNetwork {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final String NETWORK_VERSION = "14";
+    private static final String NETWORK_VERSION = "15";
 
     private WorldAwakenedNetwork() {
     }

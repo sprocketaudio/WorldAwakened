@@ -308,3 +308,9 @@ The repository governance now requires the friendly wiki layer to be updated alo
 ## Why can my teammate have a different reward or timer?
 
 Party members share phase progress in Per Player mode with FTB Teams. Rewards belong to each player. Opening the journal after joining a party shows the party phases alongside your own choices. Pressure events also depend on where you are. A teammate in another dimension will not see the same timer.
+
+## Why did I see a phase again after creating a party?
+
+Even a party of one has its own phase history. When you create, join or leave a party, World Awakened checks your completed advancements against that history right away. An advancement you earned solo can unlock a phase for the party. Everyone online in that party can see the new unlock. Your existing personal choices stay with you. Reconnecting to the same party won't announce an already unlocked phase again.
+
+If you earned an advancement with a machine screen open, close the screen to see queued banners. Check the journal for the current phase and pending choices. Operators can compare `/wa stage list player <player>` and `/wa ascension inspect <player>` before anyone reconnects.

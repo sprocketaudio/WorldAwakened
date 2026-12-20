@@ -51,6 +51,28 @@ class JournalFeaturesTest {
         assertTrue(story.pages().getFirst().lines().getFirst().text().getStyle().isItalic());
     }
 
+    @Test void chapterReadsSurviveRestartAndFollowProseAcrossRecapVariants() {
+        var first = JournalDefinition.parse(json("""
+            {'id':'test:early','kind':'recap','body':'Intro','chapters':[
+                {'title':'North','body':'Ice'}, {'title':'South','body':'Sun'}]}
+            """));
+        var later = JournalDefinition.parse(json("""
+            {'id':'test:late','kind':'recap','body':'Different recap','chapters':[
+                {'title':'South','body':'Sun'}, {'title':'North','body':['Ice'],'image':'test:ice.png'},
+                {'title':'North','body':'Thaw'}]}
+            """));
+        var data = new WorldAwakenedPlayerProgressionSavedData();
+        var reader = UUID.randomUUID();
+        var seen = data.getOrCreate(reader).readChapters;
+        assertEquals(3, first.unreadChapters(seen));
+        seen.add(first.chapterKeys().getFirst());
+        var restored = WorldAwakenedPlayerProgressionSavedData.fromTag(data.toTag());
+        assertEquals(2, first.unreadChapters(restored.getOrCreate(reader).readChapters));
+        assertEquals(5, later.unreadChapters(restored.getOrCreate(reader).readChapters));
+        assertEquals(7, later.unreadChapters(restored.getOrCreate(UUID.randomUUID()).readChapters));
+        assertEquals(0, recap("short",0,false,"").unreadChapters(seen));
+    }
+
     @Test void recapCompilesFormattedParagraphsAndOptionalIllustratedChaptersInOrder() {
         var source = json("""
             {'kind':'recap','id':'test:a','body':['First',{'text':'Second','italic':true}],

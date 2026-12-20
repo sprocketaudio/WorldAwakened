@@ -48,11 +48,36 @@ class WorldAwakenedTriggerMatcherTest {
                 Optional.empty(),
                 false);
 
-        assertEquals(
-                Set.of(id("minecraft:story/enter_the_nether")),
-                WorldAwakenedTriggerService.completedAdvancementTriggerIds(
-                        List.of(eligible, consumed, repeatable),
-                        Set.of("testpack:consumed_offer")));
+        var recovery = WorldAwakenedTriggerMatcher.compile(List.of(eligible, consumed, repeatable))
+                .advancementRecovery(Set.of());
+        var consumedIds = Set.of("testpack:consumed_offer");
+        assertTrue(recovery.get(id("minecraft:story/enter_the_nether")).needsRecovery(consumedIds));
+        assertEquals(false, recovery.get(id("minecraft:end/root")).needsRecovery(consumedIds));
+        assertEquals(false, recovery.containsKey(id("minecraft:story/mine_diamond")));
+    }
+
+    @Test
+    void newOwnerRecoversOnlyExplicitPersonalMilestonesEvenWithSharedAdvancementTargets() {
+        var type = WorldAwakenedTriggerTypes.ADVANCEMENT_COMPLETED;
+        var target = id("testpack:machine");
+        var condition = node("{\"type\":\"worldawakened:advancement_completed\",\"parameters\":{\"advancement\":\"testpack:machine\"}}");
+        var once = triggerRule("testpack:once", 10, type, SourceScope.PLAYER, List.of(condition), Optional.empty(), true);
+        var group = triggerRule("testpack:group", 5, type, SourceScope.PLAYER, List.of(condition), Optional.empty(), false);
+        var repeat = triggerRule("testpack:repeat", 0, type, SourceScope.PLAYER, List.of(condition), Optional.empty(), false);
+        var world = triggerRule("testpack:world", 0, type, SourceScope.WORLD, List.of(condition), Optional.empty(), true);
+        var any = triggerRule("testpack:any", 0, type, SourceScope.PLAYER, List.of(), Optional.empty(), true);
+        var live = WorldAwakenedTriggerMatcher.compile(List.of(repeat, world, group, once, any));
+        var recovery = live.advancementRecovery(Set.of(group.id())).get(target);
+        var empty = WorldAwakenedTriggerStateSnapshot.empty();
+        var solo = new WorldAwakenedTriggerStateSnapshot(java.util.Map.of(), Set.of(once.id().toString()));
+        for (var state : List.of(empty, solo)) {
+            var event = context(type, Optional.empty(), true, id("minecraft:overworld"), Optional.of(target),
+                    Optional.empty(), Set.of(), false, Optional.empty(), 1000L, Set.of(), Set.of(), empty, state);
+            var result = recovery.match(WorldAwakenedStageRegistry.empty(), event);
+            assertEquals(state == empty ? List.of(once, group) : List.of(group),
+                    result.matchedRules().stream().map(match -> match.rule()).toList());
+            assertEquals(state == empty ? 5 : 4, live.match(WorldAwakenedStageRegistry.empty(), event).matchedCount());
+        }
     }
 
     @Test
@@ -235,6 +260,21 @@ class WorldAwakenedTriggerMatcherTest {
                 List.of(rule), WorldAwakenedStageRegistry.empty(), dayTwo).matchedCount());
         assertEquals(1, WorldAwakenedTriggerMatcher.match(
                 List.of(rule), WorldAwakenedStageRegistry.empty(), dayThree).matchedCount());
+    }
+
+    @Test
+    void recoveryOrdersMilestonesByCompletionIgnoringLaterAlternatives() {
+        var requirements = new net.minecraft.advancements.AdvancementRequirements(
+                List.of(List.of("first"), List.of("alternative", "second")));
+        var progress = org.mockito.Mockito.mock(net.minecraft.advancements.AdvancementProgress.class);
+        var start = java.time.Instant.EPOCH;
+        org.mockito.Mockito.when(progress.getCriterion("first"))
+                .thenReturn(new net.minecraft.advancements.CriterionProgress(start));
+        org.mockito.Mockito.when(progress.getCriterion("second"))
+                .thenReturn(new net.minecraft.advancements.CriterionProgress(start.plusSeconds(5)));
+        org.mockito.Mockito.when(progress.getCriterion("alternative"))
+                .thenReturn(new net.minecraft.advancements.CriterionProgress(start.plusSeconds(10)));
+        assertEquals(start.plusSeconds(5), WorldAwakenedTriggerService.completionTime(requirements, progress));
     }
 
     @Test

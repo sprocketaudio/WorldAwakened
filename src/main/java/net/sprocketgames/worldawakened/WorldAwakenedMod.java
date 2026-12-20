@@ -113,7 +113,7 @@ public final class WorldAwakenedMod {
         NeoForge.EVENT_BUS.addListener(lootHandlers::onLivingExperienceDrop);
         NeoForge.EVENT_BUS.addListener(new net.sprocketgames.worldawakened.progression.PlayerDetection()::tick);
         var journey = new net.sprocketgames.worldawakened.progression.PlayerJourney();
-        net.sprocketgames.worldawakened.progression.WorldAwakenedFtbTeamsIntegration.watchMembership();
+        net.sprocketgames.worldawakened.progression.WorldAwakenedFtbTeamsIntegration.watchMembership(TRIGGER_SERVICE::onMembershipChanged);
         NeoForge.EVENT_BUS.addListener(journey::unlocked);
         NeoForge.EVENT_BUS.addListener(journey::tick);
         NeoForge.EVENT_BUS.addListener(journey::loggedIn);

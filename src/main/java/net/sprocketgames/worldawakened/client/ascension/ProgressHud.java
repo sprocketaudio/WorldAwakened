@@ -81,7 +81,7 @@ public final class ProgressHud {
     }
 
     public static void status(JournalStatus next) {
-        if (next.clearBanners() || (status != null && status.unread()>0 && next.unread()==0)) banners.clear();
+        if (next.clearBanners()) banners.clear();
         if ((WorldAwakenedClientConfig.JOURNAL_UNREAD.get() && (next.unread()+next.stories())>(status==null ? 0 : status.unread()+status.stories()))
                 || (WorldAwakenedClientConfig.JOURNAL_PENDING.get() && next.pending()>(status==null ? 0 : status.pending()))) pulse=18;
         NarrativeClient.update(next);
@@ -100,7 +100,10 @@ public final class ProgressHud {
         var mc = Minecraft.getInstance();
         if (mc.player == null || mc.options.hideGui || mc.screen != null || mc.getOverlay() != null) return;
         int y = 6;
-        if (phase != null) y = drawPhase(g, phase, banners.millis()) + 4;
+        if (phase != null) {
+            y = drawPhase(g, phase, banners.millis()) + 4;
+            banners.drawn();
+        }
         if (pressure != null && WorldAwakenedClientConfig.SHOW_INVASION_WARNING_OVERLAY.get()) {
             y = drawPressure(g, y, now() - receivedAt);
         }

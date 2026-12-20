@@ -5,18 +5,32 @@ import net.sprocketgames.worldawakened.config.WorldAwakenedClientConfig.Position
 import org.junit.jupiter.api.Test;
 
 class JournalHudTest {
+    @Test void fullStoryStartsAtFirstUnreadOrFirstChapterWhenCaughtUp() {
+        assertEquals(1, NarrativeScreen.firstUnread(0));
+        assertEquals(2, NarrativeScreen.firstUnread(0b1010));
+        assertEquals(15, NarrativeScreen.firstUnread(1 << 14));
+    }
     @Test void simultaneousBannersWaitForVisibleTicksAndChimeOnlyOnceEach() {
         var queue = new StageBanners<String>();
         queue.add("one");
         queue.add("two");
         for(int i=0;i<300;i++) assertFalse(queue.tick(false,8));
-        assertTrue(queue.tick(true,8));
-        for(int i=1;i<160;i++) assertFalse(queue.tick(true,8));
+        for(int i=0;i<300;i++) assertFalse(queue.tick(true,8)); // HUD layer suppressed
+        assertEquals(0, queue.millis());
+        for(int i=0;i<160;i++) {
+            queue.drawn();
+            assertEquals(i==0,queue.tick(true,8));
+        }
         assertEquals("one",queue.current());
         assertFalse(queue.tick(false,8));
-        assertTrue(queue.tick(true,8));
+        queue.drawn();
+        assertFalse(queue.tick(true,8));
         assertEquals("two",queue.current());
-        for(int i=0;i<20;i++) queue.tick(true,1);
+        assertFalse(queue.tick(true,1)); // second banner has not rendered yet
+        for(int i=0;i<=20;i++) {
+            queue.drawn();
+            assertEquals(i==0,queue.tick(true,1));
+        }
         assertNull(queue.current());
         queue.add("reset");
         queue.clear();

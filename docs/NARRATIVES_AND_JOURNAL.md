@@ -1,6 +1,6 @@
 # Stories, recaps and the bestiary
 
-Current Phase shows the latest eligible active unlock with its full description in the scrollable left column. Set `journal_current` to false on a side objective to keep the main campaign in view. This does not change story gates. Use recaps for previous chapters. For one decision’s story, put the prose in the Ascension offer’s `description` and see [card text and inspection](DATAPACK_AUTHORING.md#card-text-and-inspection).
+Latest Entry shows the latest eligible active unlock with its full description in the scrollable left column. Set `journal_current` to false on a side objective to keep the main campaign in view. This does not change story gates. Use recaps for previous chapters. For one decision’s story, put the prose in the Ascension offer’s `description` and see [card text and inspection](DATAPACK_AUTHORING.md#card-text-and-inspection).
 
 Everything here is optional. Install the [river crossing example](../example_datapacks/journal) as a datapack in a test world and run `/reload`. The mod ships without a campaign. Use the same mod build on client and server.
 
@@ -72,7 +72,11 @@ Write one complete memory, usually 35 to 60 words. Use a single string or compon
 
 ### Adding a full story
 
-Add `chapters` to give readers a **Full story** button. The first view still shows the recap. Each chapter starts on a fresh page with an optional heading and square PNG. Use the arrows, mouse wheel or Page Up and Page Down to turn pages and move between chapters. **Quick recap** and **Full story** remember separate positions while the reader is open. Done or Escape returns to the journal.
+Add `chapters` to give readers **Full story** and **Chapters** buttons. The index lets players jump to any available chapter. Its gold `[!]` marks unread chapters. **Full story** starts at the first unread chapter, or chapter one when caught up. Quick recap never marks a chapter read. Displaying the final page of a chapter clears its marker for that player. Back or Escape from the index returns to the previous reading position.
+
+Keep the same chapter title and paragraphs in later recaps to carry read status forward within a namespace. Chapter order and artwork can change. Editing the authored title or paragraphs creates a fresh marker. Include each earlier chapter you want readers to revisit in the selected recap. Existing players start with their available chapters unread.
+
+The first view still shows the recap. Each chapter starts on a fresh page with an optional heading and square PNG. Use the arrows, mouse wheel or Page Up and Page Down to turn pages and move between chapters. **Quick recap** and **Full story** remember separate positions while the reader is open. Done or Escape returns to the journal.
 
 ```json
 {

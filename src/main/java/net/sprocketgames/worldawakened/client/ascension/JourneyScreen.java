@@ -33,6 +33,16 @@ public final class JourneyScreen extends Screen {
     private final JourneyPayload payload;
     private final List<net.sprocketgames.worldawakened.network.NarrativeEntry> stories;
     private boolean library,field;
+    private boolean unreadChapters, currentUnread;
+
+    @Override public void removed() {
+        currentUnread = false;
+        super.removed();
+    }
+
+    void chaptersUpdated(boolean unread) {
+        unreadChapters = unread;
+    }
     private final List<net.sprocketgames.worldawakened.network.NarrativeEntry> discoveries;
     private int menuHeight() {return !library && (payload.sections().recap() || payload.sections().bestiary())?28:0;}
     private Component sectionName(String id) {
@@ -43,7 +53,7 @@ public final class JourneyScreen extends Screen {
         discoveries.replaceAll(e->e.id().equals(id) ? new net.sprocketgames.worldawakened.network.NarrativeEntry(
                 id,e.name(),"known",true) : e);
     }
-    private Component fieldNoteLabel(Component name, boolean unread) {
+    static Component marked(AscensionTheme theme, Component name, boolean unread) {
         if (!unread) return name;
         return Component.empty()
                 .append(Component.literal("[!] ").withStyle(style -> style.withColor(theme.color("journal_unread"))))
@@ -51,15 +61,16 @@ public final class JourneyScreen extends Screen {
     }
 
     private void openLibrary(boolean bestiary) {
+        currentUnread=false;
         field=bestiary;library=true;page=0;rebuildWidgets();
     }
     private void sections() {
         var data=payload.sections();
         int width=data.bestiary() && data.recap()?(panelWidth-40)/2:panelWidth-32;
-        if (data.recap()) addRenderableWidget(new Action(left+16,top+39,width,sectionName("recap"),
+        if (data.recap()) addRenderableWidget(new Action(left+16,top+39,width,marked(theme, sectionName("recap"), unreadChapters),
                 b->NarrativeClient.request("","recap",0)));
         if (data.bestiary()) {
-            var label = fieldNoteLabel(sectionName("bestiary"),
+            var label = marked(theme, sectionName("bestiary"),
                     discoveries.stream().anyMatch(entry -> entry.state().equals("new")));
             addRenderableWidget(new Action(left+panelWidth-width-16,top+39,width,label,b->openLibrary(true)));
         }
@@ -86,7 +97,7 @@ public final class JourneyScreen extends Screen {
         page=Math.clamp(page,0,Math.max(0,(stories.size()-1)/perPage));
         for (int i=0;i<perPage && page*perPage+i<stories.size();i++) {
             var entry=stories.get(page*perPage+i);
-            var label = field ? fieldNoteLabel(entry.name(), entry.state().equals("new"))
+            var label = field ? marked(theme, entry.name(), entry.state().equals("new"))
                     : Component.translatable(KEY+entry.state().toLowerCase(java.util.Locale.ROOT),entry.name());
             var row=addRenderableWidget(new Action(left+18,top+43+i*25,panelWidth-36,label,
                     b->NarrativeClient.request(entry.id(),field?"field":"manual",0)));
@@ -102,6 +113,8 @@ public final class JourneyScreen extends Screen {
     public JourneyScreen(JourneyPayload payload) {
         super(payload.journalTitle().isBlank() ? Component.translatable(KEY + "title") : Component.literal(payload.journalTitle()));
         this.payload = payload;
+        unreadChapters = payload.sections().unreadChapters();
+        currentUnread = payload.sections().currentUnread();
         pending = payload.pending();
         stories=new ArrayList<>(payload.sections().stories());
         discoveries=new ArrayList<>(payload.sections().discoveries());
@@ -185,8 +198,8 @@ public final class JourneyScreen extends Screen {
         }
 
         void heading(String id) {
-            var label = Component.translatable(KEY+id);
-            if (id.equals("current") && payload.token()!=0) label.append(" !");
+            var label = id.equals("current") ? marked(theme, sectionName(id), currentUnread)
+                    : Component.translatable(KEY+id);
             for (var line : font.split(label,w-13)) {
                 rows.add(new Row(line,height,theme.color("heading"),true,null,-1));
                 height += 12;

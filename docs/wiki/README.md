@@ -87,7 +87,7 @@ See [Testing player and mob effects](DATAPACK_COOKBOOK.md#testing-player-and-mob
 
 For custom stats, see [registered player attributes](../DATAPACK_AUTHORING.md#registered-player-attributes).
 
-Start with [testing journal pages](QUICKSTARTS.md#testing-journal-pages). The [authoring guide](../NARRATIVES_AND_JOURNAL.md) covers illustrated chapters, timing and who sees each page.
+For chapter navigation and personal unread markers, see [checking your progress](QUICKSTARTS.md#checking-your-progress). Start with [testing journal pages](QUICKSTARTS.md#testing-journal-pages). The [authoring guide](../NARRATIVES_AND_JOURNAL.md) covers illustrated chapters, timing and who sees each page.
 
 For a dodgeable spike attack, see [Barbed volley](../COMPONENT_REFERENCE.md#barbed-volley).
 
