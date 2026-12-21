@@ -59,7 +59,12 @@ public final class PlayerJourney {
         return true;
     }
 
-    private record View(long token, String owner, Map<Identifier, Long> shown) {}
+    private record View(long token, String owner, Map<Identifier, Long> shown, ChapterView chapter) {}
+    record ChapterView(Identifier phase, long unlocked, JournalDefinition recap, int index) {
+        boolean matches(Map<Identifier, Long> visible, JournalDefinition selected) {
+            return recap == selected && Long.valueOf(unlocked).equals(visible.get(phase));
+        }
+    }
     private record Snapshot(String owner, Map<Identifier, Long> visible, Map<Identifier, Long> unread) {}
     private static final Map<ServerPlayer, View> views = new WeakHashMap<>();
     private static final Map<ServerPlayer, Boolean> dirty = new WeakHashMap<>();
@@ -151,6 +156,11 @@ public final class PlayerJourney {
         if (!now.owner().equals(view.owner())) return;
         var state = personal(player);
         state.journal.acknowledge(view.owner(), view.shown(), now.visible(), state::markDirty);
+        var chapter = view.chapter();
+        if (chapter != null && chapter.matches(now.visible(), FieldNotes.recap(player))
+                && state.readChapters.add(chapter.recap().chapterKeys().get(chapter.index()))) {
+            state.markDirty();
+        }
         changed(player);
     }
 
@@ -167,19 +177,26 @@ public final class PlayerJourney {
         var active = STAGE_SERVICE.getActiveStages(player.level(),player);
         var phase = latest(active.stream().map(id->registry.definition(id).orElse(null)).toList(),data.visible());
         List<Component> current = phase==null ? List.of() : List.of(name(phase),description(phase));
-        long token = data.unread().isEmpty() ? 0 : ++sequence;
+        var recap = FieldNotes.recap(player);
+        int unread = recap == null ? 0 : recap.unreadChapters(personal(player).readChapters);
+        int index = phase == null || unread == 0 ? -1 : recap.displayedChapter(phase.id());
+        ChapterView chapter = null;
+        if (index >= 0 && (unread & (1 << index)) != 0 && data.visible().containsKey(phase.id())) {
+            chapter = new ChapterView(phase.id(),data.visible().get(phase.id()),recap,index);
+            // Show the button as it will look after the client confirms opening this view.
+            unread &= ~(1 << index);
+        }
+        long token = data.unread().isEmpty() && chapter == null ? 0 : ++sequence;
         views.remove(player);
-        // Opening this snapshot acknowledges phase events only. Chapter receipts are separate.
-        if (token!=0) views.put(player,new View(token,data.owner(),Map.copyOf(data.unread())));
+        if (token!=0) views.put(player,new View(token,data.owner(),Map.copyOf(data.unread()),chapter));
         changed(player);
         List<JourneyPayload.Claim> claims = WorldAwakenedFeatureGates.ascensionEnabled()
                 ? ASCENSION_SERVICE.claimedLabels(player).entrySet().stream()
                     .map(e -> new JourneyPayload.Claim(e.getKey(),e.getValue())).toList() : List.of();
-        var recap = FieldNotes.recap(player);
         return send(player, new JourneyPayload(theme(), WorldAwakenedConfigService.settings().journalTitle(),
                 pending(player), token, current, claims, bonuses(player),
                 new JourneyPayload.Sections(Narratives.archive(player),recap!=null,
-                        recap!=null && recap.unreadChapters(personal(player).readChapters)!=0,
+                        unread!=0,
                         phase!=null && data.unread().containsKey(phase.id()),
                         FieldNotes.configured(),FieldNotes.list(player)))) ? 1 : 0;
     }

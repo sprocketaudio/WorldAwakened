@@ -51,6 +51,28 @@ class JournalFeaturesTest {
         assertTrue(story.pages().getFirst().lines().getFirst().text().getStyle().isItalic());
     }
 
+    @Test void latestEntryMatchesOnlyItsOwnChapterAndRequiresTheOriginalView() {
+        var source = json("{'kind':'recap','id':'test:story','body':'Summary','conditions':["
+                + gate("stage_unlocked","stage")+","+gate("player_flag","flag")+","
+                + gate("stage_unlocked","stage").replace("test:a","test:b")
+                + "],'chapters':[{'body':'Earlier'},{'body':'Latest'}]}");
+        var entry = JournalDefinition.parse(source);
+        assertEquals(1, entry.displayedChapter(B));
+        assertEquals(0, entry.displayedChapter(A));
+        assertEquals(-1, entry.displayedChapter(Identifier.parse("test:other")));
+        var view = new PlayerJourney.ChapterView(B, 42L, entry, entry.displayedChapter(B));
+        assertTrue(view.matches(Map.of(B,42L), entry));
+        assertFalse(view.matches(Map.of(B,43L), entry));
+        assertFalse(view.matches(Map.of(), entry));
+        assertFalse(view.matches(Map.of(B,42L), JournalDefinition.parse(source)));
+        assertFalse(view.matches(Map.of(B,42L), null));
+        assertEquals(1, entry.unreadChapters(Set.of(entry.chapterKeys().get(view.index()))));
+        source.getAsJsonArray("conditions").remove(2);
+        assertEquals(-1, JournalDefinition.parse(source).displayedChapter(A));
+        source.getAsJsonArray("conditions").add(json(gate("stage_unlocked","stage")));
+        assertEquals(-1, JournalDefinition.parse(source).displayedChapter(A));
+    }
+
     @Test void chapterReadsSurviveRestartAndFollowProseAcrossRecapVariants() {
         var first = JournalDefinition.parse(json("""
             {'id':'test:early','kind':'recap','body':'Intro','chapters':[

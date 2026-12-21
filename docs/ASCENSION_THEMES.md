@@ -252,4 +252,6 @@ Optional `labels.recap` and `labels.bestiary` point to translation keys. Default
 
 ## Encounter HUD
 
+The pressure HUD draws artwork behind the text, icon and progress bar. Leave the centre clear. The client reserves two GUI pixels beyond the larger background or frame slice, with a minimum inset of seven pixels and a maximum of 32 pixels or one sixth of the panel width, whichever is smaller.
+
 Each Ascension theme can include `pressure_hud` with a `defaults` object and optional `warning`, `active`, `success`, and `failure` overrides. Each state accepts `anchor`, `x`, `y`, `width`, `scale`, `icon_size`, `bar_height`, `font`, `shadow`, `title_scale`, `body_scale`, `accent`, `title`, `body`, `timer`, `background`, `hold_ms`, `label` and `textures`. Texture slots are `background`, `frame`, `track`, `fill` and `icon`. Each texture uses the existing `id`, `width`, `height` and `slice` format. Sliced backgrounds and frames stretch cleanly with the HUD. The anchor may be `top_left`, `top_center`, `top_right`, `bottom_left`, `bottom_center`, `bottom_right` or `center`. State settings inherit from `defaults`; the rest of the theme remains available as usual. Screen coordinates are clamped to the visible GUI and scale shrinks when necessary. The encounter's optional artwork ID can replace the theme icon.

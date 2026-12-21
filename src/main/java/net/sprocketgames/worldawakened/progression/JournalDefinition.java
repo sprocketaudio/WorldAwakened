@@ -125,6 +125,21 @@ public record JournalDefinition(int schemaVersion, Identifier id, boolean enable
                 List.copyOf(gates),NarrativeDefinition.parse(view),List.copyOf(chapterKeys),o.toString());
     }
 
+    /** Only pair chapters with an unambiguous, ordered list of phase gates. */
+    int displayedChapter(Identifier phase) {
+        if (phase == null || chapterKeys.isEmpty()) return -1;
+        int position = 0, match = -1;
+        for (var gate : conditions) {
+            if (!gate.type().equals("stage_unlocked")) continue;
+            if (gate.value().equals(phase)) {
+                if (match >= 0) return -1;
+                match = position;
+            }
+            position++;
+        }
+        return position == chapterKeys.size() ? match : -1;
+    }
+
     int unreadChapters(Set<Identifier> read) {
         int mask = 0;
         for (int i = 0; i < chapterKeys.size(); i++) {

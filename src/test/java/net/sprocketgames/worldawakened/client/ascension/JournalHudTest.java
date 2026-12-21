@@ -5,6 +5,20 @@ import net.sprocketgames.worldawakened.config.WorldAwakenedClientConfig.Position
 import org.junit.jupiter.api.Test;
 
 class JournalHudTest {
+    @Test void pressureHudKeepsWarningAndProgressInsideDecorativeBorders() {
+        var warning = ProgressHud.PressureLayout.measure(218,22,3,11,11,12,0,false);
+        assertEquals(14,warning.pad());
+        assertEquals(25,warning.titleY());
+        assertTrue(warning.barY() >= warning.detailY()+11);
+        assertEquals(14,warning.height()-warning.barY()-3);
+        var result = ProgressHud.PressureLayout.measure(218,22,3,16,22,0,12,true);
+        assertEquals(14,result.pad());
+        assertEquals(result.detailY()+14,result.height());
+        var narrow = ProgressHud.PressureLayout.measure(130,40,0,11,11,128,0,false);
+        assertTrue(narrow.pad() <= 130/6);
+        assertEquals(40,narrow.height()-2*narrow.pad());
+    }
+
     @Test void fullStoryStartsAtFirstUnreadOrFirstChapterWhenCaughtUp() {
         assertEquals(1, NarrativeScreen.firstUnread(0));
         assertEquals(2, NarrativeScreen.firstUnread(0b1010));

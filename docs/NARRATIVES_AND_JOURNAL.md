@@ -74,6 +74,8 @@ Write one complete memory, usually 35 to 60 words. Use a single string or compon
 
 Add `chapters` to give readers **Full story** and **Chapters** buttons. The index lets players jump to any available chapter. Its gold `[!]` marks unread chapters. **Full story** starts at the first unread chapter, or chapter one when caught up. Quick recap never marks a chapter read. Displaying the final page of a chapter clears its marker for that player. Back or Escape from the index returns to the previous reading position.
 
+Opening the journal also counts as reading the chapter shown under **Latest Entry**. To link chapters, list one `stage_unlocked` condition per chapter in chapter order. Other conditions do not take a position. If the counts differ or the displayed phase is missing or repeated, the reader must open the chapter separately. Earlier unread chapters keep their markers.
+
 Keep the same chapter title and paragraphs in later recaps to carry read status forward within a namespace. Chapter order and artwork can change. Editing the authored title or paragraphs creates a fresh marker. Include each earlier chapter you want readers to revisit in the selected recap. Existing players start with their available chapters unread.
 
 The first view still shows the recap. Each chapter starts on a fresh page with an optional heading and square PNG. Use the arrows, mouse wheel or Page Up and Page Down to turn pages and move between chapters. **Quick recap** and **Full story** remember separate positions while the reader is open. Done or Escape returns to the journal.

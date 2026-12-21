@@ -155,6 +155,18 @@ public final class ProgressHud {
         return clock;
     }
 
+    record PressureLayout(int pad, int titleY, int detailY, int barY, int height) {
+        static PressureLayout measure(int width, int icon, int bar, int row, int titleRow,
+                                      int frameSlice, int backgroundSlice, boolean end) {
+            // Keep room for the timer even on narrow panels with oversized artwork.
+            int pad = Math.clamp(Math.max(frameSlice, backgroundSlice) + 2, 7, Math.min(32, width / 6));
+            int detailY = pad + row + titleRow;
+            int bottom = Math.max(pad + icon, detailY + (end ? 0 : row));
+            int barY = bottom + (!end && bar > 0 ? 3 : 0);
+            return new PressureLayout(pad, pad + row, detailY, barY, barY + (end ? 0 : bar) + pad);
+        }
+    }
+
     static int drawPressure(GuiGraphicsExtractor g, int y, long age) {
         var p = pressure;
         if (p == null) return y;
@@ -171,9 +183,13 @@ public final class ProgressHud {
         var canvas = new AscensionCanvas(g,theme,font,false,0);
         int w = hud.width();
         int row = (int)Math.ceil(hud.bodyScale()*11);
-        int titleY = row+6;
-        int detailY = titleY+(int)Math.ceil(hud.titleScale()*11);
-        int h = Math.max(hud.iconSize()+12,detailY+(end ? 0 : row)+6)+(end ? 0 : hud.barHeight());
+        var images = hud.sprites();
+        var frame = images.get("frame");
+        var background = images.get("background");
+        var layout = PressureLayout.measure(w,hud.iconSize(),hud.barHeight(),row,
+                (int)Math.ceil(hud.titleScale()*11),frame == null ? 0 : frame.slice(),
+                background == null ? 0 : background.slice(),end);
+        int h = layout.height(), pad = layout.pad(), right = w-pad;
         float scale = Math.min(hud.scale(),Math.min((g.guiWidth()-12f)/w,(g.guiHeight()-12f)/h));
         if (scale <= 0) return y;
         int width = Math.round(w*scale), height = Math.round(h*scale);
@@ -187,16 +203,16 @@ public final class ProgressHud {
         pose.pushMatrix();
         pose.translate(x,top);
         pose.scale(scale,scale);
-        var images = hud.sprites();
         g.fill(0,0,w,h,0xe6000000|hud.background());
-        if (images.containsKey("background")) canvas.sprite(images.get("background"),0,0,w,h,-1);
+        canvas.sprite(background,0,0,w,h,-1);
+        canvas.sprite(frame,0,0,w,h,-1);
 
         var icon = images.get("icon");
         var id = p.icon().isEmpty() ? null : net.minecraft.resources.Identifier.tryParse(p.icon());
         if (id!=null && id.getPath().endsWith(".png")) icon = new AscensionTheme.Sprite(id,1,1,0);
-        int inset = 8;
+        int inset = pad;
         if (icon!=null && hud.iconSize()>0) {
-            canvas.sprite(icon,7,(h-hud.iconSize())/2,hud.iconSize(),hud.iconSize(),-1);
+            canvas.sprite(icon,pad,(layout.barY()-hud.iconSize()+pad)/2,hud.iconSize(),hud.iconSize(),-1);
             inset += hud.iconSize()+5;
         }
         long left = (warning ? p.warningMillis() : p.endMillis())-age;
@@ -206,21 +222,20 @@ public final class ProgressHud {
                         state.equals("warning") ? "Warning" : "Active").getString() : Component.translatableWithFallback(hud.label(),hud.label()).getString();
         var style = net.minecraft.network.chat.Style.EMPTY.withFont(hud.font());
         int clockWidth = (int)Math.ceil(font.width(Component.literal(clock).withStyle(style))*hud.bodyScale());
-        hudText(g,hud,label,inset,6,w-inset-clockWidth-12,hud.accent(),hud.bodyScale());
-        hudText(g,hud,clock,w-clockWidth-7,6,clockWidth+1,hud.timer(),hud.bodyScale());
-        hudText(g,hud,p.title().getString(),inset,titleY,w-inset-7,hud.title(),hud.titleScale());
+        hudText(g,hud,label,inset,pad,right-inset-clockWidth-(end ? 0 : 5),hud.accent(),hud.bodyScale());
+        hudText(g,hud,clock,right-clockWidth,pad,clockWidth+1,hud.timer(),hud.bodyScale());
+        hudText(g,hud,p.title().getString(),inset,layout.titleY(),right-inset,hud.title(),hud.titleScale());
         if (!end) {
-            hudText(g,hud,p.description().getString(),inset,detailY,w-inset-7,hud.body(),hud.bodyScale());
+            hudText(g,hud,p.description().getString(),inset,layout.detailY(),right-inset,hud.body(),hud.bodyScale());
             double fraction = p.progress()>=0 ? p.progress() : (double)left/Math.max(1,warning?p.warningMillis():p.durationMillis());
-            int bar = hud.barHeight(), by = h-bar-4, fill = (int)((w-14)*Math.clamp(fraction,0,1));
+            int bar = hud.barHeight(), by = layout.barY(), fill = (int)((right-pad)*Math.clamp(fraction,0,1));
             if (bar>0) {
-                if (images.containsKey("track")) canvas.sprite(images.get("track"),7,by,w-14,bar,-1);
-                else g.fill(7,by,w-7,by+bar,0x99000000);
-                if (images.containsKey("fill")) canvas.sprite(images.get("fill"),7,by,fill,bar,-1);
-                else g.fill(7,by,7+fill,by+bar,0xff000000|hud.accent());
+                if (images.containsKey("track")) canvas.sprite(images.get("track"),pad,by,right-pad,bar,-1);
+                else g.fill(pad,by,right,by+bar,0x99000000);
+                if (images.containsKey("fill")) canvas.sprite(images.get("fill"),pad,by,fill,bar,-1);
+                else g.fill(pad,by,pad+fill,by+bar,0xff000000|hud.accent());
             }
         }
-        canvas.sprite(images.get("frame"),0,0,w,h,-1);
         pose.popMatrix();
         return top < y+height ? Math.max(y,top+height+4) : y;
     }
