@@ -4632,6 +4632,7 @@ Exit criteria:
 Exit criteria:
 - `/wa invasion start <profile_id>` and `/wa invasion stop` operate reliably
 - warning windows work when configured
+- Pressure HUD snapshots carry the full duration of the current phase alongside remaining times. Warning progress uses the original warning duration even on refresh or late arrival. The active timer starts full when the warning ends. Theme corner cuts apply to both backing and artwork.
 - pressure modifier applies and removes cleanly
 - invasion-gated mutation pools activate only during invasion context
 - `invasion_active` profile-specific matching and `invasion_tag` matching work in v1

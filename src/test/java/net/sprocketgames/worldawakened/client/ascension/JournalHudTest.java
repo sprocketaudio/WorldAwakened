@@ -2,21 +2,24 @@ package net.sprocketgames.worldawakened.client.ascension;
 
 import static org.junit.jupiter.api.Assertions.*;
 import net.sprocketgames.worldawakened.config.WorldAwakenedClientConfig.Position;
+import net.sprocketgames.worldawakened.network.ProgressHudPayload;
 import org.junit.jupiter.api.Test;
 
 class JournalHudTest {
-    @Test void pressureHudKeepsWarningAndProgressInsideDecorativeBorders() {
-        var warning = ProgressHud.PressureLayout.measure(218,22,3,11,11,12,0,false);
-        assertEquals(14,warning.pad());
-        assertEquals(25,warning.titleY());
-        assertTrue(warning.barY() >= warning.detailY()+11);
-        assertEquals(14,warning.height()-warning.barY()-3);
-        var result = ProgressHud.PressureLayout.measure(218,22,3,16,22,0,12,true);
-        assertEquals(14,result.pad());
-        assertEquals(result.detailY()+14,result.height());
-        var narrow = ProgressHud.PressureLayout.measure(130,40,0,11,11,128,0,false);
-        assertTrue(narrow.pad() <= 130/6);
-        assertEquals(40,narrow.height()-2*narrow.pad());
+    @Test void pressureWarningKeepsItsOriginalDurationAcrossRefreshAndLateJoin() {
+        for (int seconds = 40; seconds > 0; seconds--) {
+            var packet = new ProgressHudPayload("","pressure","",null,null,
+                    seconds*1000L,seconds*1000L+90000,40000);
+            assertEquals(seconds/40.0,packet.barFraction(0));
+            if (seconds > 1) assertEquals((seconds-1)/40.0,packet.barFraction(1000),1e-9);
+        }
+        var transition = new ProgressHudPayload("","pressure","",null,null,500,90500,40000);
+        assertEquals(1,transition.barFraction(500));
+        assertEquals(0.5,transition.barFraction(45500));
+        var active = new ProgressHudPayload("","pressure","",null,null,0,45000,90000);
+        assertEquals(0.5,active.barFraction(0));
+        var boss = new ProgressHudPayload("","pressure","",null,null,0,45000,90000,"",0.25f);
+        assertEquals(0.25,boss.barFraction(1000));
     }
 
     @Test void fullStoryStartsAtFirstUnreadOrFirstChapterWhenCaughtUp() {

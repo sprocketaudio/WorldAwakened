@@ -272,9 +272,10 @@ public final class PlayerJourney {
         Component detail = Component.translatableWithFallback("invasion." + id.getNamespace() + "."
                 + id.getPath().replace('/', '.') + ".description", "%s",
                 Component.translatable("worldawakened.hud.pressure", multiplier));
+        long warning = Math.max(0, data.activeInvasionWarningUntilMillis() - now);
+        int duration = warning > 0 ? data.activeInvasionWarningSeconds() : data.activeInvasionDurationSeconds();
         if (send(player, new ProgressHudPayload(theme(), "pressure", "", name, detail,
-                Math.max(0, data.activeInvasionWarningUntilMillis() - now), Math.max(0, data.activeInvasionEndsAtMillis() - now),
-                data.activeInvasionDurationSeconds() * 1000L))) {
+                warning, Math.max(0, data.activeInvasionEndsAtMillis() - now), duration * 1000L))) {
             seen.put(player, new Seen(event.instanceId(), event.warningActive(), name, now + 30000));
         }
     }

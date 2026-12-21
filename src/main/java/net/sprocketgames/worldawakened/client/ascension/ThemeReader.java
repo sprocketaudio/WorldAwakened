@@ -130,7 +130,7 @@ final class ThemeReader {
             object(specific,"textures").entrySet().forEach(e -> images.add(e.getKey(),e.getValue()));
             specific.entrySet().forEach(e -> o.add(e.getKey(),e.getValue()));
             keys(o,Set.of("textures","anchor","x","y","width","scale","icon_size","bar_height","accent","title","body",
-                    "timer","background","font","shadow","title_scale","body_scale","hold_ms","label"));
+                    "timer","background","font","shadow","title_scale","body_scale","hold_ms","label","corner_cut"));
             String anchor = string(o,"anchor","top_left");
             if (!Set.of("top_left","top_center","top_right","bottom_left","bottom_center","bottom_right","center").contains(anchor))
                 throw invalid("HUD anchor",anchor);
@@ -146,7 +146,8 @@ final class ThemeReader {
                     color(o,"accent",colors.get(state.equals("warning")?"heading":state.equals("success")?"positive":"negative")),
                     color(o,"title",0xffffff),color(o,"body",0xced9dc),color(o,"timer",0xf4f6f9),color(o,"background",0x090e17),
                     font,bool(o,"shadow",typography.shadow()),number(o,"title_scale",1,.65f,2),
-                    number(o,"body_scale",1,.65f,2),integer(o,"hold_ms",4500,500,30000),string(o,"label","")));
+                    number(o,"body_scale",1,.65f,2),integer(o,"hold_ms",4500,500,30000),string(o,"label",""),
+                    integer(o,"corner_cut",0,0,6)));
         }
         return Map.copyOf(result);
     }

@@ -16,7 +16,14 @@ public record ProgressHudPayload(
         Component description,
         long warningMillis,
         long endMillis,
-        long durationMillis, String icon, float progress) implements CustomPacketPayload {
+        long phaseDurationMillis, String icon, float progress) implements CustomPacketPayload {
+    // A warning snapshot can cross into the active phase before the next server update.
+    public double barFraction(long age) {
+        if (progress >= 0) return progress;
+        boolean warning = age < warningMillis;
+        long total = !warning && warningMillis > 0 ? endMillis - warningMillis : phaseDurationMillis;
+        return (double)((warning ? warningMillis : endMillis) - age) / Math.max(1, total);
+    }
     public ProgressHudPayload(String theme,String kind,String journalTitle,Component title,Component description,
             long warningMillis,long endMillis,long durationMillis) {
         this(theme,kind,journalTitle,title,description,warningMillis,endMillis,durationMillis,"",-1);
@@ -30,7 +37,7 @@ public record ProgressHudPayload(
             ComponentSerialization.STREAM_CODEC, ProgressHudPayload::description,
             ByteBufCodecs.VAR_LONG, ProgressHudPayload::warningMillis,
             ByteBufCodecs.VAR_LONG, ProgressHudPayload::endMillis,
-            ByteBufCodecs.VAR_LONG, ProgressHudPayload::durationMillis,
+            ByteBufCodecs.VAR_LONG, ProgressHudPayload::phaseDurationMillis,
             ByteBufCodecs.stringUtf8(256), ProgressHudPayload::icon,
             ByteBufCodecs.FLOAT, ProgressHudPayload::progress, ProgressHudPayload::new);
 

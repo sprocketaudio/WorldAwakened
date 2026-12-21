@@ -32,6 +32,7 @@ final class RunningEncounter {
     final long started = System.currentTimeMillis();
     final Set<UUID> visible = new HashSet<>();
     final String owner;
+    final long warningDurationMillis;
     int warning, remaining, elapsed, waveIndex = -1, waveTime, delay, goal, spawned, total, kills, absent, cooldown;
     int attempts, failures;
     boolean commanderKilled, closed, advance;
@@ -50,6 +51,7 @@ final class RunningEncounter {
         this.owner = owner;
         origin = players.getFirst().blockPosition();
         warning = warningSeconds * 20;
+        warningDurationMillis = warningSeconds * 1000L;
         remaining = settings.duration()*20;
         for (var player : players) {
             members.add(player.getUUID());
@@ -116,7 +118,7 @@ final class RunningEncounter {
             visible.add(player.getUUID());
             previous.remove(player.getUUID());
             PlayerJourney.encounterHud(player,"pressure",title,detail,warning*50L,(warning+remaining)*50L,
-                    settings.duration()*1000L,artwork(),progress);
+                    warning > 0 ? warningDurationMillis : settings.duration()*1000L,artwork(),progress);
         }
         for (UUID id : previous) clear(id);
     }

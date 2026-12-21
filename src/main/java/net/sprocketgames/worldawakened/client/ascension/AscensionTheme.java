@@ -14,7 +14,7 @@ record AscensionTheme(String id, Map<String, Sprite> textures, Map<String, Integ
         Map<String, String> labels, Reader reader, Map<String, Hud> pressureHud) {
     record Hud(String anchor, int x, int y, int width, float scale, int iconSize, int barHeight,
             Map<String, Sprite> sprites, int accent, int title, int body, int timer, int background,
-            FontDescription font, boolean shadow, float titleScale, float bodyScale, int hold, String label) {}
+            FontDescription font, boolean shadow, float titleScale, float bodyScale, int hold, String label, int cornerCut) {}
     record Reader(int width, float scale, int fade, int hold, int period, float intensity) {}
     record Sprite(Identifier id, int width, int height, int slice) {}
     record Layout(int width, int height, int gap, int padding, int columns, int footerGap, int icon,

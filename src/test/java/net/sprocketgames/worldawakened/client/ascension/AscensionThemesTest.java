@@ -47,6 +47,17 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import net.sprocketgames.worldawakened.client.ascension.AscensionTheme.Style;
 
 class AscensionThemesTest {
+    @Test void pressureCornerCutInheritsAndCanBeDisabledPerState() {
+        var reader = new ThemeReader(id -> true,id -> true);
+        var json = JsonParser.parseString("""
+                {"pressure_hud":{"defaults":{"corner_cut":3},"active":{"corner_cut":0}}}
+                """).getAsJsonObject();
+        var hud = reader.read("corners",json).pressureHud();
+        assertEquals(3,hud.get("warning").cornerCut());
+        assertEquals(0,hud.get("active").cornerCut());
+        assertEquals(0,reader.read("plain",new JsonObject()).pressureHud().get("warning").cornerCut());
+    }
+
     private static final String EXAMPLE = "tideglass:tideglass";
 
     @Test
